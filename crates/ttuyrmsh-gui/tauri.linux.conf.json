@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "section": "net",
+        "files": {
+          "/usr/bin/ttuyrmsh": "../../target/release/ttuyrmsh"
+        }
+      }
+    }
+  }
+}

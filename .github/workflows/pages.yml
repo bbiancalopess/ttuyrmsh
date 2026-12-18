@@ -1,0 +1,37 @@
+name: Pages
+
+# The download page (site/), at https://rafaelsolli.github.io/ttuyrmsh/.
+# Its buttons point at the latest release's files (release.yml).
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/img/gui*.png", "crates/ttuyrmsh-gui/icons/icon.svg", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The page, its pictures and the app's mark
+        run: |
+          mkdir _site
+          cp site/* _site/
+          cp docs/img/gui.png docs/img/gui-dark.png _site/
+          cp crates/ttuyrmsh-gui/icons/icon.svg _site/logo.svg
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+      - id: deployment
+        uses: actions/deploy-pages@v4

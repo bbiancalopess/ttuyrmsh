@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://rafaelsolli.github.io/ttuyrmsh/">Download</a> ·
   <a href="#get-it-running">Get it running</a> ·
   <a href="docs/FEATURES.md">What it does</a> ·
   <a href="#numbers">Numbers</a> ·
@@ -88,6 +89,12 @@ until you send it. Summaries of a chat (80 messages, 24 hours, a week) and
 rewrites of what you typed are one key away.
 
 ## Get it running
+
+**Download it:** [rafaelsolli.github.io/ttuyrmsh](https://rafaelsolli.github.io/ttuyrmsh/)
+has the Windows installer (and a `.zip` with both apps), a `.deb` and a
+`.tar.gz` for Linux (each with both apps). Open ttuyrmsh, click "Sign in with your work account", done.
+
+### From source
 
 You need Rust (stable), and Chrome or Chromium for the login only, unless
 you log in with a code (`login --device`, no browser on the machine).
@@ -201,11 +208,10 @@ needs a fix; the code is organized so that's one place.
 Channels aren't here yet. See
 [what it does](docs/FEATURES.md).
 
-**Windows? macOS?** Built and used on Linux. Windows builds and opens its
-window in CI, which keeps the programs to try (the latest
-[Windows run](https://github.com/rafaelsolli/ttuyrmsh/actions/workflows/windows.yml),
-Artifacts): new, hardly used yet, no installer. Run `ttuyrmsh.exe login`
-once, then `ttuyrmsh-gui.exe`. macOS is untested.
+**Windows? macOS?** Built and used on Linux. Windows has an installer
+on the [download page](https://rafaelsolli.github.io/ttuyrmsh/): new,
+hardly used yet, and not signed, so Windows asks before running it.
+macOS is untested.
 
 ## Contributing
 

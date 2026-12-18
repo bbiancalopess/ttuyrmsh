@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ttuyrmsh: your Teams chats, light and fast</title>
+<meta name="description" content="A light desktop app for your Microsoft Teams chats: a fifth of the memory, opens in a second. Windows and Linux.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+:root {
+  --brand: #5b5fc7; --brand-2: #4f52b2; --brand-bg: #e8ebfa;
+  --bg: #ffffff; --pane: #f5f5f5; --fg: #242424; --fg2: #616161; --line: #e0e0e0; --card: #ffffff;
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--fg); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --brand: #7f85f5; --brand-2: #9299f7; --brand-bg: #2f2f4a; --bg: #1f1f1f; --pane: #292929; --fg: #f0f0f0; --fg2: #adadad; --line: #3d3d3d; --card: #2b2b2b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.55; font-size: 16px; }
+a { color: var(--brand); }
+[lang]:not(html) { display: none; }
+html[data-lang="en"] [lang="en"], html[data-lang="pt"] [lang="pt"] { display: revert; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; color: var(--fg); text-decoration: none; }
+.brand img { width: 32px; height: 32px; }
+.nav-r { display: flex; gap: 16px; align-items: center; font-size: 14px; }
+.nav-r a { color: var(--fg2); text-decoration: none; }
+.nav-r a:hover { color: var(--fg); }
+.langs button { font: inherit; font-size: 13px; background: none; border: 1px solid var(--line); color: var(--fg2); padding: 3px 9px; cursor: pointer; }
+.langs button:first-child { border-radius: 4px 0 0 4px; }
+.langs button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+html[data-lang="en"] .langs [data-set="en"], html[data-lang="pt"] .langs [data-set="pt"] { background: var(--brand-bg); color: var(--fg); font-weight: 600; }
+.hero { text-align: center; padding: 56px 0 32px; }
+.hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+.hero p.lead { font-size: 19px; color: var(--fg2); max-width: 640px; margin: 0 auto 32px; }
+.get { display: inline-flex; flex-direction: column; align-items: center; gap: 10px; }
+.btn { display: inline-flex; align-items: center; gap: 10px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 600; font-size: 17px; padding: 14px 28px; border-radius: 6px; }
+.btn:hover { background: var(--brand-2); }
+.btn svg { width: 20px; height: 20px; fill: currentColor; }
+.small { font-size: 13px; color: var(--fg2); }
+.others { margin-top: 6px; font-size: 14px; }
+.others a { margin: 0 6px; }
+.shot { margin: 40px auto 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0,0,0,.12); }
+.shot img { display: block; width: 100%; height: auto; }
+section { padding: 56px 0; }
+section.alt { background: var(--pane); }
+h2 { font-size: 28px; margin: 0 0 24px; letter-spacing: -0.01em; }
+.nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.num { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
+.num b { display: block; font-size: 30px; color: var(--brand); }
+.num span { color: var(--fg2); font-size: 14px; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: s; }
+.step { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
+.step::before { counter-increment: s; content: counter(s); display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; align-items: center; justify-content: center; margin-bottom: 10px; }
+.step h3 { margin: 0 0 6px; font-size: 17px; }
+.step p { margin: 0; color: var(--fg2); font-size: 15px; }
+.os { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.os > div { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 22px; }
+.os h3 { margin: 0 0 10px; }
+.os ul { margin: 0; padding-left: 20px; }
+.os li { margin: 6px 0; }
+code { font-family: ui-monospace, monospace; font-size: 14px; background: var(--brand-bg); padding: 1px 6px; border-radius: 4px; }
+.note { border-left: 3px solid var(--brand); padding: 4px 0 4px 14px; color: var(--fg2); font-size: 15px; margin-top: 14px; }
+details { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin: 10px 0; }
+summary { cursor: pointer; font-weight: 600; }
+details p { margin: 10px 0 2px; color: var(--fg2); }
+footer { padding: 32px 0 48px; color: var(--fg2); font-size: 14px; text-align: center; }
+@media (max-width: 760px) { .nums, .steps, .os { grid-template-columns: 1fr; } .nav-r a { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="./"><img src="logo.svg" alt="">ttuyrmsh</a>
+    <div class="nav-r">
+      <a href="#start"><span lang="en">Get started</span><span lang="pt">Como começar</span></a>
+      <a href="#faq"><span lang="en">Questions</span><span lang="pt">Dúvidas</span></a>
+      <a href="https://github.com/rafaelsolli/ttuyrmsh">GitHub</a>
+      <div class="langs"><button data-set="en">EN</button><button data-set="pt">PT</button></div>
+    </div>
+  </nav>
+
+  <div class="hero">
+    <h1><span lang="en">Your Teams chats,<br>without the weight of Teams.</span><span lang="pt">Seus chats do Teams,<br>sem o peso do Teams.</span></h1>
+    <p class="lead"><span lang="en">A light app for your Microsoft Teams chats, groups and meeting chats. It looks like Teams, uses a fifth of the memory and opens in a second.</span><span lang="pt">Um app leve para os chats, grupos e conversas de reunião do Microsoft Teams. A cara do Teams, um quinto da memória, abre em um segundo.</span></p>
+    <div class="get">
+      <a class="btn" id="get" href="https://github.com/rafaelsolli/ttuyrmsh/releases/latest/download/ttuyrmsh-setup.exe">
+        <svg viewBox="0 0 256 256"><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></svg>
+        <span id="get-label"></span>
+      </a>
+      <span class="small" id="get-note"></span>
+      <div class="others"><span lang="en">Other downloads:</span><span lang="pt">Outros downloads:</span>
+        <a href="https://github.com/rafaelsolli/ttuyrmsh/releases/latest/download/ttuyrmsh-setup.exe">Windows</a>·<a href="https://github.com/rafaelsolli/ttuyrmsh/releases/latest/download/ttuyrmsh_amd64.deb">Ubuntu/Debian (.deb)</a>·<a href="https://github.com/rafaelsolli/ttuyrmsh/releases/latest/download/ttuyrmsh-linux-x86_64.tar.gz">Linux (.tar.gz)</a>·<a href="https://github.com/rafaelsolli/ttuyrmsh/releases/latest"><span lang="en">all files</span><span lang="pt">todos os arquivos</span></a>
+      </div>
+    </div>
+    <div class="shot">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="gui-dark.png">
+        <img src="gui.png" alt="The ttuyrmsh window: Teams' chat layout with the chat list, a group chat and the agenda (made-up chats)" width="1500" height="860">
+      </picture>
+    </div>
+  </div>
+</div>
+
+<section class="alt">
+  <div class="wrap">
+    <h2><span lang="en">Gives your computer back</span><span lang="pt">Devolve o seu computador</span></h2>
+    <div class="nums">
+      <div class="num"><b>223 MB</b><span lang="en">of memory, against Teams web's 1,016 MB</span><span lang="pt">de memória, contra 1.016 MB do Teams web</span></div>
+      <div class="num"><b><span lang="en">1.1 s</span><span lang="pt">1,1 s</span></b><span lang="en">to open, against 7.5 s</span><span lang="pt">para abrir, contra 7,5 s</span></div>
+      <div class="num"><b><span lang="en">0.07%</span><span lang="pt">0,07%</span></b><span lang="en">of CPU at rest, against 16%: a quiet fan</span><span lang="pt">de CPU parado, contra 16%: ventoinha quieta</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2><span lang="en">Get started</span><span lang="pt">Como começar</span></h2>
+    <div class="steps">
+      <div class="step"><h3><span lang="en">Download and install</span><span lang="pt">Baixe e instale</span></h3><p><span lang="en">The button above picks the file for your computer.</span><span lang="pt">O botão lá em cima escolhe o arquivo certo para o seu computador.</span></p></div>
+      <div class="step"><h3><span lang="en">Sign in</span><span lang="pt">Entre</span></h3><p><span lang="en">Open ttuyrmsh and click "Sign in with your work account": the same Microsoft sign-in as Teams.</span><span lang="pt">Abra o ttuyrmsh e clique em "Entrar com a conta de trabalho": o mesmo login da Microsoft que o Teams usa.</span></p></div>
+      <div class="step"><h3><span lang="en">That's it</span><span lang="pt">Pronto</span></h3><p><span lang="en">Your chats come in. Send, react, reply, share files, vote on polls, see your agenda.</span><span lang="pt">Seus chats aparecem. Mande mensagens, reaja, responda, compartilhe arquivos, vote em enquetes, veja sua agenda.</span></p></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <h2><span lang="en">Installing</span><span lang="pt">Instalando</span></h2>
+    <div class="os">
+      <div>
+        <h3>Windows 10 / 11</h3>
+        <ul>
+          <li><span lang="en">Run <code>ttuyrmsh-setup.exe</code>. It installs for you alone: no administrator needed.</span><span lang="pt">Rode o <code>ttuyrmsh-setup.exe</code>. Ele instala só para você: não precisa de administrador.</span></li>
+          <li><span lang="en">ttuyrmsh shows up in the Start menu.</span><span lang="pt">O ttuyrmsh aparece no menu Iniciar.</span></li>
+        </ul>
+        <p class="note"><span lang="en">Windows may say "Windows protected your PC": the installer isn't signed yet. Click <b>More info</b>, then <b>Run anyway</b>.</span><span lang="pt">O Windows pode avisar "O Windows protegeu o computador": o instalador ainda não é assinado. Clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>.</span></p>
+      </div>
+      <div>
+        <h3>Linux</h3>
+        <ul>
+          <li><span lang="en">Ubuntu, Debian, Mint, Pop!_OS: <code>sudo apt install ./ttuyrmsh_amd64.deb</code></span><span lang="pt">Ubuntu, Debian, Mint, Pop!_OS: <code>sudo apt install ./ttuyrmsh_amd64.deb</code></span></li>
+          <li><span lang="en">Others: unpack the <code>.tar.gz</code> and run <code>./install.sh</code> (no root; it tells you if WebKitGTK is missing).</span><span lang="pt">Outras: descompacte o <code>.tar.gz</code> e rode <code>./install.sh</code> (sem root; ele avisa se faltar o WebKitGTK).</span></li>
+          <li><span lang="en">Ubuntu 22.04 or newer, or the like.</span><span lang="pt">Ubuntu 22.04 ou mais novo, ou equivalente.</span></li>
+        </ul>
+        <p class="note"><span lang="en">The sign-in opens in Chrome or Chromium. Without one, ttuyrmsh shows a code to type on any device, your phone included.</span><span lang="pt">O login abre no Chrome ou Chromium. Sem eles, o ttuyrmsh mostra um código para você digitar em qualquer aparelho, até no celular.</span></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2><span lang="en">Questions</span><span lang="pt">Dúvidas</span></h2>
+    <details><summary><span lang="en">Is it made by Microsoft?</span><span lang="pt">É da Microsoft?</span></summary>
+      <p><span lang="en">No. ttuyrmsh is an independent, open-source project. It talks to Teams the way Teams' own web app does, with your account.</span><span lang="pt">Não. O ttuyrmsh é um projeto independente, de código aberto. Ele conversa com o Teams do mesmo jeito que o Teams web, com a sua conta.</span></p></details>
+    <details><summary><span lang="en">Where do my messages go?</span><span lang="pt">Para onde vão as minhas mensagens?</span></summary>
+      <p><span lang="en">Between your computer and Microsoft, as with Teams. There is no ttuyrmsh server in the middle. A copy is kept on your computer so it opens fast and searches offline.</span><span lang="pt">Entre o seu computador e a Microsoft, como no Teams. Não existe servidor do ttuyrmsh no meio. Uma cópia fica no seu computador, para abrir rápido e buscar mesmo sem internet.</span></p></details>
+    <details><summary><span lang="en">Calls and meetings?</span><span lang="pt">E chamadas e reuniões?</span></summary>
+      <p><span lang="en">The meeting's chat is here; joining opens the meeting in your browser, one click from the agenda.</span><span lang="pt">O chat da reunião fica aqui; para entrar na reunião, um clique na agenda abre ela no navegador.</span></p></details>
+    <details><summary><span lang="en">macOS?</span><span lang="pt">E macOS?</span></summary>
+      <p><span lang="en">Not yet.</span><span lang="pt">Ainda não.</span></p></details>
+    <details><summary><span lang="en">Something broke after a Teams update</span><span lang="pt">Algo parou de funcionar depois de uma atualização do Teams</span></summary>
+      <p><span lang="en">Teams changes now and then, and ttuyrmsh follows. Get the latest version here, or tell us on <a href="https://github.com/rafaelsolli/ttuyrmsh/issues">GitHub</a>.</span><span lang="pt">O Teams muda de vez em quando, e o ttuyrmsh acompanha. Baixe a versão mais nova aqui, ou avise no <a href="https://github.com/rafaelsolli/ttuyrmsh/issues">GitHub</a>.</span></p></details>
+    <details><summary><span lang="en">I live in a terminal</span><span lang="pt">Eu vivo no terminal</span></summary>
+      <p><span lang="en">Then you'll like <code>ttuyrmsh</code>, the terminal app (in the Linux downloads and the Windows .zip), and <code>ttuyrmsh mcp</code>, Teams for your AI agents. See the <a href="https://github.com/rafaelsolli/ttuyrmsh#readme">README</a>.</span><span lang="pt">Então você vai gostar do <code>ttuyrmsh</code>, o app de terminal (vem nos downloads de Linux e no .zip de Windows), e do <code>ttuyrmsh mcp</code>, o Teams para os seus agentes de IA. Veja o <a href="https://github.com/rafaelsolli/ttuyrmsh#readme">README</a>.</span></p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap"><span lang="en">Open source (MIT) ·</span><span lang="pt">Código aberto (MIT) ·</span> <a href="https://github.com/rafaelsolli/ttuyrmsh">github.com/rafaelsolli/ttuyrmsh</a> · <span lang="en">Not affiliated with Microsoft.</span><span lang="pt">Sem vínculo com a Microsoft.</span></div>
+</footer>
+
+<script>
+(() => {
+  const html = document.documentElement;
+  const url = new URLSearchParams(location.search).get("lang");
+  const saved = localStorage.getItem("lang");
+  const set = (l) => {
+    html.dataset.lang = l;
+    html.lang = l === "pt" ? "pt-BR" : "en";
+    localStorage.setItem("lang", l);
+    pick();
+  };
+  // the download for this computer
+  const ua = navigator.userAgent, pt = () => html.dataset.lang === "pt";
+  const REL = "https://github.com/rafaelsolli/ttuyrmsh/releases/latest/download/";
+  function pick() {
+    const get = document.getElementById("get"), label = document.getElementById("get-label"), note = document.getElementById("get-note");
+    if (/Windows/.test(ua)) {
+      get.href = REL + "ttuyrmsh-setup.exe";
+      label.textContent = pt() ? "Baixar para Windows" : "Download for Windows";
+      note.textContent = pt() ? "Windows 10 e 11 · instalador" : "Windows 10 and 11 · installer";
+    } else if (/Linux|X11/.test(ua) && !/Android/.test(ua)) {
+      get.href = REL + "ttuyrmsh_amd64.deb";
+      label.textContent = pt() ? "Baixar para Linux" : "Download for Linux";
+      note.textContent = pt() ? "Ubuntu/Debian (.deb) · outras: .tar.gz abaixo" : "Ubuntu/Debian (.deb) · others: .tar.gz below";
+    } else {
+      get.href = "https://github.com/rafaelsolli/ttuyrmsh/releases/latest";
+      label.textContent = pt() ? "Baixar" : "Download";
+      note.textContent = pt() ? "Para Windows e Linux (macOS ainda não)" : "For Windows and Linux (no macOS yet)";
+    }
+  }
+  for (const b of document.querySelectorAll(".langs button")) b.addEventListener("click", () => set(b.dataset.set));
+  set(url === "pt" || url === "en" ? url : saved || ((navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en"));
+})();
+</script>
+</body>
+</html>

@@ -1,8 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ttuyrmsh",
+  "mainBinaryName": "ttuyrmsh-gui",
   "identifier": "dev.ttuyrmsh.gui",
-  "build": { "frontendDist": "ui" },
+  "build": {
+    "frontendDist": "ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [],
@@ -20,5 +23,22 @@
       "freezePrototype": true
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "publisher": "ttuyrmsh contributors",
+    "category": "SocialNetworking",
+    "shortDescription": "A light, Teams-like desktop app",
+    "longDescription": "ttuyrmsh: your Microsoft Teams chats in a light, fast window. Unofficial; not made by Microsoft.",
+    "copyright": "Copyright (c) 2026 ttuyrmsh contributors (MIT)",
+    "licenseFile": "../../LICENSE",
+    "homepage": "https://rafaelsolli.github.io/ttuyrmsh/"
+  }
 }

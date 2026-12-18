@@ -99,3 +99,12 @@ your recent chats without showing any of them.
 
 Found something that leaks a token or someone's messages? Don't open an
 issue: write to the maintainer (the e-mail in `Cargo.toml`) first.
+
+## Releasing
+
+Bump `version` in the root `Cargo.toml`, commit, then tag it:
+`git tag v0.2.0 && git push origin v0.2.0`. The Release workflow builds the
+Windows installer and `.zip`, the `.deb` and the `.tar.gz`, and publishes
+them; the download page (`site/`, the Pages workflow) always points at the
+latest release. Run Release by hand (Actions, "Run workflow") to build
+without publishing.
