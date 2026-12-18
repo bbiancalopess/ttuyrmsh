@@ -4271,6 +4271,58 @@ $("relogin").addEventListener("click", async () => {
   b.textContent = t("Sign in again");
 });
 
+// nobody signed in on this computer yet: the welcome, and its two ways
+// in (a browser window of its own, or a code typed on another device);
+// signed in, the app starts again
+if (window.__TTUYRMSH_SIGNED_OUT__) {
+  const w = $("welcome"), go = $("welcome-go"), alt = $("welcome-alt"), err = $("welcome-err");
+  w.hidden = false;
+  const failed = (e) => {
+    err.textContent = t("Not signed in: {why}", { why: String(e) });
+    err.hidden = false;
+  };
+  const byBrowser = async () => {
+    err.hidden = true;
+    go.disabled = true;
+    go.textContent = t("Signing in…");
+    try {
+      await invoke("sign_in");
+    } catch (e) {
+      failed(e);
+    }
+    go.disabled = false;
+    go.textContent = t("Sign in with your work account");
+  };
+  const byCode = async () => {
+    err.hidden = true;
+    go.hidden = alt.hidden = true;
+    $("welcome-note").hidden = true;
+    try {
+      const [url, key] = await invoke("sign_in_code");
+      $("welcome-url").textContent = url;
+      $("welcome-url").onclick = (e) => {
+        e.preventDefault();
+        invoke("open_url", { url }).catch(() => {});
+      };
+      $("welcome-key").textContent = key;
+      $("welcome-copy").onclick = () => navigator.clipboard.writeText(key).then(() => toast(t("Copied")));
+      $("welcome-code").hidden = false;
+      await invoke("sign_in_code_wait");
+    } catch (e) {
+      failed(e);
+      $("welcome-code").hidden = true;
+      go.hidden = alt.hidden = false;
+    }
+  };
+  go.addEventListener("click", byBrowser);
+  alt.addEventListener("click", byCode);
+  // no browser to drive here: the code is the way
+  if (!window.__TTUYRMSH_BROWSER__) {
+    go.hidden = alt.hidden = true;
+    byCode();
+  }
+}
+
 listen("push", ({ payload: up }) => {
   $("offline").hidden = up;
   pushUp = up;

@@ -248,6 +248,20 @@ SCENES = {
   return true;
 })()
 """,
+    # the first sign-in (nobody signed in yet): --js 'welcomeCode()' for the code
+    "welcome": """
+(() => {
+  $("welcome").hidden = false;
+  window.welcomeCode = () => {
+    for (const id of ["welcome-go", "welcome-alt", "welcome-note"]) $(id).hidden = true;
+    $("welcome-url").textContent = "https://microsoft.com/devicelogin";
+    $("welcome-key").textContent = "K7PQ2XWN";
+    $("welcome-code").hidden = false;
+    return true;
+  };
+  return true;
+})()
+""",
     # a meeting's call started: the bar across the top
     "meetbar": 'meetingsOn.set("19:meeting_w@thread.v2", { conv: "19:meeting_w@thread.v2", title: "Weekly sync", at: Date.now() - 120e3, on: true }); drawMeetbar()',
     # a group's picture: Teams' "Change avatar"

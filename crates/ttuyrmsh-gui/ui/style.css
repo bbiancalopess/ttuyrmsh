@@ -1495,3 +1495,19 @@ input[type="radio"]:checked::after { content: ""; position: absolute; inset: 3px
 input[type="checkbox"]:not(.switch):hover:not(:checked):not(:disabled), input[type="radio"]:hover:not(:checked):not(:disabled) { border-color: var(--fg); }
 input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: .5; cursor: default; }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* the first sign-in: over everything, the app's mark and one button */
+.welcome { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: var(--pane); }
+.welcome-box { width: 380px; max-width: calc(100vw - 48px); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.welcome-logo { width: 72px; height: 72px; }
+.welcome h1 { margin: 4px 0 0; font-size: 28px; font-weight: 700; }
+.welcome-sub { margin: 0 0 12px; color: var(--fg2); font-size: 15px; }
+.welcome-go { width: 100%; padding: 10px 16px; font-size: 15px; }
+.welcome-note { margin: 0; color: var(--fg3); font-size: 12px; }
+.welcome-code { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.welcome-code p { margin: 0; color: var(--fg2); }
+.welcome-url { color: var(--brand); font-weight: 600; font-size: 15px; }
+.welcome-key { display: flex; align-items: center; gap: 6px; font: 700 26px ui-monospace, monospace; letter-spacing: 3px; padding: 6px 12px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); }
+.welcome-err { margin: 0; color: var(--red); font-size: 13px; }
+.welcome .linkish { background: none; border: 0; color: var(--brand); cursor: pointer; font-size: 13px; padding: 4px; }
+.welcome .linkish:hover { text-decoration: underline; }

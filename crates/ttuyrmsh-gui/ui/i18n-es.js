@@ -660,4 +660,11 @@ DICT.es = {
   "🎥 recording: {title}": "🎥 grabación: {title}",
   "🎥 recording available": "🎥 grabación disponible",
   "📝 transcript available": "📝 transcripción disponible",
+  "Your Teams chats, light and fast.": "Tus chats de Teams, ligeros y rápidos.",
+  "Sign in with your work account": "Iniciar sesión con tu cuenta de trabajo",
+  "A sign-in window opens; it closes by itself when you're done.": "Se abrirá una ventana de inicio de sesión; se cierra sola al terminar.",
+  "On any device (your phone will do), open": "En cualquier dispositivo (el móvil sirve), abre",
+  "and type the code": "y escribe el código",
+  "Waiting for you to finish there…": "Esperando a que termines allí…",
+  "No browser here? Sign in with a code": "¿Sin navegador aquí? Inicia sesión con un código",
 };

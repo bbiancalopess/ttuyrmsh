@@ -115,7 +115,7 @@ impl Backend {
 /// The network side, when there is a session.
 pub fn backend() -> Option<Arc<Backend>> {
     let Ok(session) = Session::load() else {
-        eprintln!("ttuyrmsh-gui: no session (run `ttuyrmsh login`): showing the cache only");
+        eprintln!("ttuyrmsh-gui: nobody signed in yet: the window asks");
         return None;
     };
     let ams = session.ams.clone();
@@ -795,6 +795,57 @@ pub async fn login_again(h: AppHandle) -> Result<(), String> {
     b.wake.notify_one();
     let _ = h.emit("login", false);
     Ok(())
+}
+
+/// The first sign-in, from the window: the work account's, in a browser
+/// window of its own (Edge on Windows, Chrome or Chromium elsewhere), as
+/// `ttuyrmsh login`. Kept, then the app starts again, signed in.
+#[tauri::command]
+pub async fn sign_in(h: AppHandle) -> Result<(), String> {
+    use ttuyrmsh_core::{auth, browser};
+    let http = chatsvc::http_client();
+    let pkce = auth::Pkce::new();
+    let url = auth::authorize_url(SIGN_IN_TENANT, &pkce);
+    let redirect = browser::capture_redirect(&url, Duration::from_secs(600)).await.map_err(err)?;
+    let code = auth::extract_code(&redirect).map_err(err)?;
+    let tokens = auth::redeem_code(&http, SIGN_IN_TENANT, &code, &pkce.verifier).await.map_err(err)?;
+    signed_in(h, &http, tokens).await
+}
+
+/// "organizations": any work or school account
+const SIGN_IN_TENANT: &str = "organizations";
+
+/// The code to sign in with on another device (a phone will do), for a
+/// computer without a browser to drive: the page shows where and what to
+/// type, then waits (`sign_in_code_wait`).
+#[tauri::command]
+pub async fn sign_in_code() -> Result<(String, String), String> {
+    let http = chatsvc::http_client();
+    let code = ttuyrmsh_core::auth::device_code_start(&http, SIGN_IN_TENANT).await.map_err(err)?;
+    let shown = (code.verification_uri.clone(), code.user_code.clone());
+    *sign_in_codes().lock().map_err(|_| "busy")? = Some(code);
+    Ok(shown)
+}
+
+fn sign_in_codes() -> &'static std::sync::Mutex<Option<ttuyrmsh_core::auth::DeviceCode>> {
+    static CODE: std::sync::Mutex<Option<ttuyrmsh_core::auth::DeviceCode>> = std::sync::Mutex::new(None);
+    &CODE
+}
+
+/// Waits for the sign-in with the code `sign_in_code` gave.
+#[tauri::command]
+pub async fn sign_in_code_wait(h: AppHandle) -> Result<(), String> {
+    let code = sign_in_codes().lock().map_err(|_| "busy")?.take().ok_or("no code asked for")?;
+    let http = chatsvc::http_client();
+    let tokens = ttuyrmsh_core::auth::device_code_wait(&http, SIGN_IN_TENANT, &code).await.map_err(err)?;
+    signed_in(h, &http, tokens).await
+}
+
+async fn signed_in(h: AppHandle, http: &ttuyrmsh_core::reqwest::Client, tokens: ttuyrmsh_core::auth::OAuthTokens) -> Result<(), String> {
+    let s = Session::from_oauth(http, SIGN_IN_TENANT, tokens).await.map_err(err)?;
+    s.save().map_err(err)?;
+    eprintln!("ttuyrmsh-gui: signed in; starting again");
+    h.restart()
 }
 
 async fn push(h: AppHandle, b: Arc<Backend>) {

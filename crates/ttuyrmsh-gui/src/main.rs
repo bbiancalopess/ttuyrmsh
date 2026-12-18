@@ -733,7 +733,7 @@ fn main() {
     }
     // JSON is a JS expression: the page finds its first screen ready
     let first = format!(
-        "window.__TTUYRMSH_CHATS__ = {}; window.__TTUYRMSH_LIVE__ = {}; window.__TTUYRMSH_ME__ = {}; window.__TTUYRMSH_MYNAME__ = {}; window.__TTUYRMSH_EMOJI__ = {:?}; window.__TTUYRMSH_PERSON__ = \"{}/person/\";",
+        "window.__TTUYRMSH_CHATS__ = {}; window.__TTUYRMSH_LIVE__ = {}; window.__TTUYRMSH_ME__ = {}; window.__TTUYRMSH_MYNAME__ = {}; window.__TTUYRMSH_EMOJI__ = {:?}; window.__TTUYRMSH_PERSON__ = \"{}/person/\"; window.__TTUYRMSH_SIGNED_OUT__ = {}; window.__TTUYRMSH_BROWSER__ = {};",
         serde_json::to_string(&chat_rows(&app).unwrap_or_default()).unwrap_or_else(|_| "null".into()),
         app.live.get().is_some(),
         serde_json::to_string(&app.me).unwrap_or_else(|_| "\"\"".into()),
@@ -741,6 +741,9 @@ fn main() {
             .unwrap_or_else(|_| "\"Me\"".into()),
         emoji_src("ID").unwrap_or_default(),
         media_base(),
+        // nobody signed in on this computer yet: the page asks to
+        !offline && Session::load().is_err(),
+        ttuyrmsh_core::browser::find_browser().is_some(),
     );
     // for the benchmark: open this chat straight away
     let open = std::env::var("TTUYRMSH_GUI_OPEN").unwrap_or_default();
@@ -810,6 +813,9 @@ fn main() {
             apps::create_poll,
             apps::set_language,
             live::login_again,
+            live::sign_in,
+            live::sign_in_code,
+            live::sign_in_code_wait,
             people::add_member,
             people::remove_member,
             people::leave,
