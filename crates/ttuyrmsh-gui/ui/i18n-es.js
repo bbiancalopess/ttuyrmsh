@@ -662,11 +662,6 @@ DICT.es = {
   "🎥 recording: {title}": "🎥 grabación: {title}",
   "🎥 recording available": "🎥 grabación disponible",
   "📝 transcript available": "📝 transcripción disponible",
-  "Your Teams chats, light and fast.": "Tus chats de Teams, ligeros y rápidos.",
-  "Point your phone's camera at it and type this code:": "Apunta la cámara del móvil y escribe este código:",
-  "Or open": "O abre",
-  "on any device.": "en cualquier dispositivo.",
-  "or": "o",
+  "Scan it with your phone and type the code": "Escanéalo con el móvil y escribe el código",
   "Sign in with a browser on this computer": "Iniciar sesión con un navegador en este equipo",
-  "Waiting for you to finish there…": "Esperando a que termines allí…",
 };

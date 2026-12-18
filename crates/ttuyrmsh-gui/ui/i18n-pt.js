@@ -662,11 +662,6 @@ DICT.pt = {
   "🎥 recording: {title}": "🎥 gravação: {title}",
   "🎥 recording available": "🎥 gravação disponível",
   "📝 transcript available": "📝 transcrição disponível",
-  "Your Teams chats, light and fast.": "Seus chats do Teams, leves e rápidos.",
-  "Point your phone's camera at it and type this code:": "Aponte a câmera do celular e digite este código:",
-  "Or open": "Ou abra",
-  "on any device.": "em qualquer aparelho.",
-  "or": "ou",
+  "Scan it with your phone and type the code": "Escaneie com o celular e digite o código",
   "Sign in with a browser on this computer": "Entrar pelo navegador deste computador",
-  "Waiting for you to finish there…": "Esperando você terminar por lá…",
 };

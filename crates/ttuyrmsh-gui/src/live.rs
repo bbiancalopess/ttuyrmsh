@@ -828,11 +828,10 @@ pub async fn sign_in_code() -> Result<(String, String), String> {
 }
 
 /// A QR code's squares, row by row ('1' dark), for the page to draw: the
-/// sign-in page's address, for the phone's camera. High error correction,
-/// so the logo can sit in its middle.
+/// sign-in page's address, for the phone's camera.
 #[tauri::command]
 pub fn qr_code(text: String) -> Result<(usize, String), String> {
-    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::H).map_err(|e| e.to_string())?;
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_err(|e| e.to_string())?;
     let dots = code.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect();
     Ok((code.width(), dots))
 }
