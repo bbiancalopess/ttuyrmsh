@@ -93,6 +93,9 @@ const GROUP_ICONS = ["smiley", "hand", "users-three", "paw-print", "pizza", "bui
 
 // `pick` gets [id, glyph, name, code, tones, picture]
 async function emojiPicker(anchor, pick) {
+  // where it was clicked, before waiting: a message's hover bar is gone by
+  // then, and a removed button is at 0,0
+  const r = anchor.getBoundingClientRect();
   if (!emojiGroups || emojiGroups.length < 2) emojiGroups = await invoke("emoji_groups", { lang: LANG }).catch(() => []);
   const org = await customEmoji();
   closeMenu();
@@ -220,7 +223,6 @@ async function emojiPicker(anchor, pick) {
   });
 
   document.body.appendChild(pop);
-  const r = anchor.getBoundingClientRect();
   pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8)) + "px";
   const above = r.top - pop.offsetHeight - 6;
   pop.style.top = (above > 8 ? above : Math.max(8, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8))) + "px";
