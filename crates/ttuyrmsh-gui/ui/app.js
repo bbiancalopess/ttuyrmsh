@@ -3036,9 +3036,10 @@ function cardsInto(body, conv, m) {
   const same = had && had.rev === m.card_ask;
   if (same && had.view) drawCards(body, conv, m, had.view);
   if (!same || had.opened !== chatOpenings) {
-    // those a redraw or another chat took away are let go
+    // those a redraw or another chat took away are let go; not those of
+    // this chat not on the page yet (a page is built before it goes in)
     for (const b of cardWatched) {
-      if (b.isConnected) continue;
+      if (b.isConnected || (b.cardAsk.conv === conv && b.cardAsk.m.id !== m.id)) continue;
       cardSeen().unobserve(b);
       cardWatched.delete(b);
     }

@@ -1425,12 +1425,21 @@ pub async fn media_response(h: &AppHandle, path: &str) -> tauri::http::Response<
         match media::kept_image(&key) {
             Some(file) => file,
             None => {
-                let Ok(b) = live(&app) else { return fail(503) };
-                let Ok(s) = fresh_session(&b).await else { return fail(503) };
-                let Ok(token) = b.session.lock().await.token_for(&b.http, share::GRAPH_RESOURCE).await else { return fail(503) };
-                let Ok(thumb) = share::thumbnail(&b.http, &token, &url).await else { return fail(404) };
-                let Ok(file) = media::fetch_image_as(&b.http, &s, &thumb, &key).await else { return fail(502) };
-                file
+                // why a file shows as its card and not its picture
+                let picture = async {
+                    let b = live(&app)?;
+                    let s = fresh_session(&b).await?;
+                    let token = b.session.lock().await.token_for(&b.http, share::GRAPH_RESOURCE).await.map_err(err)?;
+                    let thumb = share::thumbnail(&b.http, &token, &url).await.map_err(err)?;
+                    media::fetch_image_as(&b.http, &s, &thumb, &key).await.map_err(err)
+                };
+                match picture.await {
+                    Ok(file) => file,
+                    Err(e) => {
+                        eprintln!("ttuyrmsh-gui: a file's picture: {e}");
+                        return fail(404);
+                    }
+                }
             }
         }
     } else {

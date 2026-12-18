@@ -74,6 +74,9 @@ def fixtures(now):
     # (card_view) and votes (card_action), answered by the stand-in below
     weekly = [
         msg(40, now - DAY - 600_000, "Caio Lima", "<p>Votem aí pra gente fechar a data 👇</p>"),
+        msg(42, now - DAY - 570_000, "Easy Poll", "<p><b>Poll</b></p><p>Qual dia fica melhor?</p><p>○ Terça</p><p>○ Quinta</p><p><i>[Submit] in Teams</i></p>", card_ask="r0"),
+        # an image sent as a file whose size Teams doesn't give (a .jfif)
+        msg(43, now - DAY - 560_000, "Caio Lima", "", files=[dict(name="foto.jfif", kind="jfif", url="https://example.com/j", preview=[pic.split('"')[3], None])]),
         msg(41, now - DAY - 540_000, "Easy Poll", "<p><b>Poll</b></p><p>Qual dia fica melhor?</p><p>○ Terça</p><p>○ Quinta</p><p><i>[Submit] in Teams</i></p>", card_ask="r1"),
     ]
     return chats, {"19:design@thread.v2": design, "19:meeting_x@thread.v2": weekly}
@@ -554,7 +557,9 @@ def main():
                 ws.js(SCENES[a.scene])
                 time.sleep(0.3)
             if a.js:
-                ws.js(a.js)
+                r = ws.js(a.js)
+                if r is not None and r is not True:
+                    print("js:", r, file=sys.stderr)
                 time.sleep(0.3)
             if a.mouse:
                 x, y, *click = a.mouse.split(",")
