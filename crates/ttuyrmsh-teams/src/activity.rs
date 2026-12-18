@@ -741,6 +741,7 @@ fn actions(v: Option<&Value>, at: &str, out: &mut Vec<CardPart>) {
             match a["type"].as_str() {
                 Some("Action.OpenUrl") => a["url"].as_str().filter(|u| u.starts_with("https://")).map(|u| button(Some(u.to_string()), None)),
                 Some("Action.Execute") => Some(button(None, Some(path))),
+                Some("Action.Submit") if is_forms_vote(a) => Some(button(None, Some(path))),
                 Some("Action.Submit" | "Action.ShowCard" | "Action.ToggleVisibility") => Some(button(None, None)),
                 _ => None,
             }
@@ -758,15 +759,48 @@ pub fn is_adaptive(card: &Value) -> bool {
 
 fn has_execute(v: &Value) -> bool {
     match v {
-        Value::Object(o) => o.get("type").and_then(Value::as_str) == Some("Action.Execute") || o.values().any(has_execute),
+        Value::Object(o) => o.get("type").and_then(Value::as_str) == Some("Action.Execute") || is_forms_vote(v) || o.values().any(has_execute),
         Value::Array(a) => a.iter().any(has_execute),
         _ => false,
     }
 }
 
-/// The card's `Action.Execute` at `key` (`CardButton::execute`).
+/// The card's `Action.Execute` (or Microsoft Forms vote) at `key`
+/// (`CardButton::execute`).
 pub fn find_execute(card: &Value, key: &str) -> Option<Value> {
-    card.pointer(key).filter(|a| a["type"].as_str() == Some("Action.Execute")).cloned()
+    card.pointer(key).filter(|a| a["type"].as_str() == Some("Action.Execute") || is_forms_vote(a)).cloned()
+}
+
+/// A Microsoft Forms poll's vote (Teams' Polls app): an `Action.Submit`
+/// sent to the bot (`msteams.type` "invoke"), its data's `data.Type` a
+/// `QuickPoll.` one ("QuickPoll.SubmitVote").
+fn is_forms_vote(a: &Value) -> bool {
+    a["type"].as_str() == Some("Action.Submit")
+        && a["data"]["data"]["Type"].as_str().is_some_and(|t| t.starts_with("QuickPoll."))
+        && a["data"]["msteams"]["type"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("invoke") || t.eq_ignore_ascii_case("messageBack"))
+}
+
+/// The invoke a button (from `find_execute`) sends, with the card's
+/// inputs: its name and value. An `Action.Execute` is an
+/// `adaptiveCard/action`; a Forms vote has no name, as Teams web sends it
+/// (its bot ignores the vote with one), and its value is the button's data
+/// without `msteams`, the inputs in it.
+pub fn action_invoke(action: &Value, inputs: &serde_json::Map<String, Value>) -> (Option<&'static str>, Value) {
+    if !is_forms_vote(action) {
+        return (Some("adaptiveCard/action"), execute_value(action, inputs, "manual"));
+    }
+    let mut value = action["data"].as_object().cloned().unwrap_or_default();
+    let extra = value.remove("msteams").and_then(|m| m.get("value").and_then(Value::as_object).cloned());
+    let none = action["associatedInputs"].as_str().is_some_and(|a| a.eq_ignore_ascii_case("none"));
+    if !none {
+        for (k, v) in inputs {
+            value.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, v) in extra.into_iter().flatten() {
+        value.entry(k).or_insert(v);
+    }
+    (None, Value::Object(value))
 }
 
 /// A card as it is now: changes when the bot edits it, or gives another.
@@ -1268,5 +1302,31 @@ mod tests {
         assert!(m.has_card_actions());
         assert_ne!(card_rev(&one), card_rev(&two));
         assert_eq!(card_rev(&one), card_rev(&one.clone()));
+    }
+
+    #[test]
+    fn a_forms_poll_vote_is_an_invoke_without_a_name() {
+        let card = json!({ "type": "AdaptiveCard", "body": [
+            { "type": "Input.ChoiceSet", "id": "choice", "isMultiSelect": true, "style": "expanded",
+              "choices": [{ "title": "Sim", "value": "0" }, { "title": "Não", "value": "1" }] }],
+          "actions": [
+            { "type": "Action.Submit", "title": "Enviar Voto", "data": {
+                "msteams": { "type": "invoke", "title": null, "value": null },
+                "data": { "Type": "QuickPoll.SubmitVote", "Options": ["Sim", "Não"], "FormId": "f1", "QuestionId": null } } },
+            { "type": "Action.Submit", "title": "Other", "data": { "msteams": { "type": "invoke" }, "data": { "Type": "Else" } } }] });
+        let keys: Vec<Option<String>> = match card_view(&card).last() {
+            Some(CardPart::Buttons { buttons }) => buttons.iter().map(|b| b.execute.clone()).collect(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(keys, [Some("/actions/0".to_string()), None]);
+        let action = find_execute(&card, "/actions/0").unwrap();
+        let mut inputs = serde_json::Map::new();
+        inputs.insert("choice".into(), json!("0,1"));
+        let (name, value) = action_invoke(&action, &inputs);
+        assert_eq!(name, None);
+        assert_eq!(value, json!({ "choice": "0,1", "data": { "Type": "QuickPoll.SubmitVote", "Options": ["Sim", "Não"], "FormId": "f1", "QuestionId": null } }));
+        // an Action.Execute stays an adaptiveCard/action
+        let exec = json!({ "type": "Action.Execute", "verb": "vote" });
+        assert_eq!(action_invoke(&exec, &inputs).0, Some("adaptiveCard/action"));
     }
 }

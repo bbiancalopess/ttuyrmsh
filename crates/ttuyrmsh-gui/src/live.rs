@@ -706,7 +706,8 @@ pub async fn card_action(
     let action = activity::find_execute(&shown, &key).ok_or("this button is no longer on the card")?;
     let (_, c) = client_of(&h).await?;
     let asked = std::time::Instant::now();
-    let reply = c.card_action(&conv, &id.to_string(), &bot, activity::execute_value(&action, &inputs, "manual")).await.map_err(err)?;
+    let (name, value) = activity::action_invoke(&action, &inputs);
+    let reply = c.card_invoke(&conv, &id.to_string(), &bot, name, value).await.map_err(err)?;
     Ok(match reply {
         chatsvc::CardReply::Card(card) => {
             // under the card as it is now: the bot may have edited the

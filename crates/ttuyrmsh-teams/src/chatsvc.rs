@@ -1228,13 +1228,21 @@ impl ChatClient {
     /// `adaptiveCard/action` invoke through the chat service. A poll's vote,
     /// its refresh.
     pub async fn card_action(&self, conv_id: &str, message_id: &str, bot: &str, value: Value) -> Result<CardReply> {
-        let body = json!({
-            "name": "adaptiveCard/action",
+        self.card_invoke(conv_id, message_id, bot, Some("adaptiveCard/action"), value).await
+    }
+
+    /// An invoke to the card's bot: `name` as `activity::action_invoke`
+    /// gives it (none for a Forms poll's vote).
+    pub async fn card_invoke(&self, conv_id: &str, message_id: &str, bot: &str, name: Option<&str>, value: Value) -> Result<CardReply> {
+        let mut body = json!({
             "value": value,
             "messageType": "RichText/Media_Card",
             "serverMessageId": message_id,
             "conversation": { "id": conv_id },
         });
+        if let Some(name) = name {
+            body["name"] = json!(name);
+        }
         let path = format!("/v1/agents/{}/invoke", encode(bot));
         let lang = language();
         // each error says whether it may have been taken: only one that
@@ -1566,4 +1574,6 @@ mod tests {
         assert!(!c.marked_unread());
     }
 }
+
+
 

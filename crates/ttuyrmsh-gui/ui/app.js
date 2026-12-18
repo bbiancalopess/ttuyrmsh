@@ -3195,7 +3195,7 @@ function drawCardButtons(conv, m, n, c, card, buttons, fields, hidden) {
       const before = all.map((x) => x.disabled);
       all.forEach((x) => (x.disabled = true));
       cardSending.add(sending);
-      let drawn = false;
+      let drawn = false, again = false;
       try {
         const r = await invoke("card_action", { conv, id: m.id, card: n, rev: c.rev, key: b.execute, inputs });
         if (r.card) {
@@ -3214,6 +3214,8 @@ function drawCardButtons(conv, m, n, c, card, buttons, fields, hidden) {
           if (r.changed) toast(t("The card changed; look at it again"));
         }
         if (r.note) toast(r.note);
+        // taken without a card (a Forms poll's vote): the bot's view again
+        if (!r.card && !r.note) again = true;
       } catch (err) {
         // the error says whether it may have been taken
         toast(t("Sending to the app: {0}", { 0: err }));
@@ -3224,6 +3226,7 @@ function drawCardButtons(conv, m, n, c, card, buttons, fields, hidden) {
           if (card.isConnected) all.forEach((x, i) => (x.disabled = before[i]));
           else redrawCards(conv, m.id);
         }
+        if (again) askCard(conv, m, true);
       }
     });
     row.appendChild(btn);
