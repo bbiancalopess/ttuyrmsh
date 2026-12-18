@@ -49,9 +49,20 @@ section { padding: 56px 0; }
 section.alt { background: var(--pane); }
 h2 { font-size: 28px; margin: 0 0 24px; letter-spacing: -0.01em; }
 .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.num { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
-.num b { display: block; font-size: 30px; color: var(--brand); }
-.num span { color: var(--fg2); font-size: 14px; }
+.num { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 22px 22px 20px; display: flex; flex-direction: column; }
+.num h3 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--fg2); }
+.num .big { font-size: 40px; font-weight: 700; line-height: 1.1; margin: 10px 0 2px; color: var(--brand); letter-spacing: -0.02em; }
+.num .big small { font-size: 18px; font-weight: 600; margin-left: 2px; }
+.num .gain { font-size: 15px; font-weight: 600; margin-bottom: 18px; }
+.bars { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; font-size: 13px; margin-top: auto; }
+.bars .who { color: var(--fg2); white-space: nowrap; }
+.bar { position: relative; height: 22px; border-radius: 4px; display: flex; align-items: center; }
+.bar i { display: block; height: 100%; border-radius: 4px; min-width: 3px; }
+.bar.us i { background: var(--brand); }
+.bar.them i { background: var(--line); }
+.bar em { font-style: normal; color: var(--fg2); margin-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bar.them em { position: absolute; right: 8px; margin: 0; color: var(--fg); }
+.fine { margin: 18px 0 0; font-size: 13px; color: var(--fg2); }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: s; }
 .step { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
 .step::before { counter-increment: s; content: counter(s); display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; align-items: center; justify-content: center; margin-bottom: 10px; }
@@ -109,10 +120,35 @@ footer { padding: 32px 0 48px; color: var(--fg2); font-size: 14px; text-align: c
   <div class="wrap">
     <h2><span lang="en">Gives your computer back</span><span lang="pt">Devolve o seu computador</span></h2>
     <div class="nums">
-      <div class="num"><b>223 MB</b><span lang="en">of memory, against Teams web's 1,016 MB</span><span lang="pt">de memória, contra 1.016 MB do Teams web</span></div>
-      <div class="num"><b><span lang="en">1.1 s</span><span lang="pt">1,1 s</span></b><span lang="en">to open, against 7.5 s</span><span lang="pt">para abrir, contra 7,5 s</span></div>
-      <div class="num"><b><span lang="en">0.07%</span><span lang="pt">0,07%</span></b><span lang="en">of CPU at rest, against 16%: a quiet fan</span><span lang="pt">de CPU parado, contra 16%: ventoinha quieta</span></div>
+      <div class="num">
+        <h3><span lang="en">Memory</span><span lang="pt">Memória</span></h3>
+        <div class="big"><span lang="en">223</span><span lang="pt">223</span><small> MB</small></div>
+        <div class="gain"><span lang="en">4.5× less than Teams</span><span lang="pt">4,5× menos que o Teams</span></div>
+        <div class="bars">
+          <span class="who">ttuyrmsh</span><div class="bar us"><i style="width:22%"></i><em><span lang="en">223 MB</span><span lang="pt">223 MB</span></em></div>
+          <span class="who">Teams web</span><div class="bar them"><i style="width:100%"></i><em><span lang="en">1,016 MB</span><span lang="pt">1.016 MB</span></em></div>
+        </div>
+      </div>
+      <div class="num">
+        <h3><span lang="en">Opening</span><span lang="pt">Para abrir</span></h3>
+        <div class="big"><span lang="en">1.1</span><span lang="pt">1,1</span><small> s</small></div>
+        <div class="gain"><span lang="en">7× faster</span><span lang="pt">7× mais rápido</span></div>
+        <div class="bars">
+          <span class="who">ttuyrmsh</span><div class="bar us"><i style="width:15%"></i><em><span lang="en">1.1 s</span><span lang="pt">1,1 s</span></em></div>
+          <span class="who">Teams web</span><div class="bar them"><i style="width:100%"></i><em><span lang="en">7.5 s</span><span lang="pt">7,5 s</span></em></div>
+        </div>
+      </div>
+      <div class="num">
+        <h3><span lang="en">CPU when idle</span><span lang="pt">CPU parado</span></h3>
+        <div class="big"><span lang="en">0.07</span><span lang="pt">0,07</span><small>%</small></div>
+        <div class="gain"><span lang="en">The fan stays quiet</span><span lang="pt">A ventoinha fica quieta</span></div>
+        <div class="bars">
+          <span class="who">ttuyrmsh</span><div class="bar us"><i style="width:0%"></i><em><span lang="en">0.07%</span><span lang="pt">0,07%</span></em></div>
+          <span class="who">Teams web</span><div class="bar them"><i style="width:100%"></i><em><span lang="en">16%</span><span lang="pt">16%</span></em></div>
+        </div>
+      </div>
     </div>
+    <p class="fine"><span lang="en">Same laptop, same account, Linux. Teams web ran in Chrome; the Teams desktop app is Chrome inside too, and costs more. <a href="https://github.com/rafaelsolli/ttuyrmsh/tree/main/bench">How it was measured</a>.</span><span lang="pt">Mesmo notebook, mesma conta, no Linux. O Teams web rodou no Chrome; o app do Teams também é um Chrome por dentro, e gasta mais. <a href="https://github.com/rafaelsolli/ttuyrmsh/tree/main/bench">Como foi medido</a>.</span></p>
   </div>
 </section>
 
