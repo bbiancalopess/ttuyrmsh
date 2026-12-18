@@ -503,6 +503,7 @@ button.react { cursor: pointer; }
 }
 .context::before { content: ""; position: absolute; left: 4px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--chip-line); }
 .context .icon-btn { width: 24px; height: 24px; }
+.context .icon-btn .ico { width: 14px; height: 14px; }
 .context span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- composer ---- */

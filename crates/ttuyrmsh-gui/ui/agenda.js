@@ -247,8 +247,8 @@ function drawAgenda() {
     return b;
   };
   nav.append(
-    btn("‹", t("Previous week"), () => goDay(addDays(agenda.day, -7))),
-    btn("›", t("Next week"), () => goDay(addDays(agenda.day, 7))),
+    btn("caret-left", t("Previous week"), () => goDay(addDays(agenda.day, -7))),
+    btn("caret-right", t("Next week"), () => goDay(addDays(agenda.day, 7))),
     btn("plus", t("New meeting"), newMeeting),
     foldAgenda(),
   );
