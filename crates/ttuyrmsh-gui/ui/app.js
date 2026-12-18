@@ -2152,6 +2152,11 @@ async function loadPresences() {
 function badge(p) {
   const b = el("span", "badge " + ((p && p.availability) || "PresenceUnknown").replace(/Idle$/, ""));
   b.title = availOf(p)[0];
+  // as Teams: out of office wins, a magenta ring with an arrow
+  if (p && p.out_of_office) {
+    b.classList.add("oof");
+    b.title += t(" · Out of office");
+  }
   return b;
 }
 
@@ -2159,6 +2164,7 @@ function dot(p) {
   const d = el("span", "pdot");
   d.style.background = availOf(p)[1];
   d.title = availOf(p)[0];
+  if (p && p.out_of_office) d.classList.add("oof");
   return d;
 }
 

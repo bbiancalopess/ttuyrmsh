@@ -416,9 +416,18 @@ fn presence_entry(e: &Value) -> Option<(String, Presence)> {
             availability: s("availability"),
             activity: s("activity"),
             note: p["note"]["message"].as_str().map(crate::html::to_plain).filter(|n| !n.trim().is_empty()),
-            out_of_office: p["calendarData"]["isOutOfOffice"].as_bool().unwrap_or(false),
+            out_of_office: is_out_of_office(p),
         },
     ))
+}
+
+/// Out of office as Teams shows it (the magenta arrow): the calendar says
+/// so, or the activity is it, or an automatic reply is on.
+fn is_out_of_office(p: &Value) -> bool {
+    let cal = &p["calendarData"];
+    cal["isOutOfOffice"].as_bool().unwrap_or(false)
+        || p["activity"].as_str().is_some_and(|a| a.eq_ignore_ascii_case("OutOfOffice"))
+        || cal["outOfOfficeNote"]["message"].as_str().is_some_and(|m| !crate::html::to_plain(m).trim().is_empty())
 }
 
 /// The presences a pushed event carries (`{ presence: [...] }`, from a
@@ -601,6 +610,14 @@ mod tests {
             { "id": "bad;../path" },
         ] }] });
         assert_eq!(parse_custom_emoji(&v), vec![("team-party;0-wus-d1-abc123".to_string(), "team-party".to_string())]);
+    }
+
+    #[test]
+    fn out_of_office_as_teams() {
+        assert!(is_out_of_office(&json!({ "availability": "Away", "calendarData": { "isOutOfOffice": true } })));
+        assert!(is_out_of_office(&json!({ "availability": "Away", "activity": "OutOfOffice" })));
+        assert!(is_out_of_office(&json!({ "calendarData": { "outOfOfficeNote": { "message": "<p>De férias</p>" } } })));
+        assert!(!is_out_of_office(&json!({ "availability": "Away", "activity": "Away", "calendarData": { "outOfOfficeNote": { "message": "<p> </p>" } } })));
     }
 
     #[test]

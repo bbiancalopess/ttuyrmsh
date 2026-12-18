@@ -1441,3 +1441,14 @@ body.frame-drag, body.frame-drag * { cursor: ns-resize !important; -webkit-user-
 .poll-add:disabled { color: var(--fg2); cursor: default; }
 .poll-multi, .poll-check { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
 .poll-check { color: var(--fg2); }
+
+/* out of office, as Teams: a magenta ring and an arrow to the left */
+.badge.oof, .pdot.oof { background: var(--pane) !important; box-shadow: inset 0 0 0 1.5px #c239b3, 0 0 0 2px var(--pane); }
+.conv-head .badge.oof { background: var(--bg) !important; box-shadow: inset 0 0 0 1.5px #c239b3, 0 0 0 2px var(--bg); }
+.badge.oof::after, .pdot.oof::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 62%; height: 62%; border-radius: 0; background: #c239b3;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M13 8H4M7.5 4.5 4 8l3.5 3.5' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M13 8H4M7.5 4.5 4 8l3.5 3.5' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.pdot.oof { position: relative; }
+.avatar.big .badge.oof::after { height: 62%; border-radius: 0; }
