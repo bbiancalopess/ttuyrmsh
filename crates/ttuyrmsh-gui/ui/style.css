@@ -1454,8 +1454,7 @@ body.frame-drag, body.frame-drag * { cursor: ns-resize !important; -webkit-user-
 .poll-dialog .poll-q { font-weight: 600; }
 .poll-opts { display: flex; flex-direction: column; gap: 8px; }
 .poll-opt { display: flex; align-items: center; gap: 10px; }
-.poll-mark { width: 14px; height: 14px; flex: none; border: 1.5px solid var(--fg2); border-radius: 50%; }
-.poll-opts.multi .poll-mark { border-radius: 3px; }
+
 .poll-x[hidden] { display: inline-flex; visibility: hidden; }
 .poll-row { display: flex; align-items: center; justify-content: space-between; }
 .poll-add { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--brand); font: inherit; cursor: pointer; padding: 4px 0; }
@@ -1473,3 +1472,25 @@ body.frame-drag, body.frame-drag * { cursor: ns-resize !important; -webkit-user-
 }
 .pdot.oof { position: relative; }
 .avatar.big .badge.oof::after { height: 62%; border-radius: 0; }
+
+/* checkboxes and radios as Teams': a grey ring, the brand filled with a
+   white check when on (the same in WebKitGTK and WebView2) */
+input[type="checkbox"]:not(.switch), input[type="radio"], .poll-mark {
+  appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box;
+  width: 16px; height: 16px; margin: 0; border: 1px solid var(--fg2); border-radius: 3px;
+  background: transparent; cursor: pointer; position: relative; display: inline-block; vertical-align: middle;
+}
+input[type="radio"], .poll-mark { border-radius: 50%; }
+.poll-opts.multi .poll-mark { border-radius: 3px; }
+.poll-mark { cursor: default; }
+input[type="checkbox"]:not(.switch):checked { background: var(--brand); border-color: var(--brand); }
+input[type="checkbox"]:not(.switch):checked::after {
+  content: ""; position: absolute; inset: 0; background: var(--on-brand);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.2 6.6 11.2 12.5 4.8' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.2 6.6 11.2 12.5 4.8' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+input[type="radio"]:checked { border-color: var(--brand); }
+input[type="radio"]:checked::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--brand); }
+input[type="checkbox"]:not(.switch):hover:not(:checked):not(:disabled), input[type="radio"]:hover:not(:checked):not(:disabled) { border-color: var(--fg); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: .5; cursor: default; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

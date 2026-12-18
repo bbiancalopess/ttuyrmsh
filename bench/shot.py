@@ -250,7 +250,7 @@ SCENES = {
     # a group's picture: Teams' "Change avatar"
     "grouppic": 'groupPicture(current)',
     # a poll, made by hand as Polls' dialog
-    "poll": """
+    "newpoll": """
 (() => {
   pollDialog(current);
   const d = document.querySelector(".poll-dialog");
