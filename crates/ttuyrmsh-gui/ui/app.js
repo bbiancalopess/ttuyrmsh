@@ -3944,6 +3944,25 @@ window.addEventListener("focus", () => {
   }
 });
 
+// the login is over (the organization's sign-in frequency): only signing
+// in again brings Teams back
+listen("login", ({ payload: over }) => {
+  $("relogin").hidden = !over;
+  $("offline").hidden = over || pushUp;
+});
+$("relogin").addEventListener("click", async () => {
+  const b = $("relogin");
+  b.disabled = true;
+  b.textContent = t("Signing in…");
+  try {
+    await invoke("login_again");
+  } catch (e) {
+    toast(t("Not signed in: {why}", { why: String(e) }));
+  }
+  b.disabled = false;
+  b.textContent = t("Sign in again");
+});
+
 listen("push", ({ payload: up }) => {
   $("offline").hidden = up;
   pushUp = up;

@@ -629,4 +629,8 @@ DICT.pt = {
   "Record names of respondents (visible only to you)": "Registrar os nomes de quem responder (visível só para você)",
   "Share aggregate results with respondents": "Compartilhar resultados agregados com quem responder",
   "The poll wasn't sent: {why}": "A enquete não foi enviada: {why}",
+  "Sign in again": "Entrar de novo",
+  "Signing in…": "Entrando…",
+  "Not signed in: {why}": "Não entrou: {why}",
+  "Your organization asks you to sign in to Teams again from time to time": "Sua organização pede para entrar no Teams de novo de tempos em tempos",
 };

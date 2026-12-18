@@ -735,6 +735,7 @@ fn main() {
             people::pick_group_picture,
             people::set_group_picture,
             apps::create_poll,
+            live::login_again,
             people::add_member,
             people::remove_member,
             people::leave,

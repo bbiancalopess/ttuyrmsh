@@ -153,6 +153,11 @@ body.meeting-on { padding-top: 36px; }
   white-space: nowrap; font-size: 12px; color: var(--fg2);
   padding: 2px 10px; border-radius: 10px; background: var(--yellow-bg);
 }
+.relogin {
+  white-space: nowrap; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  padding: 2px 12px; border-radius: 10px; border: 0; background: var(--brand); color: var(--on-brand);
+}
+.relogin:disabled { opacity: .7; cursor: default; }
 /* measured on Teams web: 664 px, centred, #fafafa, the magnifier in
    from the left */
 .search {

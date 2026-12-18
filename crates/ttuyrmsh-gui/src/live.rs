@@ -574,6 +574,41 @@ pub async fn typing(h: AppHandle, conv: String) -> Result<(), String> {
     client.typing(&conv, &name, true).await.map_err(err)
 }
 
+/// The page asks you to sign in again when the login is over (Teams'
+/// sign-in frequency): else it shows "Reconnecting…" for ever.
+fn login_over(h: &AppHandle, why: &str) {
+    if ttuyrmsh_core::auth::login_expired(why) {
+        let _ = h.emit("login", true);
+    }
+}
+
+/// Signs in again in a browser window of its own, as `ttuyrmsh login`, as
+/// the same person: the new login replaces the old one for every window.
+#[tauri::command]
+pub async fn login_again(h: AppHandle) -> Result<(), String> {
+    use ttuyrmsh_core::{auth, browser};
+    let app = h.state::<App>();
+    let b = live(&app)?;
+    let (tenant, me) = {
+        let s = b.session.lock().await;
+        (s.tenant.clone(), s.me.clone())
+    };
+    let pkce = auth::Pkce::new();
+    let url = auth::authorize_url(&tenant, &pkce);
+    let redirect = browser::capture_redirect(&url, Duration::from_secs(600)).await.map_err(err)?;
+    let code = auth::extract_code(&redirect).map_err(err)?;
+    let tokens = auth::redeem_code(&b.http, &tenant, &code, &pkce.verifier).await.map_err(err)?;
+    let s = Session::from_oauth(&b.http, &tenant, tokens).await.map_err(err)?;
+    if s.me != me {
+        return Err("that is another account: sign in as yourself".into());
+    }
+    s.save().map_err(err)?;
+    *b.session.lock().await = s;
+    b.wake.notify_one();
+    let _ = h.emit("login", false);
+    Ok(())
+}
+
 async fn push(h: AppHandle, b: Arc<Backend>) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let tokens = {
@@ -635,6 +670,7 @@ async fn push(h: AppHandle, b: Arc<Backend>) {
                 b.pushed.store(false, Ordering::Relaxed);
                 eprintln!("ttuyrmsh-gui: push down ({why}): polling");
                 let _ = h.emit("push", false);
+                login_over(&h, &why);
             }
             Push::Event(body) if teams::presence_push(&body).is_some() => {
                 let rows: HashMap<String, crate::people::PresenceRow> =
@@ -743,6 +779,7 @@ async fn sync(h: AppHandle, b: Arc<Backend>) {
             }
             Err(e) => {
                 eprintln!("ttuyrmsh-gui: sync: {e:#}");
+                login_over(&h, &format!("{e:#}"));
                 true
             }
         };

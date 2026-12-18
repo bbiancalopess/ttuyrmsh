@@ -629,4 +629,8 @@ DICT.es = {
   "Record names of respondents (visible only to you)": "Registrar los nombres de quienes respondan (visible solo para ti)",
   "Share aggregate results with respondents": "Compartir los resultados agregados con quienes respondan",
   "The poll wasn't sent: {why}": "La encuesta no se envió: {why}",
+  "Sign in again": "Iniciar sesión de nuevo",
+  "Signing in…": "Iniciando sesión…",
+  "Not signed in: {why}": "No se inició sesión: {why}",
+  "Your organization asks you to sign in to Teams again from time to time": "Tu organización pide iniciar sesión en Teams de nuevo cada cierto tiempo",
 };

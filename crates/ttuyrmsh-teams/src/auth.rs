@@ -63,6 +63,12 @@ pub fn authorize_url(tenant: &str, pkce: &Pkce) -> String {
 }
 
 /// Accepts either the full redirect URL or a bare code.
+/// The login is over and only signing in again brings it back: the
+/// organization's sign-in frequency, a revoked or expired refresh token.
+pub fn login_expired(e: &str) -> bool {
+    ["invalid_grant", "interaction_required", "AADSTS70043", "AADSTS700082", "AADSTS50173", "AADSTS50078", "AADSTS50076"].iter().any(|k| e.contains(k))
+}
+
 pub fn extract_code(input: &str) -> Result<String> {
     let input = input.trim();
     if !input.contains("code=") && !input.contains("error=") {
@@ -345,6 +351,13 @@ pub fn jwt_claims(token: &str) -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_the_login_is_over() {
+        assert!(login_expired("token endpoint: invalid_grant — AADSTS70043: The refresh token has expired"));
+        assert!(login_expired("refreshing login: interaction_required"));
+        assert!(!login_expired("presence: HTTP 503 Service Unavailable") && !login_expired("error sending request: dns error"));
+    }
 
     #[test]
     fn device_code_polls() {
