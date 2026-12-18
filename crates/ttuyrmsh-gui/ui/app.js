@@ -860,6 +860,7 @@ async function openChat(id) {
   closePanel();
   if (!sideOpening) closeSide();
   current = c;
+  chatOpenings++;
   $("apps-btn").hidden = !(c.kind === "group" || c.kind === "meeting");
   tellViewing();
   msgs = [];
@@ -2843,7 +2844,27 @@ function item(i) {
 
 function redraw(i) {
   const node = $("msgs").children[i];
-  if (node) node.replaceWith(item(i));
+  if (!node) return;
+  // a card's field being filled in keeps the focus, and where the caret was
+  const a = document.activeElement;
+  const slot = node.contains(a) && a.dataset ? a.dataset.cardInput : null;
+  let sel = null;
+  try {
+    if (slot && a.selectionStart != null) sel = [a.selectionStart, a.selectionEnd];
+  } catch {
+    // inputs without a caret (number, date)
+  }
+  const fresh = item(i);
+  node.replaceWith(fresh);
+  const back = slot && fresh.querySelector(`[data-card-input="${CSS.escape(slot)}"]`);
+  if (back) {
+    back.focus({ preventScroll: true });
+    try {
+      if (sel) back.setSelectionRange(...sel);
+    } catch {
+      // as above
+    }
+  }
 }
 
 // keeps what the reader looks at in place while nodes come and go
@@ -2932,6 +2953,266 @@ function drawEvent(m) {
   return line;
 }
 
+// ---- bots' cards answered here (a poll, a form) ----------------------------
+
+// by `${conv}:${id}`: the view last drawn ({rev: the message's cards when
+// asked, opened: which opening of the chat asked, view}), what is filled
+// in and not sent yet ({"<card>/<input>": value}), the ask in flight and
+// the clicks in flight ("<key>/<card>")
+const cardViews = new Map();
+const cardFilled = new Map();
+const cardAsking = new Map();
+const cardSending = new Set();
+let chatOpenings = 0; // Teams refreshes a chat's cards as it opens
+let cardSeq = 0;
+
+// Teams asks for a card's view as it is seen, not as the page is built
+let cardSeenBy = null;
+const cardWatched = new Set(); // bodies waiting to be seen
+function cardSeen() {
+  cardSeenBy ||= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      cardSeenBy.unobserve(e.target);
+      cardWatched.delete(e.target);
+      const { conv, m } = e.target.cardAsk;
+      if (e.target.isConnected) askCard(conv, m);
+    }
+  }, { root: $("messages"), rootMargin: "100px 0px" });
+  return cardSeenBy;
+}
+
+// the bot's view of message m's cards, then the message drawn again with
+// it; one ask at a time per message. `ask`: the menu's "Refresh card"
+function askCard(conv, m, ask = false) {
+  const key = `${conv}:${m.id}`;
+  if (cardAsking.has(key) && !ask) return cardAsking.get(key);
+  const rev = m.card_ask, opened = chatOpenings;
+  const p = (cardAsking.get(key) || Promise.resolve())
+    .then(() => invoke("card_view", { conv, id: m.id, ask }))
+    .then(
+      (view) => cardViews.set(key, { rev, opened, view }),
+      // not now: the last view, if it was of the message as it is
+      () => cardViews.set(key, { rev, opened, view: cardViews.get(key)?.rev === rev ? cardViews.get(key).view : null }),
+    )
+    .finally(() => {
+      if (cardAsking.get(key) === p) cardAsking.delete(key);
+      redrawCards(conv, m.id);
+    });
+  cardAsking.set(key, p);
+  return p;
+}
+
+// message `id` drawn again, where it is now, if its chat is open
+function redrawCards(conv, id) {
+  if (!current || current.id !== conv) return;
+  const m = msgs.find((x) => x.id === id);
+  if (m) redrawMsg(m);
+}
+
+// a bot's message as its cards, in `body`: the cached view at once, the
+// bot's own asked for as it is seen; the text version until there is one
+function cardsInto(body, conv, m) {
+  const key = `${conv}:${m.id}`;
+  const had = cardViews.get(key);
+  const same = had && had.rev === m.card_ask;
+  if (same && had.view) drawCards(body, conv, m, had.view);
+  if (!same || had.opened !== chatOpenings) {
+    // those a redraw or another chat took away are let go
+    for (const b of cardWatched) {
+      if (b.isConnected) continue;
+      cardSeen().unobserve(b);
+      cardWatched.delete(b);
+    }
+    body.cardAsk = { conv, m };
+    cardWatched.add(body);
+    cardSeen().observe(body);
+  }
+}
+
+function drawCards(body, conv, m, view) {
+  const nodes = [];
+  if (view.title) {
+    const d = el("div");
+    d.innerHTML = view.title; // sanitized in Rust (ammonia)
+    nodes.push(...d.childNodes);
+  }
+  view.cards.forEach((c, n) => nodes.push(drawCard(conv, m, n, c)));
+  body.replaceChildren(...nodes);
+}
+
+// what to say of an input left as it is, or null when it can go
+function inputProblem(p, value, control) {
+  const bad = p.error || null;
+  // half typed (a number as "12-", part of a date): it reads as empty
+  if (control && control.validity && control.validity.badInput) return bad || t("This doesn't look right");
+  if (p.required && (p.input === "toggle" ? value !== p.on : value === "")) return bad || t("Fill this in");
+  if (value === "") return null;
+  if (control && control.validity && !control.validity.valid) return bad || t("This doesn't look right");
+  if (p.regex) {
+    try {
+      if (!new RegExp(p.regex).test(value)) return bad || t("This doesn't look right");
+    } catch {
+      // a pattern this engine can't read: the bot checks it
+    }
+  }
+  return null;
+}
+
+// card `n` of message m: its texts, inputs and buttons. A button the card
+// answers here checks the inputs, sends them to the bot and draws the card
+// it gives back; the others only work in Teams.
+function drawCard(conv, m, n, c) {
+  const key = `${conv}:${m.id}`, sending = `${key}/${n}`;
+  const card = el("div", "botcard");
+  const fields = []; // {p, slot, get, focus, error}
+  const hidden = []; // [id, value]
+  const filled = () => {
+    if (!cardFilled.has(key)) cardFilled.set(key, {});
+    return cardFilled.get(key);
+  };
+  c.parts.forEach((p, at) => {
+    if (p.kind === "html") {
+      const d = el("div");
+      d.innerHTML = p.html; // sanitized in Rust (ammonia)
+      card.append(...d.childNodes);
+      return;
+    }
+    if (p.kind === "hidden") {
+      hidden.push([p.id, p.value]);
+      return;
+    }
+    if (p.kind === "buttons") {
+      card.appendChild(drawCardButtons(conv, m, n, c, card, p.buttons, fields, hidden));
+      return;
+    }
+    // an input: as it was left, if it was
+    const slot = `${n}/${p.id || "#" + at}`;
+    const was = cardFilled.get(key)?.[slot];
+    const value = was ?? p.value;
+    const box = el("div", "cfield");
+    if (p.label) box.appendChild(el("div", "clabel" + (p.required ? " required" : ""), p.label));
+    const keep = (get) => () => (filled()[slot] = get());
+    let get, focus;
+    if (p.input === "choice" || p.input === "toggle") {
+      const list = el("div", "choices");
+      const name = `card-${++cardSeq}`;
+      const options = p.input === "toggle" ? [{ title: p.title, value: p.on }] : p.choices;
+      const multi = p.input === "toggle" || p.multi;
+      // only a multiple choice joins its values with commas
+      const on = p.input === "toggle" ? [value === p.on ? p.on : ""] : !value ? [] : p.multi ? value.split(",") : [value];
+      for (const o of options) {
+        const label = el("label", "choice");
+        const i = el("input");
+        i.type = multi ? "checkbox" : "radio";
+        i.name = name;
+        i.value = o.value;
+        i.checked = on.includes(o.value);
+        i.dataset.cardInput = `${slot}=${o.value}`;
+        label.append(i, el("span", null, o.title));
+        list.appendChild(label);
+      }
+      const checked = () => [...list.querySelectorAll("input:checked")].map((i) => i.value);
+      get = p.input === "toggle" ? () => (checked().length ? p.on : p.off) : () => checked().join(",");
+      list.addEventListener("change", keep(get));
+      focus = () => list.querySelector("input")?.focus();
+      box.appendChild(list);
+    } else {
+      const i = el(p.input === "text" && p.multiline ? "textarea" : "input", "field");
+      if (i.tagName === "INPUT") i.type = p.input === "text" ? "text" : p.input;
+      i.placeholder = p.placeholder;
+      if (p.max_length) i.maxLength = p.max_length;
+      if (p.min) i.min = p.min;
+      if (p.max) i.max = p.max;
+      if (p.input === "number") i.step = "any";
+      i.value = value;
+      i.dataset.cardInput = slot;
+      get = () => i.value;
+      i.addEventListener("input", keep(get));
+      focus = () => i.focus();
+      box.appendChild(i);
+      box.control = i;
+    }
+    const error = el("div", "cerror");
+    error.hidden = true;
+    box.appendChild(error);
+    card.appendChild(box);
+    fields.push({ p, get, focus, control: box.control, error });
+  });
+  if (cardSending.has(sending)) card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  return card;
+}
+
+function drawCardButtons(conv, m, n, c, card, buttons, fields, hidden) {
+  const key = `${conv}:${m.id}`, sending = `${key}/${n}`;
+  const row = el("div", "cardbtns");
+  for (const b of buttons) {
+    if (b.url) {
+      const a = el("a", "cardbtn", b.title);
+      a.href = b.url;
+      row.appendChild(a);
+      continue;
+    }
+    const btn = el("button", "cardbtn" + (b.positive ? " positive" : ""), b.title);
+    btn.disabled = !b.enabled || !b.execute;
+    if (!b.execute) btn.title = t("Only in Teams");
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      // what it sends, checked first, as Teams does
+      let wrong = null;
+      if (b.inputs) {
+        for (const f of fields) {
+          const why = inputProblem(f.p, f.get(), f.control);
+          f.error.textContent = why || "";
+          f.error.hidden = !why;
+          wrong ||= why && f;
+        }
+      }
+      if (wrong) {
+        wrong.focus();
+        return;
+      }
+      const inputs = b.inputs ? Object.fromEntries([...hidden, ...fields.filter((f) => f.p.id).map((f) => [f.p.id, f.get()])]) : {};
+      const all = [...card.querySelectorAll("button")];
+      const before = all.map((x) => x.disabled);
+      all.forEach((x) => (x.disabled = true));
+      cardSending.add(sending);
+      let drawn = false;
+      try {
+        const r = await invoke("card_action", { conv, id: m.id, card: n, rev: c.rev, key: b.execute, inputs });
+        if (r.card) {
+          // into the message as it is now, wherever it is drawn
+          const had = cardViews.get(key);
+          if (had && had.view) {
+            had.view.cards[n] = r.card;
+            if (!r.changed) {
+              const f = cardFilled.get(key) || {};
+              for (const k of Object.keys(f)) if (k.startsWith(`${n}/`)) delete f[k];
+            }
+            cardSending.delete(sending);
+            redrawCards(conv, m.id);
+            drawn = true;
+          }
+          if (r.changed) toast(t("The card changed; look at it again"));
+        }
+        if (r.note) toast(r.note);
+      } catch (err) {
+        // the error says whether it may have been taken
+        toast(t("Sending to the app: {0}", { 0: err }));
+      } finally {
+        cardSending.delete(sending);
+        // the bot said nothing new of the card: as it was left, buttons back
+        if (!drawn) {
+          if (card.isConnected) all.forEach((x, i) => (x.disabled = before[i]));
+          else redrawCards(conv, m.id);
+        }
+      }
+    });
+    row.appendChild(btn);
+  }
+  return row;
+}
+
 function drawMessage(m, first) {
   const row = el("div", "msg" + (m.mine ? " mine" : "") + (first ? " first" : "") + (m.pending && !m.sent ? " pending" : "") + (m.failed ? " failed" : ""));
   row.msg = m;
@@ -2988,6 +3269,9 @@ function drawMessage(m, first) {
     b.appendChild(slot);
     invoke("link_preview", { url: m.link_ask }).then((c) => c && slot.replaceWith(linkCard(c))).catch(() => {});
   }
+  // a bot's card answered here (a poll): as the bot shows it to you, with
+  // its choices and buttons; the text version until then
+  if (LIVE && m.card_ask && !m.deleted) cardsInto(body, current.id, m);
   for (const f of m.files || []) b.appendChild(f.preview ? filePic(f) : fileCard(f));
   let reacts = null;
   if (m.reactions.length) {
@@ -3162,6 +3446,8 @@ function messageMenu(m, anchor) {
       redrawMsg(m);
     }) },
     m.mine && readBy(m),
+    // a card Teams doesn't refresh on its own: from here, as in Teams
+    m.card_ask && cardViews.get(`${conv}:${m.id}`)?.view?.cards.some((c) => c.refresh) && { icon: "arrows-clockwise", label: t("Refresh card"), act: () => askCard(conv, m, true) },
     "-",
     { icon: "eye-slash", label: t("Mark as unread"), hint: "U", act: () => act(t("Marked as unread"), "mark_unread", { conv, id: m.id }, () => {
       const c = chats.find((x) => x.id === conv);

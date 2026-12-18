@@ -19,6 +19,7 @@ use ttuyrmsh_core::chatsvc::{self, ChatClient};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
 use ttuyrmsh_core::emoji::{Catalog, Emoji};
+use ttuyrmsh_core::activity::{self, CardPart};
 use ttuyrmsh_core::{html, media, share, system, teams};
 use std::collections::HashMap;
 use ttuyrmsh_core::session::Session;
@@ -540,6 +541,192 @@ pub async fn link_preview(h: AppHandle, url: String) -> Result<Option<ttuyrmsh_c
     Ok(card)
 }
 
+/// A bot's card message as the page draws it: its title, then each card.
+#[derive(Serialize)]
+pub struct CardsOut {
+    title: Option<String>,
+    cards: Vec<CardOut>,
+}
+
+/// One card as the page draws it: its parts, the HTML ones sanitized; what
+/// it is now (`rev`, sent back with a click); and whether the message's
+/// menu offers "Refresh card" (a refresh Teams doesn't ask for on its own).
+#[derive(Serialize)]
+pub struct CardOut {
+    parts: Vec<CardPart>,
+    rev: String,
+    refresh: bool,
+}
+
+/// What a click got: the card as the bot shows it now, when it gave one
+/// (else the page keeps the card as it is), and a line from the bot.
+/// `changed`: the card was no longer the one clicked; `card` is it now.
+#[derive(Serialize)]
+pub struct ActionOut {
+    card: Option<CardOut>,
+    note: Option<String>,
+    changed: bool,
+}
+
+/// A view of a card a bot gave you (a poll's results after your vote), for
+/// the card as it was sent (its `card_rev`: an edit to the message makes it
+/// stale), and when.
+#[derive(Clone)]
+struct CardView {
+    sent: String,
+    card: serde_json::Value,
+    at: std::time::Instant,
+}
+
+/// The bots' views, by (chat, message, card). Asked again after a while, as
+/// others vote too (Teams: not before a minute).
+fn card_views() -> &'static std::sync::Mutex<HashMap<(String, u64, usize), CardView>> {
+    static VIEWS: std::sync::OnceLock<std::sync::Mutex<HashMap<(String, u64, usize), CardView>>> = std::sync::OnceLock::new();
+    VIEWS.get_or_init(Default::default)
+}
+const CARD_VIEW_FOR: Duration = Duration::from_secs(120);
+
+/// The bot's view of a card, while the card is as it was sent.
+fn view_of(key: &(String, u64, usize), sent: &str) -> Option<CardView> {
+    card_views().lock().ok()?.get(key).filter(|v| v.sent == sent).cloned()
+}
+
+/// The bot's view of a card, as asked for `at`.
+fn keep_view(key: (String, u64, usize), sent: String, card: serde_json::Value, at: std::time::Instant) {
+    if let Ok(mut v) = card_views().lock() {
+        v.insert(key, CardView { sent, card, at });
+    }
+}
+
+/// How many are in each chat, as `chat_info` last saw it: whether a card
+/// refreshes for everyone (up to 60).
+fn chat_sizes() -> &'static std::sync::Mutex<HashMap<String, usize>> {
+    static SIZES: std::sync::OnceLock<std::sync::Mutex<HashMap<String, usize>>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(Default::default)
+}
+
+fn card_out(card: &serde_json::Value, refresh: bool) -> CardOut {
+    let parts = activity::card_view(card)
+        .into_iter()
+        .map(|p| match p {
+            CardPart::Html { html } => CardPart::Html { html: crate::sanitize(&html) },
+            p => p,
+        })
+        .collect();
+    CardOut { parts, rev: activity::card_rev(card), refresh }
+}
+
+/// The message `id` of `conv`, from the cache, and the bot that sent it.
+fn card_message(app: &App, conv: &str, id: u64) -> Result<(chatsvc::Message, String), String> {
+    let m = app.cache.messages_before(conv, Some(id + 1), 1).map_err(err)?.into_iter().find(|m| m.sort_key().0 == id).ok_or("message not found")?;
+    // only an app's own card is answered here, never a person's
+    if !m.from_app() {
+        return Err("only an app's card is answered here".into());
+    }
+    let bot = m.sender_mri().ok_or("no sender")?.to_string();
+    Ok((m, bot))
+}
+
+/// A bot's card message as it is for you: each card as the bot shows it to
+/// you (its refresh, which Teams asks for as the card is seen, for those it
+/// is for), else as it was sent. `ask`: the menu's "Refresh card", which
+/// asks whatever the card says.
+#[tauri::command]
+pub async fn card_view(h: AppHandle, conv: String, id: u64, ask: bool) -> Result<Option<CardsOut>, String> {
+    let app = h.state::<App>();
+    let (m, bot) = card_message(&app, &conv, id)?;
+    let cards = m.bot_cards();
+    if cards.is_empty() {
+        return Ok(None);
+    }
+    // the chat's size matters only to a refresh for everyone
+    let for_all = cards.iter().any(|c| activity::is_adaptive(c) && c["refresh"]["action"].is_object() && c["refresh"].get("userIds").is_none());
+    let mut members = chat_sizes().lock().ok().and_then(|s| s.get(&conv).copied());
+    if for_all && members.is_none() && !conv.starts_with("48:") {
+        let (_, c) = client_of(&h).await?;
+        members = c.thread_info(&conv).await.ok().map(|i| i.members.len());
+        if let (Some(n), Ok(mut s)) = (members, chat_sizes().lock()) {
+            s.insert(conv.clone(), n);
+        }
+    }
+    let mut out = Vec::new();
+    for (n, card) in cards.iter().enumerate() {
+        let key = (conv.clone(), id, n);
+        let sent = activity::card_rev(card);
+        let had = view_of(&key, &sent);
+        let refresh = if activity::is_adaptive(card) { activity::card_refresh(card, &app.me, members) } else { None };
+        let (asked, trigger) = match &refresh {
+            Some(activity::Refresh::Auto(a)) if ask => (Some(a), "manual"),
+            Some(activity::Refresh::Auto(a)) if had.as_ref().is_none_or(|v| v.at.elapsed() >= CARD_VIEW_FOR) => (Some(a), "automatic"),
+            Some(activity::Refresh::Manual(a)) if ask => (Some(a), "manual"),
+            _ => (None, ""),
+        };
+        let mut shown = had.map(|v| v.card).unwrap_or_else(|| card.clone());
+        if let Some(action) = asked {
+            let (_, c) = client_of(&h).await?;
+            let at = std::time::Instant::now();
+            // kept only when the bot gave a card: a failed refresh leaves
+            // the last view it gave, else the card as sent
+            if let Ok(chatsvc::CardReply::Card(mine)) = c.card_action(&conv, &id.to_string(), &bot, activity::execute_value(action, &Default::default(), trigger)).await {
+                keep_view(key, sent, mine.clone(), at);
+                shown = mine;
+            }
+        }
+        out.push(card_out(&shown, matches!(refresh, Some(activity::Refresh::Manual(_)))));
+    }
+    Ok(Some(CardsOut { title: m.card_title().map(|t| crate::sanitize(&t)), cards: out }))
+}
+
+/// A click on a button (`key`, from `card_view`) of card `card` of the
+/// message, as the page drew it (`rev`), with what was chosen or typed in
+/// it: sent to the bot as Teams does.
+#[tauri::command]
+pub async fn card_action(
+    h: AppHandle,
+    conv: String,
+    id: u64,
+    card: usize,
+    rev: String,
+    key: String,
+    inputs: serde_json::Map<String, serde_json::Value>,
+) -> Result<ActionOut, String> {
+    let app = h.state::<App>();
+    let (m, bot) = card_message(&app, &conv, id)?;
+    let sent_card = m.bot_cards().into_iter().nth(card).ok_or("this card is no longer in the message")?;
+    let k = (conv.clone(), id, card);
+    let sent = activity::card_rev(&sent_card);
+    let shown = view_of(&k, &sent).map(|v| v.card).unwrap_or(sent_card);
+    let refresh = activity::card_refresh(&shown, &app.me, chat_sizes().lock().ok().and_then(|s| s.get(&conv).copied()));
+    let manual = matches!(refresh, Some(activity::Refresh::Manual(_)));
+    // the card changed under the click (an edit, a refresh): nothing is
+    // sent, the page draws it as it is now
+    if activity::card_rev(&shown) != rev {
+        return Ok(ActionOut { card: Some(card_out(&shown, manual)), note: None, changed: true });
+    }
+    let action = activity::find_execute(&shown, &key).ok_or("this button is no longer on the card")?;
+    let (_, c) = client_of(&h).await?;
+    let asked = std::time::Instant::now();
+    let reply = c.card_action(&conv, &id.to_string(), &bot, activity::execute_value(&action, &inputs, "manual")).await.map_err(err)?;
+    Ok(match reply {
+        chatsvc::CardReply::Card(card) => {
+            // under the card as it is now: the bot may have edited the
+            // message before it answered; a view asked for after the click
+            // is newer
+            let now = card_message(&app, &conv, id).ok().and_then(|(m, _)| m.bot_cards().into_iter().nth(k.2)).map_or(sent, |c| activity::card_rev(&c));
+            let card = match view_of(&k, &now).filter(|v| v.at > asked) {
+                Some(newer) => newer.card,
+                None => {
+                    keep_view(k, now, card.clone(), asked);
+                    card
+                }
+            };
+            ActionOut { card: Some(card_out(&card, manual)), note: None, changed: false }
+        }
+        chatsvc::CardReply::Message(s) => ActionOut { card: None, note: Some(s), changed: false },
+        chatsvc::CardReply::Done => ActionOut { card: None, note: None, changed: false },
+    })
+}
+
 /// The page saw a key, click or scroll (at most every half minute).
 #[tauri::command]
 pub fn active(h: AppHandle) {
@@ -1037,6 +1224,9 @@ const SEEN_MAX_MEMBERS: usize = 20;
 pub async fn chat_info(h: AppHandle, conv: String) -> Result<ChatInfo, String> {
     let (b, c) = client_of(&h).await?;
     let info = c.thread_info(&conv).await.map_err(err)?;
+    if let Ok(mut s) = chat_sizes().lock() {
+        s.insert(conv.clone(), info.members.len());
+    }
     let horizons = if info.members.len() <= SEEN_MAX_MEMBERS && !conv.starts_with("48:") {
         c.read_horizons(&conv).await.unwrap_or_default()
     } else {

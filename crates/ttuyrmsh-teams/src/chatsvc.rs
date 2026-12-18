@@ -1223,6 +1223,37 @@ impl ChatClient {
         Ok(v.get("OriginalArrivalTime").and_then(Value::as_u64).map(|t| t.to_string()))
     }
 
+    /// Sends `bot` an `Action.Execute` of the card it posted as `message_id`
+    /// (`value` from `activity::execute_value`), as Teams does: an
+    /// `adaptiveCard/action` invoke through the chat service. A poll's vote,
+    /// its refresh.
+    pub async fn card_action(&self, conv_id: &str, message_id: &str, bot: &str, value: Value) -> Result<CardReply> {
+        let body = json!({
+            "name": "adaptiveCard/action",
+            "value": value,
+            "messageType": "RichText/Media_Card",
+            "serverMessageId": message_id,
+            "conversation": { "id": conv_id },
+        });
+        let path = format!("/v1/agents/{}/invoke", encode(bot));
+        // each error says whether it may have been taken: only one that
+        // never left, or that the app refused, surely wasn't
+        let resp = self.req(reqwest::Method::POST, &path).json(&body).send().await.map_err(|e| {
+            if e.is_connect() {
+                anyhow!("Teams couldn't be reached ({e}); nothing was sent")
+            } else {
+                anyhow!("no answer came ({e}); look in Teams before trying again")
+            }
+        })?;
+        let status = resp.status();
+        // a body cut short says nothing of whether it was taken
+        let text = resp.text().await.map_err(|e| anyhow!("the answer didn't arrive whole ({e}); look in Teams before trying again"))?;
+        if !status.is_success() {
+            bail!("HTTP {status}: {text}");
+        }
+        card_reply(&text)
+    }
+
     /// Tells the chat you are typing (`still`) or stopped without sending.
     /// Other clients show "typing…" for a few seconds after each signal.
     pub async fn typing(&self, conv_id: &str, display_name: &str, still: bool) -> Result<()> {
@@ -1311,6 +1342,37 @@ pub fn one_on_one_id(a: &str, b: &str) -> String {
     format!("19:{x}_{y}@unq.gbl.spaces")
 }
 
+/// What a bot answers a card's action.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CardReply {
+    /// the card as it is now for you (a poll's results after voting)
+    Card(Value),
+    /// a line to show
+    Message(String),
+    /// taken, nothing to show
+    Done,
+}
+
+/// The invoke's answer, `{statusCode, type, value}`: a card, a message or
+/// an error (`value.message`). Taken with nothing to show only when the
+/// body is empty; one that can't be read is an error.
+fn card_reply(text: &str) -> Result<CardReply> {
+    if text.trim().is_empty() {
+        return Ok(CardReply::Done);
+    }
+    let v: Value = serde_json::from_str(text).map_err(|e| anyhow!("an answer that can't be read ({e}); look in Teams before trying again"))?;
+    let code = v["statusCode"].as_u64().unwrap_or(200);
+    let value = &v["value"];
+    if code >= 400 {
+        let why = value["message"].as_str().or(value.as_str()).unwrap_or("").trim();
+        bail!("the app refused it ({code}){}", if why.is_empty() { String::new() } else { format!(": {why}") });
+    }
+    if value["type"].as_str() == Some("AdaptiveCard") {
+        return Ok(CardReply::Card(value.clone()));
+    }
+    Ok(value.as_str().map(str::trim).filter(|s| !s.is_empty()).map_or(CardReply::Done, |s| CardReply::Message(s.to_string())))
+}
+
 fn encode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
@@ -1359,6 +1421,22 @@ fn parse_horizons(v: &Value) -> Vec<(String, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_bot_answers_a_card() {
+        let reply = |v: Value| card_reply(&v.to_string());
+        let card = json!({ "type": "AdaptiveCard", "body": [] });
+        assert_eq!(reply(json!({ "statusCode": 200, "type": "application/vnd.microsoft.card.adaptive", "value": card })).unwrap(), CardReply::Card(card));
+        assert_eq!(reply(json!({ "statusCode": 200, "type": "application/vnd.microsoft.activity.message", "value": " Obrigado! " })).unwrap(), CardReply::Message("Obrigado!".into()));
+        assert_eq!(reply(json!({ "statusCode": 200 })).unwrap(), CardReply::Done);
+        // only a body really empty is "taken, nothing to say"
+        assert_eq!(card_reply("").unwrap(), CardReply::Done);
+        assert_eq!(card_reply(" \n").unwrap(), CardReply::Done);
+        assert!(card_reply(r#"{"statusCode": 200, "value": {"type": "Adapt"#).is_err());
+        assert!(card_reply("<html>gateway</html>").is_err());
+        let e = reply(json!({ "statusCode": 400, "type": "application/vnd.microsoft.error", "value": { "code": "BadRequest", "message": "Poll is closed" } }));
+        assert_eq!(e.unwrap_err().to_string(), "the app refused it (400): Poll is closed");
+    }
 
     #[test]
     fn nicknames_over_titles() {
