@@ -532,6 +532,8 @@ DICT.es = {
   "Use in the box": "Usar en el cuadro",
   "Version {0}": "Versión {0}",
   "View account": "Ver cuenta",
+  "Sign out": "Cerrar sesión",
+  "Sign out of ttuyrmsh? It opens again at the sign-in.": "¿Cerrar sesión en ttuyrmsh? Se abre de nuevo en el inicio de sesión.",
   "With your status on Do not disturb, Presenting or Focusing, only @mentions notify, as in Teams.": "Con tu estado en No molestar, Presentando o Concentrado, solo notifican las @menciones, como en Teams.",
   "Write something first": "Escribe algo primero",
   "Write the message first": "Escribe el mensaje primero",

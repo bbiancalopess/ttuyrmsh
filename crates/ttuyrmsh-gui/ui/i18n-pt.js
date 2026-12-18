@@ -532,6 +532,8 @@ DICT.pt = {
   "Use in the box": "Usar na caixa",
   "Version {0}": "Versão {0}",
   "View account": "Exibir conta",
+  "Sign out": "Sair",
+  "Sign out of ttuyrmsh? It opens again at the sign-in.": "Sair do ttuyrmsh? Ele abre de novo na tela de entrar.",
   "With your status on Do not disturb, Presenting or Focusing, only @mentions notify, as in Teams.": "Com seu status em Não incomodar, Apresentando ou Em foco, só @menções notificam, como no Teams.",
   "Write something first": "Escreva algo primeiro",
   "Write the message first": "Escreva a mensagem primeiro",

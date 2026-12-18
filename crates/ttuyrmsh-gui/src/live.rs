@@ -841,6 +841,21 @@ pub async fn sign_in_code_wait(h: AppHandle) -> Result<(), String> {
     signed_in(h, &http, tokens).await
 }
 
+/// The account menu's "Sign out", as `ttuyrmsh logout`: the login goes,
+/// then the app starts again at the sign-in. The chats kept on this
+/// computer stay for when the same account comes back; `main` forgets
+/// them if another one signs in.
+#[tauri::command]
+pub async fn sign_out(h: AppHandle) -> Result<(), String> {
+    if let Ok(s) = Session::load() {
+        let mark = ttuyrmsh_core::session::config_dir().map_err(err)?.join(crate::SIGNED_OUT);
+        std::fs::write(mark, s.me).map_err(|e| e.to_string())?;
+    }
+    Session::delete().map_err(err)?;
+    eprintln!("ttuyrmsh-gui: signed out; starting again");
+    h.restart()
+}
+
 async fn signed_in(h: AppHandle, http: &ttuyrmsh_core::reqwest::Client, tokens: ttuyrmsh_core::auth::OAuthTokens) -> Result<(), String> {
     let s = Session::from_oauth(http, SIGN_IN_TENANT, tokens).await.map_err(err)?;
     s.save().map_err(err)?;

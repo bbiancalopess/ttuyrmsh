@@ -2664,7 +2664,15 @@ $("me").addEventListener("click", async (e) => {
   closeMenu();
   const menu = el("div", "menu me-card");
   menu.id = "menu";
-  const org = el("div", "mc-org", (myCard && myCard.company) || "");
+  // Teams' "Sign out", at the right of the organization's name
+  const org = el("div", "mc-org");
+  const out = el("button", "mc-out", t("Sign out"));
+  out.addEventListener("click", () => {
+    closeMenu();
+    confirmDialog(t("Sign out of ttuyrmsh? It opens again at the sign-in."), t("Sign out"), () =>
+      invoke("sign_out").catch((err) => toast(t("Couldn't: {0}", { 0: err }))));
+  });
+  org.append(el("span", null, (myCard && myCard.company) || ""), out);
   const id = el("div", "mc-id");
   const av = avatar(window.__TTUYRMSH_MYNAME__ || t("Me"), "one", null, window.__TTUYRMSH_ME__);
   av.appendChild(badge(myPresence));

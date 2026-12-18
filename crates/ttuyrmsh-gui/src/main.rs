@@ -705,6 +705,28 @@ fn no_gpu_driver_here() {
     std::env::remove_var(LIST);
 }
 
+/// Who signed out last (`live::sign_out`), next to the session.
+pub(crate) const SIGNED_OUT: &str = "signed-out";
+
+/// After a sign-out the cache still holds that account's chats: kept when
+/// it signs in again, gone before anything opens when another one does.
+fn forget_another_accounts_chats() {
+    let Ok(dir) = ttuyrmsh_core::session::config_dir() else { return };
+    let mark = dir.join(SIGNED_OUT);
+    let Ok(was) = std::fs::read_to_string(&mark) else { return };
+    // still signed out: the mark waits for the next sign-in
+    let Ok(now) = Session::load() else { return };
+    if now.me != was.trim() {
+        if let Ok(db) = ttuyrmsh_core::cache::default_path() {
+            for end in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{end}", db.display()));
+            }
+        }
+        eprintln!("ttuyrmsh-gui: another account signed in: the last one's chats are gone from this computer");
+    }
+    let _ = std::fs::remove_file(mark);
+}
+
 fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     few_arenas();
@@ -715,6 +737,7 @@ fn main() {
     lean_webkit();
     #[cfg(target_os = "linux")]
     no_gpu_driver_here();
+    forget_another_accounts_chats();
     let cache = Cache::open_default().expect("the ttuyrmsh cache: run ttuyrmsh once first");
     let me = Session::load().map(|s| s.me).unwrap_or_default();
     let app = App {
@@ -814,6 +837,7 @@ fn main() {
             apps::set_language,
             live::login_again,
             live::sign_in,
+            live::sign_out,
             live::sign_in_code,
             live::sign_in_code_wait,
             people::add_member,

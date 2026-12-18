@@ -1262,6 +1262,9 @@ body.compact .chat .avatar { width: 28px; height: 28px; }
 .me-card .mc-id .badge { width: 14px; height: 14px; box-shadow: 0 0 0 2px var(--card); }
 .me-card .mc-name { font-weight: 700; font-size: 15px; }
 .me-card .mc-mail { font-size: 12px; color: var(--fg2); }
+.me-card .mc-org > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-card .mc-out { font-size: 12px; font-weight: 400; color: var(--brand); margin-left: 12px; }
+.me-card .mc-out:hover { text-decoration: underline; }
 .me-card .mc-acct { font-size: 12px; color: var(--fg2); display: inline-flex; gap: 4px; align-items: center; margin-top: 4px; }
 .me-card .mc-acct:hover { color: var(--brand); text-decoration: underline; }
 .me-card .mc-acct .ico { width: 12px; height: 12px; }
