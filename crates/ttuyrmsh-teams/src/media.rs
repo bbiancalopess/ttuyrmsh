@@ -103,15 +103,28 @@ fn extension(content_type: Option<&str>, url: &str) -> &'static str {
 /// Downloads the image at `url` (once: later calls reuse the file) and
 /// returns its path.
 pub async fn fetch_image(http: &Client, session: &Session, url: &str) -> Result<PathBuf> {
-    let dir = image_dir()?;
-    let name = hex(&Sha256::digest(url.as_bytes())[..12]);
-    if let Some(existing) = std::fs::read_dir(&dir)?
+    if let Some(existing) = kept_image(url) {
+        return Ok(existing);
+    }
+    fetch_image_as(http, session, url, url).await
+}
+
+/// The image kept under `key` (the address it came from, or what stands
+/// for it when that address changes on every ask), if any.
+pub fn kept_image(key: &str) -> Option<PathBuf> {
+    let name = hex(&Sha256::digest(key.as_bytes())[..12]);
+    std::fs::read_dir(image_dir().ok()?)
+        .ok()?
         .flatten()
         .map(|e| e.path())
         .find(|p| p.file_stem().is_some_and(|s| s == name.as_str()))
-    {
-        return Ok(existing);
-    }
+}
+
+/// Downloads the image at `url` and keeps it under `key` (see
+/// [`kept_image`]).
+pub async fn fetch_image_as(http: &Client, session: &Session, url: &str, key: &str) -> Result<PathBuf> {
+    let dir = image_dir()?;
+    let name = hex(&Sha256::digest(key.as_bytes())[..12]);
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("not a web image: {url}");
     }

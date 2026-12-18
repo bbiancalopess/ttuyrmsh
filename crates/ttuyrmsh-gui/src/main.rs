@@ -375,7 +375,7 @@ pub(crate) fn row(app: &App, m: &Message) -> Option<MessageRow> {
                 key: r.key,
             })
             .collect(),
-        files: if deleted { Vec::new() } else { m.files().into_iter().map(|f| FileRow { name: f.name, kind: f.kind, url: f.url, preview: f.preview.map(|p| (media_url(&p.url), p.size)) }).collect() },
+        files: if deleted { Vec::new() } else { m.files().into_iter().map(|f| FileRow { preview: file_preview(&f), name: f.name, kind: f.kind, url: f.url }).collect() },
         links: if deleted { Vec::new() } else { link_cards(ttuyrmsh_core::links::previews(m)) },
         link_ask: if deleted { None } else { ttuyrmsh_core::links::without_preview(m).filter(|_| ttuyrmsh_core::links::previews(m).is_empty()) },
         card_ask: (!deleted && m.has_card_actions()).then(|| ttuyrmsh_core::activity::card_rev(&serde_json::Value::Array(m.bot_cards()))),
@@ -514,6 +514,18 @@ pub(crate) fn link_cards(cards: Vec<ttuyrmsh_core::links::LinkPreview>) -> Vec<t
 /// A group's picture for the page (`live::media_response`).
 pub(crate) fn group_picture_src(url: &str) -> String {
     format!("{}/group/{}", media_base(), B64.encode(url))
+}
+
+/// What shows in a file's place: Teams' reduced copy of an image, else,
+/// for an image Teams sent without one (a JFIF…), Graph's picture of it.
+fn file_preview(f: &ttuyrmsh_core::activity::FileRef) -> Option<(String, Option<(u32, u32)>)> {
+    if let Some(p) = &f.preview {
+        return Some((media_url(&p.url), p.size));
+    }
+    const IMAGES: [&str; 10] = ["jpg", "jpeg", "jfif", "pjpeg", "png", "gif", "webp", "bmp", "heic", "heif"];
+    let kind = f.kind.to_ascii_lowercase();
+    let url = f.url.as_deref().filter(|_| IMAGES.contains(&kind.as_str()))?;
+    Some((format!("{}/drive/{}", media_base(), B64.encode(url)), None))
 }
 
 pub(crate) fn media_url(url: &str) -> String {
@@ -888,6 +900,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_image_file_without_teams_preview_gets_graphs() {
+        use ttuyrmsh_core::activity::FileRef;
+        let f = |kind: &str| FileRef { name: format!("a.{kind}"), kind: kind.into(), url: Some("https://c.sharepoint.com/a".into()), preview: None };
+        let (src, size) = file_preview(&f("JFIF")).unwrap();
+        assert_eq!(src, format!("{}/drive/{}", media_base(), B64.encode("https://c.sharepoint.com/a")));
+        assert_eq!(size, None);
+        assert_eq!(file_preview(&f("pdf")), None);
+        assert_eq!(file_preview(&FileRef { url: None, ..f("jpg") }), None);
+    }
 
     #[test]
     fn teams_images_go_through_the_app_scheme() {

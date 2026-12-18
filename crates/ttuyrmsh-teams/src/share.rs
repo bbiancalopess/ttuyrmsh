@@ -230,6 +230,21 @@ pub async fn download(http: &Client, token: &str, url: &str, name: &str, dir: &s
     Ok(path)
 }
 
+/// The address of a picture of a file a message links to: the one Graph
+/// makes for any image (a JFIF, a HEIC… which Teams sends without a
+/// preview of its own), up to 800 px a side. The address is pre-signed:
+/// the token goes to Graph only.
+pub async fn thumbnail(http: &Client, token: &str, url: &str) -> Result<String> {
+    use base64::Engine;
+    let share = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(url);
+    let item = get(http, token, &format!("{GRAPH}/shares/u!{share}/driveItem?$select=id&$expand=thumbnails")).await?;
+    item["thumbnails"][0]["large"]["url"]
+        .as_str()
+        .filter(|u| u.starts_with("https://"))
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("no picture of this file"))
+}
+
 /// Where downloaded files go: your Downloads folder, else your home.
 pub fn downloads_dir() -> Result<std::path::PathBuf> {
     dirs::download_dir().or_else(dirs::home_dir).ok_or_else(|| anyhow!("no Downloads folder"))

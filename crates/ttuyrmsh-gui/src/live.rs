@@ -1413,13 +1413,31 @@ pub async fn media_response(h: &AppHandle, path: &str) -> tauri::http::Response<
         let kind = ttuyrmsh_core::upload::image_kind(&bytes).unwrap_or("png");
         return tauri::http::Response::builder().header("Content-Type", format!("image/{kind}")).body(bytes).unwrap();
     }
+    // an image sent as a file without Teams' preview: Graph's picture of it
+    let (path, drive) = path.strip_prefix("/drive").map_or((path, false), |p| (p, true));
     let Some(url) = B64.decode(path.trim_start_matches('/')).ok().and_then(|v| String::from_utf8(v).ok()) else {
         return fail(400);
     };
     let app = h.state::<App>();
-    let Ok(b) = live(&app) else { return fail(503) };
-    let Ok(s) = fresh_session(&b).await else { return fail(503) };
-    let Ok(file) = media::fetch_image(&b.http, &s, &url).await else { return fail(502) };
+    let file = if drive {
+        let key = format!("drive:{url}");
+        match media::kept_image(&key) {
+            Some(file) => file,
+            None => {
+                let Ok(b) = live(&app) else { return fail(503) };
+                let Ok(s) = fresh_session(&b).await else { return fail(503) };
+                let Ok(token) = b.session.lock().await.token_for(&b.http, share::GRAPH_RESOURCE).await else { return fail(503) };
+                let Ok(thumb) = share::thumbnail(&b.http, &token, &url).await else { return fail(404) };
+                let Ok(file) = media::fetch_image_as(&b.http, &s, &thumb, &key).await else { return fail(502) };
+                file
+            }
+        }
+    } else {
+        let Ok(b) = live(&app) else { return fail(503) };
+        let Ok(s) = fresh_session(&b).await else { return fail(503) };
+        let Ok(file) = media::fetch_image(&b.http, &s, &url).await else { return fail(502) };
+        file
+    };
     let Ok(bytes) = std::fs::read(&file) else { return fail(500) };
     let ty = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "png" => "image/png",
