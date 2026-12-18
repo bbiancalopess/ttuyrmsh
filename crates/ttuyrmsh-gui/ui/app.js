@@ -4279,11 +4279,11 @@ $("relogin").addEventListener("click", async () => {
   b.textContent = t("Sign in again");
 });
 
-// nobody signed in on this computer yet: the welcome, and its two ways
-// in (a browser window of its own, or a code typed on another device);
-// signed in, the app starts again
+// nobody signed in on this computer yet: the welcome. The way in is a
+// code typed on another device (a QR code takes the phone there); a
+// browser window of its own is the other. Signed in, the app starts again
 if (window.__TTUYRMSH_SIGNED_OUT__) {
-  const w = $("welcome"), go = $("welcome-go"), alt = $("welcome-alt"), err = $("welcome-err");
+  const w = $("welcome"), go = $("welcome-go"), err = $("welcome-err");
   w.hidden = false;
   const failed = (e) => {
     err.textContent = t("Not signed in: {why}", { why: String(e) });
@@ -4299,36 +4299,67 @@ if (window.__TTUYRMSH_SIGNED_OUT__) {
       failed(e);
     }
     go.disabled = false;
-    go.textContent = t("Sign in with your work account");
+    go.textContent = t("Sign in with a browser on this computer");
   };
+  // a code lives 15 minutes: an expired one is followed by a new one
   const byCode = async () => {
-    err.hidden = true;
-    go.hidden = alt.hidden = true;
-    $("welcome-note").hidden = true;
     try {
       const [url, key] = await invoke("sign_in_code");
-      $("welcome-url").textContent = url;
+      $("welcome-url").textContent = url.replace(/^https:\/\//, "");
       $("welcome-url").onclick = (e) => {
         e.preventDefault();
         invoke("open_url", { url }).catch(() => {});
       };
       $("welcome-key").textContent = key;
       $("welcome-copy").onclick = () => navigator.clipboard.writeText(key).then(() => toast(t("Copied")));
+      const [size, dots] = await invoke("qr_code", { text: url });
+      $("welcome-qr").replaceChildren(qrSvg(size, dots));
       $("welcome-code").hidden = false;
+      err.hidden = true;
       await invoke("sign_in_code_wait");
     } catch (e) {
+      if (/expired/.test(String(e))) return byCode();
       failed(e);
       $("welcome-code").hidden = true;
-      go.hidden = alt.hidden = false;
     }
   };
   go.addEventListener("click", byBrowser);
-  alt.addEventListener("click", byCode);
-  // no browser to drive here: the code is the way
-  if (!window.__TTUYRMSH_BROWSER__) {
-    go.hidden = alt.hidden = true;
-    byCode();
+  // no browser to drive here: the code is the only way
+  if (!window.__TTUYRMSH_BROWSER__) $("welcome-or").hidden = go.hidden = true;
+  byCode();
+}
+
+// a QR code as the app draws it: round dots, the three corner squares
+// rounded in the brand's colour, the logo in the middle (the code's high
+// error correction makes up for the dots under it)
+function qrSvg(size, dots) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  const add = (tag, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    return svg.appendChild(n);
+  };
+  const corner = (x, y) => x < 8 && y < 8 || x >= size - 8 && y < 8 || x < 8 && y >= size - 8;
+  const logo = Math.round(size * 0.24) | 1;
+  const lo = (size - logo) / 2, hi = lo + logo;
+  const middle = (x, y) => x >= lo - 0.5 && x < hi + 0.5 && y >= lo - 0.5 && y < hi + 0.5;
+  let path = "";
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (dots[y * size + x] !== "1" || corner(x, y) || middle(x, y)) continue;
+      path += `M${x + 0.5} ${y + 0.08}a.42 .42 0 1 1 0 .84a.42 .42 0 1 1 0-.84z`;
+    }
   }
+  add("path", { d: path, fill: "#242424" });
+  for (const [x, y] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
+    add("rect", { x: x + 0.5, y: y + 0.5, width: 6, height: 6, rx: 1.8, fill: "none", stroke: "#5b5fc7", "stroke-width": 1 });
+    add("rect", { x: x + 2, y: y + 2, width: 3, height: 3, rx: 0.9, fill: "#5b5fc7" });
+  }
+  add("rect", { x: lo, y: lo, width: logo, height: logo, rx: logo * 0.24, fill: "#fff" });
+  add("image", { href: "logo.svg", x: lo + 0.6, y: lo + 0.6, width: logo - 1.2, height: logo - 1.2 });
+  return svg;
 }
 
 listen("push", ({ payload: up }) => {

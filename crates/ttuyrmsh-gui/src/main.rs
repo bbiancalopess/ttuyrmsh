@@ -838,6 +838,7 @@ fn main() {
             live::login_again,
             live::sign_in,
             live::sign_out,
+            live::qr_code,
             live::sign_in_code,
             live::sign_in_code_wait,
             people::add_member,

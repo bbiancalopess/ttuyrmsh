@@ -827,6 +827,16 @@ pub async fn sign_in_code() -> Result<(String, String), String> {
     Ok(shown)
 }
 
+/// A QR code's squares, row by row ('1' dark), for the page to draw: the
+/// sign-in page's address, for the phone's camera. High error correction,
+/// so the logo can sit in its middle.
+#[tauri::command]
+pub fn qr_code(text: String) -> Result<(usize, String), String> {
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::H).map_err(|e| e.to_string())?;
+    let dots = code.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect();
+    Ok((code.width(), dots))
+}
+
 fn sign_in_codes() -> &'static std::sync::Mutex<Option<ttuyrmsh_core::auth::DeviceCode>> {
     static CODE: std::sync::Mutex<Option<ttuyrmsh_core::auth::DeviceCode>> = std::sync::Mutex::new(None);
     &CODE
@@ -1583,5 +1593,16 @@ mod tests {
         super::place_image(&mut body, None, r#"<p><img id="0-b"></p>"#);
         assert_eq!(body, r#"<p>a <img id="0-a"> b</p><p><img id="0-b"></p>"#);
         assert_eq!(outgoing("<ul><li>a</li></ul><blockquote>q</blockquote>"), "<ul><li>a</li></ul><blockquote>q</blockquote>");
+    }
+}
+
+#[cfg(test)]
+mod qr_tests {
+    #[test]
+    fn a_qr_code_is_its_squares_row_by_row() {
+        let (size, dots) = super::qr_code("https://login.microsoft.com/device".into()).unwrap();
+        assert_eq!(dots.len(), size * size);
+        // the top-left corner square: a dark row of seven, then a light one
+        assert_eq!(&dots[..8], "11111110");
     }
 }

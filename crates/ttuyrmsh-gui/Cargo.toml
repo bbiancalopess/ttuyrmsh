@@ -23,6 +23,7 @@ chrono.workspace = true
 tokio.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+qrcode = { version = "0.14", default-features = false }
 
 # the clipboard, which WebKitGTK does not show the page (paste.rs); Tauri's own
 [target.'cfg(target_os = "linux")'.dependencies]

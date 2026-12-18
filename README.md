@@ -92,7 +92,7 @@ rewrites of what you typed are one key away.
 
 **Download it:** [rafaelsolli.github.io/ttuyrmsh](https://rafaelsolli.github.io/ttuyrmsh/)
 has the Windows installer (and a `.zip` with both apps), a `.deb` and a
-`.tar.gz` for Linux (each with both apps). Open ttuyrmsh, click "Sign in with your work account", done.
+`.tar.gz` for Linux (each with both apps). Open ttuyrmsh, scan the QR code with your phone and type the code it shows, done.
 
 ### From source
 
