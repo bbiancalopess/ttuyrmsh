@@ -13,6 +13,8 @@ const BENCH = location.hash !== "";
 document.documentElement.classList.toggle("gtk", !/Chrome|Macintosh/.test(navigator.userAgent));
 // a session and the network (not the benchmark's offline mode)
 const LIVE = !!window.__TTUYRMSH_LIVE__;
+// apps answer in it (a card's text, a poll's buttons): before any card
+if (LIVE) invoke("set_language", { lang: LANG }).catch(() => {});
 
 let chats = [];
 let current = null;   // chat row

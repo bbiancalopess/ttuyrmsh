@@ -25,6 +25,12 @@ fn lang_of(ui: &str) -> &'static str {
     }
 }
 
+/// The page's language, for what apps answer (cards, votes): once, at start.
+#[tauri::command]
+pub fn set_language(lang: String) {
+    ttuyrmsh_core::chatsvc::set_language(lang_of(&lang));
+}
+
 /// Makes a poll in a group chat, as Teams' Polls does: Polls is added to
 /// the chat the first time, the bot makes the card, then posts it.
 #[tauri::command]

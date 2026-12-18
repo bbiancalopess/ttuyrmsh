@@ -1136,8 +1136,8 @@ impl ChatClient {
             "conversation": { "id": conv_id },
         });
         let path = format!("/v1/agents/{}/invoke", encode(bot));
-        let lang = if !lang.is_empty() && lang.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-') { lang } else { "en-us" };
-        let req = self.req(reqwest::Method::POST, &path).header("ClientInfo", format!("lcid={lang}")).header("Accept-Language", lang);
+        let lang = if is_language(lang) { lang.to_string() } else { language() };
+        let req = self.req(reqwest::Method::POST, &path).header("ClientInfo", format!("lcid={lang}")).header("Accept-Language", &lang);
         let resp = req.json(&body).send().await.map_err(|e| {
             if e.is_connect() {
                 anyhow!("Teams couldn't be reached ({e}); nothing was sent")
@@ -1236,9 +1236,10 @@ impl ChatClient {
             "conversation": { "id": conv_id },
         });
         let path = format!("/v1/agents/{}/invoke", encode(bot));
+        let lang = language();
         // each error says whether it may have been taken: only one that
         // never left, or that the app refused, surely wasn't
-        let resp = self.req(reqwest::Method::POST, &path).json(&body).send().await.map_err(|e| {
+        let resp = self.req(reqwest::Method::POST, &path).header("ClientInfo", format!("lcid={lang}")).header("Accept-Language", &lang).json(&body).send().await.map_err(|e| {
             if e.is_connect() {
                 anyhow!("Teams couldn't be reached ({e}); nothing was sent")
             } else {
@@ -1371,6 +1372,26 @@ fn card_reply(text: &str) -> Result<CardReply> {
         return Ok(CardReply::Card(value.clone()));
     }
     Ok(value.as_str().map(str::trim).filter(|s| !s.is_empty()).map_or(CardReply::Done, |s| CardReply::Message(s.to_string())))
+}
+
+static LANGUAGE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+fn is_language(l: &str) -> bool {
+    (2..=10).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
+}
+
+/// The language apps answer in ("pt-br"): their cards' text, a poll's
+/// buttons. Set once by the app from its own language.
+pub fn set_language(lang: &str) {
+    if is_language(lang) {
+        if let Ok(mut l) = LANGUAGE.write() {
+            *l = lang.to_ascii_lowercase();
+        }
+    }
+}
+
+fn language() -> String {
+    LANGUAGE.read().ok().map(|l| l.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| "en-us".into())
 }
 
 fn encode(s: &str) -> String {
