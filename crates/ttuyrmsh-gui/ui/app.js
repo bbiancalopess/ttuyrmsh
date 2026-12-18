@@ -2947,9 +2947,25 @@ const clock = (ms) => dateText(new Date(ms), { hour: HOUR, minute: "2-digit" });
 
 // a thread or call event: a quiet line
 // as Teams': its icon where the avatar goes, the time, then the line
+// an event's line in the page's language: names as they are, you and
+// someone in words, lists with "and"; the first letter up, as Teams
+function chatEventText(e) {
+  const one = (v) => (v === "@me" ? t("you") : v === "@someone" ? t("someone") : String(v));
+  const vars = {};
+  for (const [k, v] of Object.entries(e.vars)) {
+    if (!Array.isArray(v)) vars[k] = one(v);
+    else {
+      const names = v.map(one);
+      vars[k] = names.length < 2 ? names[0] || t("someone") : names.slice(0, -1).join(", ") + t(" and ") + names[names.length - 1];
+    }
+  }
+  const s = t(e.t, vars);
+  return s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+}
+
 function drawEvent(m) {
   const line = el("div", "event");
-  const text = el(m.event_url ? "a" : "span", "what", m.event);
+  const text = el(m.event_url ? "a" : "span", "what", m.event_t ? chatEventText(m.event_t) : m.event);
   if (m.event_url) text.href = m.event_url;
   line.append(icon(m.event_icon || "info"), el("span", "at", clock(m.ms)), text);
   return line;

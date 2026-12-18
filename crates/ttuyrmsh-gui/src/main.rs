@@ -106,6 +106,9 @@ pub(crate) struct MessageRow {
     card_ask: Option<String>,
     /// a thread or call event: the line to show instead of a bubble
     event: Option<String>,
+    /// the same in parts, for the page to say in its language: an English
+    /// template and its values (names; "@me", "@someone"; lists)
+    event_t: Option<EventText>,
     /// its link (a recording)
     event_url: Option<String>,
     /// the icon Teams puts by it
@@ -122,6 +125,59 @@ pub(crate) struct Forwarded {
     name: String,
     mri: String,
     ms: i64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct EventText {
+    t: &'static str,
+    vars: serde_json::Map<String, serde_json::Value>,
+}
+
+/// An event's line in parts: "{by} added {who}" and who they are, by name
+/// or "@me" / "@someone", which the page says in its language.
+fn event_text(a: &ttuyrmsh_core::activity::Activity, me: &str, names: &ttuyrmsh_core::profiles::Names) -> EventText {
+    use serde_json::{json, Value};
+    use ttuyrmsh_core::activity::Activity::*;
+    let name = |mri: &str| -> Value {
+        if mri == me {
+            json!("@me")
+        } else {
+            json!(names.get(mri).unwrap_or("@someone"))
+        }
+    };
+    let people = |mris: &[String]| Value::Array(mris.iter().map(|m| name(m)).collect());
+    let guests = |who: &[(String, String)]| Value::Array(who.iter().map(|(id, n)| if n.is_empty() { name(id) } else { json!(n) }).collect());
+    let (t, vars) = match a {
+        Added { by, who } => ("{by} added {who}", json!({ "by": name(by), "who": people(who) })),
+        Removed { by, who } if who.len() == 1 && &who[0] == by => ("{by} left", json!({ "by": name(by) })),
+        Removed { by, who } => ("{by} removed {who}", json!({ "by": name(by), "who": people(who) })),
+        Joined { who } => ("{who} joined", json!({ "who": guests(who) })),
+        Left { who } => ("{who} left", json!({ "who": guests(who) })),
+        Topic { by, topic } => ("{by} renamed the chat to “{topic}”", json!({ "by": name(by), "topic": topic })),
+        Picture { by } => ("{by} changed the picture", json!({ "by": name(by) })),
+        Pinned { by, pinned: true } => ("{by} pinned a message", json!({ "by": name(by) })),
+        Pinned { by, pinned: false } => ("{by} unpinned a message", json!({ "by": name(by) })),
+        App { by, name: app } => ("{by} added the app {app}", json!({ "by": name(by), "app": app })),
+        MeetingSettings { by } => ("{by} changed the meeting settings", json!({ "by": name(by) })),
+        CallStarted { by } => ("📞 {by} started a call", json!({ "by": name(by) })),
+        CallMissed { by } => ("📞 missed call from {by}", json!({ "by": name(by) })),
+        CallEnded { secs, people: n } => {
+            let dur = match secs.filter(|s| *s > 0).map(|s| (s / 3600, s % 3600 / 60, s % 60)) {
+                Some((0, 0, s)) => format!(" · {s}s"),
+                Some((0, m, _)) => format!(" · {m} min"),
+                Some((h, m, _)) => format!(" · {h}h {m:02}min"),
+                None => String::new(),
+            };
+            match n.filter(|n| *n > 1) {
+                Some(n) => ("📞 call ended{dur} · {n} people", json!({ "dur": dur, "n": n })),
+                None => ("📞 call ended{dur}", json!({ "dur": dur })),
+            }
+        }
+        Recording { title: Some(title), .. } => ("🎥 recording: {title}", json!({ "title": title })),
+        Recording { title: None, .. } => ("🎥 recording available", json!({})),
+        Transcript => ("📝 transcript available", json!({})),
+    };
+    EventText { t, vars: match vars { Value::Object(m) => m, _ => Default::default() } }
 }
 
 fn event_icon(a: &ttuyrmsh_core::activity::Activity) -> &'static str {
@@ -325,6 +381,7 @@ pub(crate) fn row(app: &App, m: &Message) -> Option<MessageRow> {
         card_ask: (!deleted && m.has_card_actions()).then(|| ttuyrmsh_core::activity::card_rev(&serde_json::Value::Array(m.bot_cards()))),
         event,
         event_url,
+        event_t: activity.as_ref().map(|a| event_text(a, &app.me, &names)),
         event_icon: activity.as_ref().map(event_icon),
         mentions: m.mention_mris(),
         forwards: m
@@ -953,5 +1010,23 @@ mod ui_tests {
             }
         }
         assert!(clashes.is_empty(), "declared twice: {clashes:?}");
+    }
+}
+
+#[cfg(test)]
+mod event_tests {
+    use ttuyrmsh_core::activity::Activity;
+
+    #[test]
+    fn an_event_in_parts_for_the_page() {
+        let mut names = ttuyrmsh_core::profiles::Names::default();
+        names.insert("8:b".into(), "Bia".into());
+        let line = |a: Activity| super::event_text(&a, "8:me", &names);
+        let e = line(Activity::Added { by: "8:me".into(), who: vec!["8:b".into(), "8:x".into()] });
+        assert_eq!((e.t, serde_json::Value::Object(e.vars)), ("{by} added {who}", serde_json::json!({ "by": "@me", "who": ["Bia", "@someone"] })));
+        let e = line(Activity::App { by: "8:b".into(), name: "Polls".into() });
+        assert_eq!((e.t, e.vars["app"].as_str()), ("{by} added the app {app}", Some("Polls")));
+        let e = line(Activity::CallEnded { secs: Some(725), people: Some(3) });
+        assert_eq!((e.t, e.vars["dur"].as_str()), ("📞 call ended{dur} · {n} people", Some(" · 12 min")));
     }
 }
