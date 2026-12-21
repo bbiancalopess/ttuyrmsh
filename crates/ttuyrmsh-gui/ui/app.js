@@ -2390,6 +2390,12 @@ async function profileCard(mri) {
     if (p.presence) av.appendChild(badge(p.presence));
     const id = el("div", "pc-id");
     id.appendChild(el("h2", null, p.name + (p.guest ? t(" (Guest)") : "")));
+    // of another organization, as Teams marks them
+    if (p.external) {
+      const tag = el("span", "pc-ext");
+      tag.append(icon("buildings"), el("span", null, t("External")));
+      id.appendChild(tag);
+    }
     const sub = [p.job, p.department].filter(Boolean).join(" • ");
     if (sub) id.appendChild(el("div", "pc-sub", sub));
     const acts = el("div", "pc-acts");
@@ -3451,7 +3457,15 @@ function drawMessage(m, first) {
   if (first || meta.querySelector(".ed, .fail")) col.appendChild(meta);
   b.title = dateText(new Date(m.ms), { weekday: "short", day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
   const body = el("div", "body");
-  if (m.deleted) body.appendChild(el("span", "deleted", t("This message has been deleted.")));
+  if (m.deleted) {
+    body.appendChild(el("span", "deleted", t("This message has been deleted.")));
+    // what it said, from the cache: deleted ones have no hover bar to ask
+    if (LIVE && !m.event) {
+      const h = el("button", "link deleted-hist", t("Edit history"));
+      h.addEventListener("click", () => historyDialog(m));
+      body.append(" ", h);
+    }
+  }
   else body.innerHTML = m.html; // sanitized in Rust (ammonia); CSP forbids inline script
   body.querySelectorAll("img.pic").forEach(reservePic);
   // a chat's table as Teams': as wide as it needs, scrolling sideways in
@@ -4761,7 +4775,7 @@ function composed() {
       next.between.forEach((n) => n.remove());
       next.chip.remove();
     }
-    if (chip.dataset.mri) people.push({ name, mri: chip.dataset.mri });
+    if (chip.dataset.mri) people.push({ name, mri: chip.dataset.mri, contact: chip.dataset.contact === "1" });
     // letters stuck to the name would make it another word, no mention
     const stuck = chip.nextSibling && /^[\u200b]*[\p{L}\p{N}]/u.test(chip.nextSibling.textContent) && !chip.nextSibling.matches?.(".mention");
     chip.replaceWith(document.createTextNode("@" + name + (stuck ? " " : "")));
@@ -5019,14 +5033,38 @@ function mentionPopup() {
     // a nickname finds them too; the mention carries their own name
     .filter(([, name, real]) => !q.q || [name, real].some((n) => n.toLowerCase().includes(q.q)))
     .slice(0, 8);
+  // and, as Teams, people not in the chat: their contact card goes
+  if (q.q.length >= 2 && list.length < 8) outsidersFor(q, ++mentionAsk);
   if (!list.length) return;
+  drawMentionPop(q, list);
+}
+
+// people found for "@words" who are not in the chat, after its members
+let mentionAsk = 0;
+async function outsidersFor(q, ask) {
+  const found = await invoke("people_search", { q: q.q }).catch(() => []);
+  const now = mentionQuery();
+  if (ask !== mentionAsk || !now || now.q !== q.q || now.node !== q.node) return; // typed on, or closed, meanwhile
+  const inChat = new Set(info.members.map(([mri]) => mri));
+  const shown = mention ? mention.list : [];
+  const more = found
+    .filter((p) => p.mri && p.mri.startsWith("8:") && !inChat.has(p.mri) && p.mri !== window.__TTUYRMSH_ME__)
+    .map((p) => [p.mri, p.name, p.name, true]);
+  if (!more.length) return;
+  drawMentionPop(q, [...shown, ...more].slice(0, 8), mention ? mention.at : 0);
+}
+
+// list: [mri, name, real name, outside the chat?]
+function drawMentionPop(q, list, at = 0) {
+  $("mention-pop")?.remove();
   const pop = el("div", "menu mention-pop");
   pop.id = "mention-pop";
   pop.appendChild(el("div", "mention-h", t("Suggestions")));
-  list.forEach(([mri, name, real], i) => {
-    const b = el("button", "mi" + (i === 0 ? " sel" : ""));
+  list.forEach(([mri, name, real, outside], i) => {
+    const b = el("button", "mi" + (i === at ? " sel" : ""));
     b.append(avatar(real, "one", null, mri), el("span", null, real));
-    if (name !== real) b.appendChild(el("span", "detail", name)); // what you call them, only here
+    if (outside) b.appendChild(el("span", "detail", "🪪 " + t("not in this chat: sends their contact card")));
+    else if (name !== real) b.appendChild(el("span", "detail", name)); // what you call them, only here
     b.addEventListener("mousedown", (e) => {
       e.preventDefault();
       pickMention(i);
@@ -5038,7 +5076,7 @@ function mentionPopup() {
   const r = $("compose").closest(".box").getBoundingClientRect();
   pop.style.left = r.left + 15 + "px";
   pop.style.top = r.top - pop.offsetHeight + "px";
-  mention = { ...q, list, at: 0 };
+  mention = { ...q, list, at };
 }
 
 function closeMention() {
@@ -5054,6 +5092,7 @@ function mentionKey(e) {
   } else if (e.key === "Enter" || e.key === "Tab") {
     pickMention(mention.at);
   } else if (e.key === "Escape") {
+    mentionAsk++;
     closeMention();
   } else {
     return false;
@@ -5067,7 +5106,7 @@ function mentionKey(e) {
 // "Ana Lima" or "Souza"), as in Teams; never a part of a word. The chips of
 // one mention share `data-of`, and are sent as one while side by side.
 let mentionsMade = 0;
-function mentionChips(mri, name) {
+function mentionChips(mri, name, contact) {
   const all = document.createDocumentFragment();
   const of = `${Date.now()}-${++mentionsMade}`;
   name.trim().split(/\s+/).forEach((word, i) => {
@@ -5076,6 +5115,7 @@ function mentionChips(mri, name) {
     chip.contentEditable = "false";
     chip.dataset.mri = mri;
     chip.dataset.of = of;
+    if (contact) chip.dataset.contact = "1";
     all.append(chip);
   });
   return all;
@@ -5205,7 +5245,7 @@ function holdCaret() {
 
 function pickMention(i) {
   const { node, start, end, list } = mention;
-  const [mri, , name] = list[i];
+  const [mri, , name, outside] = list[i];
   closeMention();
   const range = document.createRange();
   range.setStart(node, start);
@@ -5215,7 +5255,7 @@ function pickMention(i) {
   sel.addRange(range);
   // by a command, so that undo knows it (and what comes after it)
   const box = el("div");
-  box.append(mentionChips(mri, name), "\u00a0");
+  box.append(mentionChips(mri, name, outside), "\u00a0");
   insertHtml(box.innerHTML);
   placeholder();
 }

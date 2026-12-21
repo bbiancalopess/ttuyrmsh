@@ -110,6 +110,8 @@ pub struct Card {
     department: Option<String>,
     company: Option<String>,
     guest: bool,
+    /// of another organization (Teams' "External")
+    external: bool,
     presence: Option<PresenceRow>,
 }
 
@@ -119,7 +121,12 @@ pub async fn profile(h: AppHandle, mri: String) -> Result<Card, String> {
     let app = h.state::<App>();
     let b = live(&app)?;
     let s = crate::live::fresh_session(&b).await?;
-    let p = profiles::fetch_short_profiles(&b.http, &s, std::slice::from_ref(&mri)).await.map_err(err)?.into_iter().next();
+    let mut p = profiles::fetch_short_profiles(&b.http, &s, std::slice::from_ref(&mri)).await.map_err(err)?.into_iter().next().filter(|p| p.display_name.as_deref().is_some_and(|n| !n.is_empty()));
+    // not found in your organization: someone of another one, as Teams' "External"
+    let external = p.is_none();
+    if external {
+        p = profiles::fetch_federated(&b.http, &s, std::slice::from_ref(&mri)).await.ok().and_then(|v| v.into_iter().next());
+    }
     let presence = {
         let mut s = b.session.lock().await;
         teams::presence(&b.http, &mut s, std::slice::from_ref(&mri)).await.ok().and_then(|mut m| m.remove(&mri))
@@ -138,6 +145,7 @@ pub async fn profile(h: AppHandle, mri: String) -> Result<Card, String> {
         department: nonempty(p.as_ref().and_then(|p| p.department.clone())),
         company: nonempty(p.as_ref().and_then(|p| p.company_name.clone())),
         guest: p.as_ref().and_then(|p| p.user_type.as_deref()) == Some("Guest"),
+        external: external && p.is_some(),
         presence: presence.map(|p| PresenceRow { availability: p.availability, activity: p.activity, note: p.note, out_of_office: p.out_of_office }),
         mri,
         name,

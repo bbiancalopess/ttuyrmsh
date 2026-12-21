@@ -1603,3 +1603,7 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .body .tscroll table { width: max-content; margin: 0; }
 .body .tscroll td, .body .tscroll th { padding: 8px 12px; max-width: 22em; vertical-align: top; text-align: left; overflow-wrap: normal; word-break: normal; }
 .body .tscroll tr:first-child > *, .body .tscroll th { white-space: nowrap; }
+.body .deleted-hist { font-size: 12px; color: var(--brand); background: none; border: 0; padding: 0; cursor: pointer; }
+.body .deleted-hist:hover { text-decoration: underline; }
+.pc-ext { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 4px; padding: 2px 6px; border-radius: 4px; background: var(--chip-bg); color: var(--fg2); font-size: 12px; width: fit-content; }
+.pc-ext .ico { width: 14px; height: 14px; }

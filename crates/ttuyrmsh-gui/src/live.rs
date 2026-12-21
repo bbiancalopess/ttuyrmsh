@@ -306,7 +306,7 @@ fn public_name(names: &ttuyrmsh_core::profiles::Names, mri: &str, written: impl 
 /// The composer's HTML as sent: Teams' subset, its "@Name"s as mentions;
 /// (body, the `mentions` property).
 pub(crate) fn composed(html: &str, people: Vec<Person>) -> (String, String) {
-    let people: Vec<html::Mention> = people.into_iter().map(|p| html::Mention { name: p.name, mri: p.mri, contact: false }).collect();
+    let people: Vec<html::Mention> = people.into_iter().map(|p| html::Mention { name: p.name, mri: p.mri, contact: p.contact }).collect();
     html::with_mentions(&outgoing(html), &people)
 }
 
@@ -315,6 +315,9 @@ pub(crate) fn composed(html: &str, people: Vec<Person>) -> (String, String) {
 pub struct Person {
     name: String,
     mri: String,
+    /// not in the chat: their contact card goes, as Teams sends it
+    #[serde(default)]
+    contact: bool,
 }
 
 /// A file picked or pasted, waiting in the composer.
@@ -380,7 +383,7 @@ pub async fn send(
         let name = public_name(&*app.names.read().map_err(|_| "names")?, &q.mri, written);
         body = html::reply_with(&q.id, &q.mri, &name, &q.html, &body);
     }
-    let people: Vec<html::Mention> = people.into_iter().map(|p| html::Mention { name: p.name, mri: p.mri, contact: false }).collect();
+    let people: Vec<html::Mention> = people.into_iter().map(|p| html::Mention { name: p.name, mri: p.mri, contact: p.contact }).collect();
     let (mut body, mentions) = html::with_mentions(&body, &people);
     let s = fresh_session(&b).await?;
     let client = b.client(&app).await.map_err(err)?;

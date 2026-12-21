@@ -378,6 +378,8 @@ DICT.pt = {
   "Participants ({n})": "Participantes ({n})",
   "Pause notifications": "Pausar notificações",
   "Your Outlook signature: it goes under your words": "Sua assinatura do Outlook: ela vai embaixo do seu texto",
+  "not in this chat: sends their contact card": "fora do chat: envia o card de contato",
+  "External": "Externo",
   "People": "Pessoas",
   "People ({0})": "Pessoas ({0})",
   "People · {0}": "Pessoas · {0}",

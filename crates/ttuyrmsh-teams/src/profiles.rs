@@ -88,7 +88,14 @@ impl Names {
         missing.dedup();
         let mut added = 0;
         for chunk in missing.chunks(100) {
-            for p in fetch_short_profiles(http, session, chunk).await? {
+            let mut found = fetch_short_profiles(http, session, chunk).await?;
+            // people of other organizations: Teams' other lookup
+            let named: std::collections::HashSet<&str> = found.iter().filter(|p| p.display_name.as_deref().is_some_and(|n| !n.is_empty())).map(|p| p.mri.as_str()).collect();
+            let outside: Vec<String> = chunk.iter().filter(|m| m.starts_with("8:") && !named.contains(m.as_str())).cloned().collect();
+            if !outside.is_empty() {
+                found.extend(fetch_federated(http, session, &outside).await.unwrap_or_default());
+            }
+            for p in found {
                 if let Some(name) = p.display_name.filter(|n| !n.is_empty()) {
                     self.map.insert(p.mri, name);
                     added += 1;
@@ -141,6 +148,31 @@ pub async fn fetch_short_profiles(
     let body = resp.text().await?;
     if !status.is_success() {
         bail!("fetchShortProfile: HTTP {status}: {body}");
+    }
+    #[derive(Deserialize)]
+    struct Resp {
+        value: Vec<ShortProfile>,
+    }
+    Ok(serde_json::from_str::<Resp>(&body)?.value)
+}
+
+/// People of other organizations (federated, "external" in Teams): their
+/// short profile (name, e-mail) as Teams web asks for it;
+/// `fetch_short_profiles` knows only your organization's.
+pub async fn fetch_federated(http: &reqwest::Client, session: &Session, mris: &[String]) -> Result<Vec<ShortProfile>> {
+    let url = format!("{}/beta/users/fetchFederated", session.middle_tier_url());
+    let resp = http
+        .post(url)
+        .bearer_auth(&session.access_token)
+        .header("X-Skypetoken", &session.skype_token)
+        .header("Accept", "application/json")
+        .json(mris)
+        .send()
+        .await?;
+    let status = resp.status();
+    let body = resp.text().await?;
+    if !status.is_success() {
+        bail!("fetchFederated: HTTP {status}: {}", body.chars().take(200).collect::<String>());
     }
     #[derive(Deserialize)]
     struct Resp {
