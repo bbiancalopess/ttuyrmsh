@@ -449,6 +449,7 @@ function drawThread(got) {
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
     const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
     row.classList.add("mail");
+    applyStyles(row.querySelector(".body"));
     // laid out by its sender: on paper, as sent (mail.rs `designed`)
     if (m.designed) row.querySelector(".bubble")?.classList.add("paper");
     // only in another's history (from before you were in it, or sent elsewhere)
@@ -667,7 +668,15 @@ async function drawSignature(isNew) {
   box.id = "mail-sign";
   box.title = t("Your Outlook signature: it goes under your words");
   box.innerHTML = sig.html; // cleaned in Rust (ammonia)
+  applyStyles(box);
   compose.after(box);
+}
+
+// An e-mail's own styles (mail.rs keeps the safe ones): the window's CSP
+// (style-src 'self') ignores style="" written in HTML, so set through the
+// CSSOM, which it allows. The app's own policy stays as strict.
+function applyStyles(root) {
+  for (const n of root.querySelectorAll("[style]")) n.style.cssText = n.getAttribute("style");
 }
 
 // a new e-mail: the people's lines, then its subject
