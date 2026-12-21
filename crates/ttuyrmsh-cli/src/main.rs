@@ -738,10 +738,11 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
             return Ok(());
         }
         println!("{} ({} messages)", t.subject, t.count);
-        for m in mail::thread(http, &token, &t.conversation).await? {
+        for m in mail::with_history(mail::thread(http, &token, &t.conversation).await?) {
             let text = html::to_plain(&m.html);
-            println!("\n{} · {}\n{}", m.from.name, short_time(Some(&m.received.to_rfc3339())), text.trim());
-            if m.html.contains("cid:") {
+            let quoted = if m.id.contains("#q") { " (quoted)" } else { "" };
+            println!("\n{} · {}{quoted}\n{}", m.from.name, short_time(Some(&m.received.to_rfc3339())), text.trim());
+            if m.html.contains("cid:") && quoted.is_empty() {
                 let parts = mail::inline_parts(http, &token, &m.id).await?;
                 let size: usize = parts.iter().map(|p| p.2.len()).sum();
                 println!("[{} picture(s) sent with it, {} KB]", parts.len(), size.div_ceil(1024));

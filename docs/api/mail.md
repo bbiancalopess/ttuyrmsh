@@ -139,3 +139,17 @@ message (`<img src="cid:…">`) is among its attachments:
 `GET /me/messages/{id}/attachments` gives each `contentId` (between <>) and
 `contentBytes` (base64); kept in the private image folder under
 `mailcid:<message id>:<content id>`.
+
+## The quoted history
+
+Each message's full `body` is read with its `uniqueBody`.
+`mail::history::split` finds the quoted headers in its text (Outlook's
+"De: / Enviado: / Para: / Cc: / Assunto:" or From, Sent, To, Subject, in
+web and desktop shapes; Gmail's "Em <date>, <name> <address> escreveu:" or
+"On … wrote:") and cuts the HTML there; the sanitizer mends the cut tags.
+`mail::with_history` adds each quoted message not already held (same
+person and within 3 minutes, or the same first words: headers are written
+in the sender's time zone) once, in time order. Checked on the real
+mailbox (sent threads: every quoted message matched one held, none missed)
+and on a test mail with two Gmail quotes. Answers to invitations
+("Aceito: …") have no body: a line in the thread, not a bubble.

@@ -122,6 +122,8 @@ pub struct MailRow {
     subject: String,
     attachments: bool,
     read: bool,
+    /// only in another's history
+    quoted: bool,
 }
 
 /// A thread, oldest first; what was unread is marked read (as opening it
@@ -172,14 +174,16 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
         });
     }
     let names = |a: &[mail::Address]| a.iter().map(|p| p.name.clone()).collect();
-    Ok(found
+    Ok(mail::with_history(found)
         .into_iter()
         .map(|m| MailRow {
-            mine: m.from.email.eq_ignore_ascii_case(me()),
+            mine: !m.from.email.is_empty() && m.from.email.eq_ignore_ascii_case(me()),
             sender: m.from.name.clone(),
             email: m.from.email.clone(),
             ms: m.received.timestamp_millis(),
-            html: with_pictures(&mail_html(&m.html), &m.id),
+            // a quoted one's pictures are among those of the one quoting it
+            html: with_pictures(&unwrapped(&mail_html(&m.html)), m.id.split('#').next().unwrap_or(&m.id)),
+            quoted: m.id.contains("#q"),
             to: names(&m.to),
             cc: names(&m.cc),
             subject: m.subject,
@@ -260,6 +264,22 @@ pub(crate) async fn inline_picture(h: &AppHandle, id: &str, cid: &str) -> Option
         }
     }
     found
+}
+
+/// A quoted message's own part comes inside its quote (Gmail's
+/// blockquote): without it, and without the rule above the next one.
+fn unwrapped(html: &str) -> String {
+    let mut s = html.trim();
+    loop {
+        let before = s.len();
+        s = s.trim_end_matches("<hr>").trim_end_matches("<br>").trim_start_matches("<br>").trim();
+        if let Some(inner) = s.strip_prefix("<blockquote>").and_then(|r| r.strip_suffix("</blockquote>")) {
+            s = inner.trim();
+        }
+        if s.len() == before {
+            return s.to_string();
+        }
+    }
 }
 
 /// What is left of signatures, spacers and the pictures taken out: empty
@@ -427,6 +447,14 @@ mod tests {
     fn a_signature_keeps_its_pictures_and_loses_its_holes() {
         let html = mail_html(r#"<p>Ciente!</p><p>&nbsp;</p><p>Atenciosamente,</p><div><br></div><table><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a@b"></span></td></tr></table><div><span>&nbsp;</span></div><p><br></p>"#);
         assert_eq!(html, r#"<p>Ciente!</p><br><p>Atenciosamente,</p><br><table><tbody><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a@b"></span></td></tr></tbody></table>"#);
+    }
+
+    #[test]
+    fn a_quoted_message_without_its_quote_around_it() {
+        let html = r#"<div dir="ltr">Oi.</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">Em seg., 14 de dez. de 2026 às 16:40, Ana &lt;<a href="mailto:a@x">a@x</a>&gt; escreveu:<br></div><blockquote class="gmail_quote" style="margin:0"><div dir="ltr">Segunda.</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">Em dom., 13 de dez. de 2026 às 09:05, Ana &lt;a@x&gt; escreveu:<br></div><blockquote class="gmail_quote">Primeira.</blockquote></div></blockquote></div>"#;
+        let (_, q) = ttuyrmsh_core::mail::history::split(html);
+        let parts: Vec<String> = q.iter().map(|q| unwrapped(&mail_html(&q.html))).collect();
+        assert_eq!(parts, ["<div>Segunda.</div>", "Primeira."]);
     }
 
     #[test]

@@ -8,6 +8,8 @@
 //! (`uniqueBody`). Most threads are one message from a system or a list:
 //! [`Thread::notice`] tells them apart, to keep them out of the way.
 
+pub mod history;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -83,6 +85,8 @@ pub struct Mail {
     pub categories: Vec<String>,
     /// only what this message added (`uniqueBody`), HTML; empty in lists
     pub html: String,
+    /// all of it, with the history it quotes (`body`); empty in lists
+    pub full: String,
 }
 
 impl Mail {
@@ -107,6 +111,7 @@ impl Mail {
             flagged: v["flag"]["flagStatus"].as_str() == Some("flagged"),
             categories: v["categories"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             html: without_tip(v["uniqueBody"]["content"].as_str().or(v["body"]["content"].as_str()).unwrap_or("")),
+            full: v["body"]["content"].as_str().map(without_tip).unwrap_or_default(),
         })
     }
 }
@@ -330,7 +335,7 @@ pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {
     let filter = format!("conversationId eq '{}'", conversation.replace('\'', "''"));
     let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
-    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", &format!("{LIST},uniqueBody")).append_pair("$top", "100");
+    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", &format!("{LIST},uniqueBody,body")).append_pair("$top", "100");
     let v = get(http, token, url.as_str(), "reading a mail thread").await?;
     let mut out: Vec<Mail> = v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft).collect();
     out.sort_by(|a, b| a.received.cmp(&b.received));
@@ -353,6 +358,49 @@ pub async fn inline_parts(http: &Client, token: &str, id: &str) -> Result<Vec<(S
             Some((cid, a["contentType"].as_str().unwrap_or("image/png").to_string(), bytes))
         })
         .collect())
+}
+
+/// A thread with the history its messages quote: each one you hold, with
+/// only its own words, and each one only quoted (from before you were in
+/// it, or sent from elsewhere), once, in time order. A quoted one keeps
+/// the id of the message that quoted it ("<id>#q<n>"), for its pictures.
+pub fn with_history(held: Vec<Mail>) -> Vec<Mail> {
+    let gist = |html: &str| crate::html::to_plain(html).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().chars().take(80).collect::<String>();
+    let same = |a: &Address, b: &Address| (!a.email.is_empty() && a.email.eq_ignore_ascii_case(&b.email)) || (!a.name.is_empty() && a.name.eq_ignore_ascii_case(&b.name));
+    let mut out: Vec<Mail> = Vec::new();
+    let mut quoted: Vec<Mail> = Vec::new();
+    for m in &held {
+        let mut mine = m.clone();
+        mine.html = history::split(&m.html).0;
+        out.push(mine);
+    }
+    let gists: Vec<String> = out.iter().map(|m| gist(&m.html)).collect();
+    for m in &held {
+        for (n, q) in history::split(&m.full).1.into_iter().enumerate() {
+            let g = gist(&q.html);
+            let close = |t: DateTime<Utc>| q.sent.is_some_and(|s| (s - t).num_seconds().abs() <= 180);
+            let known = out.iter().zip(&gists).any(|(h, hg)| same(&h.from, &q.from) && (close(h.received) || (!g.is_empty() && *hg == g)))
+                || quoted.iter().any(|h| same(&h.from, &q.from) && (close(h.received) || (!g.is_empty() && gist(&h.html) == g)));
+            if known {
+                continue;
+            }
+            quoted.push(Mail {
+                id: format!("{}#q{n}", m.id),
+                conversation: m.conversation.clone(),
+                subject: q.subject,
+                from: q.from,
+                to: q.to,
+                cc: q.cc,
+                received: q.sent.unwrap_or(m.received - chrono::Duration::milliseconds(n as i64 + 1)),
+                read: true,
+                html: q.html,
+                ..Default::default()
+            });
+        }
+    }
+    out.extend(quoted);
+    out.sort_by(|a, b| a.received.cmp(&b.received));
+    out
 }
 
 /// Marks messages read (only you see it; Outlook shows it too).
@@ -679,6 +727,28 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thread_with_the_history_it_quotes_once() {
+        let at = |h: u32, m: u32| history::when(&format!("15/12/2026 {h}:{m:02}")).unwrap();
+        let addr = |n: &str| Address { name: n.into(), email: format!("{}@x.com", n.to_lowercase()) };
+        let head = |who: &str, h: u32, m: u32| format!("<hr><b>De:</b> {who} &lt;{}@x.com&gt;<br><b>Enviado:</b> 15/12/2026 {h}:{m:02}<br><b>Para:</b> Ana<br><b>Assunto:</b> RE: x<br>", who.to_lowercase());
+        // you came in at Bia's answer: Caio's first message only quoted, in both
+        let bia = Mail { id: "B".into(), from: addr("Bia"), received: at(10, 0) + chrono::Duration::seconds(20), html: "<p>Topo.</p>".into(), full: format!("<p>Topo.</p>{}<p>Vamos?</p>", head("Caio", 9, 0)), ..Default::default() };
+        let ana = Mail {
+            id: "A".into(),
+            from: addr("Ana"),
+            received: at(11, 0),
+            html: "<p>Eu também.</p>".into(),
+            full: format!("<p>Eu também.</p>{}<p>Topo.</p>{}<p>Vamos?</p>", head("Bia", 10, 0), head("Caio", 9, 0)),
+            ..Default::default()
+        };
+        let got = with_history(vec![bia, ana]);
+        let who: Vec<(&str, &str)> = got.iter().map(|m| (m.from.name.as_str(), m.id.as_str())).collect();
+        assert_eq!(who, [("Caio", "B#q0"), ("Bia", "B"), ("Ana", "A")]);
+        assert!(got[0].html.contains("Vamos?") && got[0].received == at(9, 0));
+        assert_eq!(got[1].html, "<p>Topo.</p>");
+    }
 
     #[test]
     fn acts_as_graph_requests() {

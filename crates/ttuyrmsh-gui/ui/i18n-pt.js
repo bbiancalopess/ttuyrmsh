@@ -682,4 +682,5 @@ DICT.pt = {
   "Move to": "Mover para",
   "Archive": "Arquivar",
   "Archived": "Arquivado",
+  "from the history": "do hist\u00f3rico",
 };

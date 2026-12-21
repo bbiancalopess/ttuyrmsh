@@ -131,6 +131,7 @@ MOCK = """
       case "mail_thread": {
         const n = Date.now();
         return [
+          { id: "m0#q0", mine: false, quoted: true, sender: "Caio Lima", email: "caio@example.com", ms: n - 50 * 3600e3, html: "<p>Bia, consegue montar o orçamento de 2027 até sexta?</p>", to: ["Bia Rocha"], cc: [], subject: "Orçamento 2027", attachments: false, read: true },
           { id: "m1", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 26 * 3600e3, html: "<p>Oi, pessoal! Segue a primeira versão do orçamento de 2027.</p><p>Revisem a parte de viagens, por favor.</p>", to: ["Ana Souza", "Mia Prado"], cc: [], subject: "Orçamento 2027", attachments: true, read: true },
           { id: "m2", mine: true, sender: "Mia Prado", email: "mia@example.com", ms: n - 25 * 3600e3, html: "<p>Valeu, Bia! Viagens parece ok, mas o item de software subiu muito.</p>", to: ["Bia Rocha", "Ana Souza"], cc: [], subject: "RE: Orçamento 2027", attachments: false, read: true },
           { id: "m3", mine: false, sender: "Ana Souza", email: "ana@example.com", ms: n - 3 * 3600e3, html: "<p>Concordo. Incluí o Caio em cópia, ele tem os contratos.</p>", to: ["Bia Rocha", "Mia Prado"], cc: ["Caio Lima"], subject: "RE: Orçamento 2027", attachments: false, read: true },

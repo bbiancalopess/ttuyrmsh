@@ -682,4 +682,5 @@ DICT.es = {
   "Move to": "Mover a",
   "Archive": "Archivar",
   "Archived": "Archivado",
+  "from the history": "del historial",
 };

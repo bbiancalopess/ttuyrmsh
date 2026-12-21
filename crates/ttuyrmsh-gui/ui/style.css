@@ -1553,3 +1553,4 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .chat.mail.lifted { opacity: .5; }
 .mail-ghost { position: fixed; left: 0; top: 0; z-index: 50; max-width: 260px; padding: 4px 10px; border-radius: 4px; background: var(--menu, var(--pane)); box-shadow: 0 4px 12px rgba(0, 0, 0, .3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 #mail-msgs .body img { max-width: 100%; height: auto; vertical-align: middle; }
+#mail-msgs .meta .hist { margin-left: 6px; font-size: 11px; color: var(--fg3); }

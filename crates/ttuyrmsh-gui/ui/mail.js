@@ -370,18 +370,31 @@ function drawThread(got) {
     day = d;
     // as a chat's "Ana added Caio": only when people come in or leave
     const now = mailPeople(m);
-    if (!people) {
-      const to = mailTo(m);
-      if (to) frag.appendChild(mailLine(to, "users-three"));
-    } else {
-      const came = [...now].filter((p) => !people.has(p)), left = [...people].filter((p) => !now.has(p));
-      if (came.length) frag.appendChild(mailLine(t("{0} came into the e-mail", [came.join(", ")]), "users-three"));
-      if (left.length) frag.appendChild(mailLine(t("{0} left the e-mail", [left.join(", ")]), "users-three"));
+    // a quoted one's headers name people their own way: not counted
+    if (!m.quoted) {
+      if (!people) {
+        const to = mailTo(m);
+        if (to) frag.appendChild(mailLine(to, "users-three"));
+      } else {
+        const came = [...now].filter((p) => !people.has(p)), left = [...people].filter((p) => !now.has(p));
+        if (came.length) frag.appendChild(mailLine(t("{0} came into the e-mail", [came.join(", ")]), "users-three"));
+        if (left.length) frag.appendChild(mailLine(t("{0} left the e-mail", [left.join(", ")]), "users-three"));
+      }
+      people = now;
     }
-    people = now;
+    // nothing written (an answer to an invitation: "Aceito: Daily"): a line
+    if (!/<img|\S/.test((m.html || "").replace(/<(?!img)[^>]*>|&nbsp;/g, ""))) {
+      frag.appendChild(mailLine(`${m.sender} · ${m.subject}`, "calendar-blank"));
+      continue;
+    }
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
     const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
     row.classList.add("mail");
+    // only in another's history (from before you were in it, or sent elsewhere)
+    if (m.quoted) {
+      row.classList.add("quoted");
+      row.querySelector(".meta")?.appendChild(el("span", "hist", t("from the history")));
+    }
     row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
     if (m.attachments) row.querySelector(".bubble").appendChild(el("div", "mail-att", t("📎 Has attachments (open it in Outlook for now)")));
     const wrap = el("div", "item");
