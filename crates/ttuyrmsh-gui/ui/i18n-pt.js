@@ -692,4 +692,6 @@ DICT.pt = {
   "New e-mail": "Novo e-mail",
   "A new e-mail": "Um e-mail novo",
   "Who it goes to and the subject below, then your words.": "Para quem vai e o assunto aqui embaixo, depois o seu texto.",
+  "sent you an important e-mail": "te mandou um e-mail importante",
+  "wrote to you": "te escreveu",
 };

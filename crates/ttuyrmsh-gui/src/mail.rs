@@ -84,6 +84,55 @@ pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip
     Ok(rows(&found))
 }
 
+/// A line of Activity for an e-mail (activity.js): who, when, what.
+#[derive(Serialize)]
+pub struct MailActivity {
+    id: String,
+    at_ms: i64,
+    /// "important" or "to_you"
+    sub: &'static str,
+    name: String,
+    email: String,
+    subject: String,
+    preview: String,
+    read: bool,
+    conversation: String,
+    folder: String,
+}
+
+/// The e-mail of the last week that is for you (important, or written to
+/// you), for Activity.
+#[tauri::command]
+pub async fn mail_activity(h: AppHandle) -> Result<Vec<MailActivity>, String> {
+    let (b, t) = token(&h).await?;
+    let found = mail::for_you(&b.http, &t, me(), 7).await.map_err(err)?;
+    Ok(found
+        .into_iter()
+        .map(|m| MailActivity {
+            at_ms: m.received.timestamp_millis(),
+            sub: if m.important { "important" } else { "to_you" },
+            name: m.from.name,
+            email: m.from.email,
+            subject: m.subject,
+            preview: m.preview.chars().take(200).collect(),
+            read: m.read,
+            conversation: m.conversation,
+            folder: m.folder,
+            id: m.id,
+        })
+        .collect())
+}
+
+/// What is unread, chats and e-mail, on the app's icon (where the desktop
+/// shows a count: Ubuntu's dock, macOS) and in the window's title.
+#[tauri::command]
+pub fn set_unread(h: AppHandle, n: i64) {
+    if let Some(w) = h.get_webview_window("main") {
+        let _ = w.set_badge_count((n > 0).then_some(n));
+        let _ = w.set_title(&if n > 0 { format!("({n}) ttuyrmsh") } else { "ttuyrmsh".into() });
+    }
+}
+
 /// E-mail with these words, anywhere in your mailbox, as threads.
 #[tauri::command]
 pub async fn mail_search(h: AppHandle, q: String) -> Result<Vec<ThreadRow>, String> {

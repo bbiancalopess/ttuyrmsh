@@ -176,6 +176,10 @@ enum Cmd {
         subject: Option<String>,
         #[arg(long)]
         text: Option<String>,
+        /// List the last week's e-mail that is for you (important, or written
+        /// to you), as Activity shows it
+        #[arg(long)]
+        for_you: bool,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -295,11 +299,11 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open, act, reply, forward, search, new, subject, text } => {
+        Cmd::Mail { folder, top, watch, open, act, reply, forward, search, new, subject, text, for_you } => {
             if let Some(to) = new {
                 return mail_new(&http, &to, &subject.unwrap_or_default(), &text.unwrap_or_default()).await;
             }
-            mail(&http, &folder, top, watch, open, act, reply, forward, search).await
+            mail(&http, &folder, top, watch, open, act, reply, forward, search, for_you).await
         }
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
@@ -749,13 +753,14 @@ async fn mail_new(http: &Client, to: &str, subject: &str, text: &str) -> Result<
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>, search: Option<String>) -> Result<()> {
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>, search: Option<String>, for_you: bool) -> Result<()> {
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
     let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
     let me = mail::address(&token).unwrap_or_default();
     let found = match &search {
+        _ if for_you => mail::for_you(http, &token, &me, 7).await?,
         Some(q) => mail::search(http, &token, q, top).await?,
         None => mail::messages(http, &token, folder, top, 0).await?,
     };

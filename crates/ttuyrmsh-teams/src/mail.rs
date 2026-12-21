@@ -342,6 +342,28 @@ pub async fn search(http: &Client, token: &str, q: &str, top: usize) -> Result<V
     Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft && !chat_copy(m)).collect())
 }
 
+/// The e-mail of the last `days` days that is for you, as Activity
+/// shows it: marked important, or written to you (you in To, with at most
+/// two others); not yours, nor lists' and notices' (Outlook's Other).
+pub async fn for_you(http: &Client, token: &str, me: &str, days: i64) -> Result<Vec<Mail>> {
+    let since = (Utc::now() - chrono::Duration::days(days)).format("%Y-%m-%dT%H:%M:%SZ");
+    let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
+    url.query_pairs_mut()
+        .append_pair("$filter", &format!("receivedDateTime ge {since}"))
+        .append_pair("$orderby", "receivedDateTime desc")
+        .append_pair("$top", "100")
+        .append_pair("$select", LIST);
+    let v = get(http, token, url.as_str(), "reading your e-mail").await?;
+    let to_me = |m: &Mail| m.to.len() <= 3 && m.to.iter().any(|a| a.email.eq_ignore_ascii_case(me));
+    Ok(v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Mail::from_graph)
+        .filter(|m| !m.draft && !m.from.email.eq_ignore_ascii_case(me) && !m.from.email.contains("@thread.") && (m.important || (m.focused && to_me(m))))
+        .collect())
+}
+
 /// A thread's messages in every folder, oldest first, each with only what
 /// it added to the one before.
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {

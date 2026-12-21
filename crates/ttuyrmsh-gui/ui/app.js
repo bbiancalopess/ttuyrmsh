@@ -175,6 +175,7 @@ function stripButton(title, inside, n) {
 }
 
 function drawStrip() {
+  if (typeof tellUnread === "function") tellUnread();
   if (!document.body.classList.contains("list-shut")) return $("strip").replaceChildren();
   const saved = stripButton(t("Saved"), icon("bookmark-simple"));
   saved.classList.add("strip-saved");

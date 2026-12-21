@@ -490,6 +490,8 @@ function mailNews(n) {
   }, 1500);
 }
 
+let mailFeedTimer = null;
+
 // without Outlook's channel: the open folder again every minute
 let mailPushed = false;
 setInterval(() => {
@@ -499,7 +501,12 @@ setInterval(() => {
 
 if (LIVE) {
   listen("mail_push", ({ payload: up }) => (mailPushed = up));
-  listen("mail", ({ payload }) => mailNews(payload));
+  listen("mail", ({ payload }) => {
+    mailNews(payload);
+    // new mail may be for you: Activity again, once it settles
+    clearTimeout(mailFeedTimer);
+    mailFeedTimer = setTimeout(() => typeof loadFeed === "function" && loadFeed(), 5000);
+  });
   listen("mail_count", ({ payload: [folder, unread] }) => {
     const f = (mailbox.folders || []).find((x) => x.id === folder);
     if (!f || f.unread === unread) return;
@@ -836,4 +843,16 @@ async function sendMail() {
     }
     toast(t("Couldn't send: {0}", { 0: e }));
   }
+}
+
+// what is unread, chats and e-mail, on the app's icon and in the title
+let unreadShown = -1;
+function tellUnread() {
+  if (!LIVE) return;
+  const shown = new Set(mailSections().map((m) => m.key.slice(5)));
+  const mail = (mailbox.folders || []).filter((f) => shown.has(f.id)).reduce((n, f) => n + f.unread, 0);
+  const n = chats.filter((c) => c.unread && !c.muted && !c.hidden).length + mail;
+  if (n === unreadShown) return;
+  unreadShown = n;
+  invoke("set_unread", { n }).catch(() => {});
 }

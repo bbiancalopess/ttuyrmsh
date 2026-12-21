@@ -830,6 +830,8 @@ fn main() {
             mail::mail_threads,
             mail::mail_thread,
             mail::mail_act,
+            mail::mail_activity,
+            mail::set_unread,
             mail::mail_search,
             mail::mail_people,
             mail::mail_send,
