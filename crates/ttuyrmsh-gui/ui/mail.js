@@ -100,8 +100,10 @@ FLY.mail = (id) => {
   if (!f) return null;
   const rows = mailbox.threads.get(id);
   const ul = el("ul", "fly-chats");
-  if (Array.isArray(rows)) ul.append(...rows.map((r) => mailRow(r, id)));
-  else {
+  if (Array.isArray(rows)) {
+    if (rows.length) ul.append(...rows.map((r) => mailRow(r, id)));
+    else ul.appendChild(el("li", "nothing", t("Nothing here")));
+  } else {
     ul.appendChild(el("li", "nothing", t("Loading…")));
     loadThreads(id).then(() => flyKey === "mail:" + id && fillFly());
   }
