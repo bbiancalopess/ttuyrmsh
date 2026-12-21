@@ -395,6 +395,7 @@ DICT.pt = {
   "Sensitivity label": "Rótulo de confidencialidade",
   "From": "De",
   "Open their card": "Abrir a ficha",
+  "Show more": "Mostrar mais",
   "People": "Pessoas",
   "People ({0})": "Pessoas ({0})",
   "People · {0}": "Pessoas · {0}",

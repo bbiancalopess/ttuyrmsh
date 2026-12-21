@@ -1516,19 +1516,15 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .welcome .linkish:disabled { color: var(--fg3); cursor: default; }
 .welcome .linkish:hover { text-decoration: underline; }
 
-/* ---- the list as an accordion: one section open, its rows scrolling in
-   the height the other sections' headers leave (app.js, drawChats) ---- */
-#chats.accordion { display: flex; flex-direction: column; overflow: hidden; padding-top: 0; padding-bottom: 0; }
-.gtk #chats.accordion { overflow: hidden; }
-#chats.accordion > .sec { flex: none; height: 32px; margin: 0; }
-#chats.accordion > .sec:not(.shut) { color: var(--fg); font-weight: 600; }
-#chats.accordion > .secbody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0 -16px 0 -16px; }
-#chats .rows { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 16px 8px; }
-.gtk #chats .rows { overflow-y: scroll; padding-right: 8px; }
+/* ---- the list's sections: each opens and folds on its own, the whole
+   list scrolling (app.js, drawChats) ---- */
+#chats.secs > .sec { height: 32px; margin: 0; }
+#chats.secs > .sec:not(.shut) { color: var(--fg); font-weight: 600; }
+#chats .rows { list-style: none; margin: 0; padding: 0 0 8px; }
 /* Teams' sections above, Outlook's below */
 #chats > .sec-line { flex: none; height: 1px; margin: 6px 0; background: var(--line); }
 /* folded to a strip: the strip shows, not the list */
-body.list-shut #chats.accordion { display: none; }
+body.list-shut #chats.secs { display: none; }
 .sec.lifted { opacity: .5; }
 .sec.drop-above { box-shadow: inset 0 2px 0 var(--brand); }
 .sec.drop-below { box-shadow: inset 0 -2px 0 var(--brand); }
@@ -1643,3 +1639,6 @@ button.pc-org:hover { background: var(--hover); }
 .mail-people { max-height: min(70vh, 560px); overflow-y: auto; width: 280px; }
 .mail-people .pp-h:not(:first-child) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
 .mail-people .pp-mail { color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chats .more-rows { padding: 2px 0 4px 44px; }
+#chats .more-rows .link { background: none; border: 0; padding: 4px 0; color: var(--brand); cursor: pointer; font-size: 13px; }
+#chats .more-rows .link:hover { text-decoration: underline; }

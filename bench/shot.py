@@ -455,7 +455,7 @@ SCENES = {
 (async () => {
   closeMention();
   await new Promise((r) => setTimeout(r, 1800));
-  document.querySelector('[data-sec="mail:F-inbox"]').click();
+  { const h = document.querySelector('[data-sec="mail:F-inbox"]'); if (h.classList.contains('shut')) h.click(); }
   await new Promise((r) => setTimeout(r, 300));
   document.querySelector("#chats .chat.mail").click();
   await new Promise((r) => setTimeout(r, 300));

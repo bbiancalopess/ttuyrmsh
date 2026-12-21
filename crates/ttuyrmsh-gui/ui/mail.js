@@ -16,11 +16,14 @@ const mailbox = {
   folders: null, // [{id, name, well_known, unread, total, depth}]
   threads: new Map(), // folder id → rows, or a promise while read
   paged: new Map(), // folder id → {skip, done, busy}
+  shown: new Map(), // folder id → how many rows it shows (a page at a time)
   errors: new Map(), // folder id → what went wrong
   open: null, // {row, folder}
 };
 
 const MAIL_PAGE = 60;
+// rows a folder shows at first, and more each "Show more"
+const MAIL_SHOWN = 15;
 // Outlook's own folders, not where you file mail (with what is inside them)
 const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "scheduled"]);
 // these show only while they have something
@@ -51,7 +54,7 @@ function mailSections() {
   }
   out.sort((a, b) => a.name.localeCompare(b.name));
   // the rest, as the chats': last
-  if (inbox) out.push(mailSection(inbox, t("E-mails")));
+  if (inbox) out.push(Object.assign(mailSection(inbox, t("E-mails")), { inbox: true }));
   return out;
 }
 
@@ -85,9 +88,22 @@ function mailSection(f, name) {
         return;
       }
       if (!rows.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
-      for (const r of rows) ul.appendChild(mailRow(r, f.id));
+      // a page at a time: a big folder doesn't push the others away
+      const n = mailbox.shown.get(f.id) || MAIL_SHOWN;
+      for (const r of rows.slice(0, n)) ul.appendChild(mailRow(r, f.id));
       const p = mailbox.paged.get(f.id);
       if (p && p.busy) ul.appendChild(el("li", "nothing", t("Loading…")));
+      else if (rows.length > n || (p && !p.done && rows.length)) {
+        const li = el("li", "more-rows");
+        const b = el("button", "link", t("Show more"));
+        b.addEventListener("click", () => {
+          mailbox.shown.set(f.id, n + MAIL_SHOWN);
+          if (rows.length < n + MAIL_SHOWN) moreThreads(f.id);
+          else drawChats();
+        });
+        li.appendChild(b);
+        ul.appendChild(li);
+      }
     },
     more: () => moreThreads(f.id),
     unread: () => f.unread,
@@ -281,7 +297,7 @@ async function loadThreads(folder, fresh) {
   return p;
 }
 
-// the next page, as you scroll near the end
+// the next page ("Show more")
 async function moreThreads(folder) {
   const p = mailbox.paged.get(folder);
   const rows = mailbox.threads.get(folder);
@@ -584,8 +600,8 @@ function mailNews(n) {
 // without Outlook's channel: the open folder again every minute
 let mailPushed = false;
 setInterval(() => {
-  const f = openSec && openSec.startsWith("mail:") ? openSec.slice(5) : null;
-  if (LIVE && !mailPushed && f && document.hasFocus()) loadThreads(f, true);
+  if (!LIVE || mailPushed || !document.hasFocus()) return;
+  for (const s of mailSections()) if (isOpenSec(s.key, !!s.inbox)) loadThreads(s.key.slice(5), true);
 }, 60e3);
 
 if (LIVE) {

@@ -395,6 +395,7 @@ DICT.es = {
   "Sensitivity label": "Etiqueta de confidencialidad",
   "From": "De",
   "Open their card": "Abrir su ficha",
+  "Show more": "Mostrar más",
   "People": "Personas",
   "People ({0})": "Personas ({0})",
   "People · {0}": "Personas · {0}",

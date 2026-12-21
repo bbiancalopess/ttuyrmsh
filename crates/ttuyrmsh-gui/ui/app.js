@@ -305,14 +305,15 @@ document.addEventListener("keydown", (e) => {
 
 let sections = [];          // from the server, in Teams' order
 let chip = null;            // "unread" | "chats" | "meetings"
-// One section open, always, filling the list's height; the others stay as
-// their headers, above and below it. Chats' (Teams) and e-mail's
-// ("mail:…", mail.js, Outlook) in one list, a line between them. null:
-// the first.
-let openSec = localStorage.getItem("openSection") || null;
-function setOpenSec(id) {
-  openSec = id;
-  localStorage.setItem("openSection", id || "");
+// Each section opens and folds on its own, the whole list scrolling.
+// Chats' (Teams) and e-mail's ("mail:…", mail.js, Outlook) in one list, a
+// line between them. Not chosen yet: a chat section open; an e-mail one
+// folded (someone may have very many folders), but "E-mails", the inbox.
+const secOpen = JSON.parse(localStorage.getItem("sectionOpen") || "{}");
+const isOpenSec = (key, byDefault) => (key in secOpen ? secOpen[key] : byDefault);
+function toggleSec(key, byDefault) {
+  secOpen[key] = !isOpenSec(key, byDefault);
+  localStorage.setItem("sectionOpen", JSON.stringify(secOpen));
   drawChats();
 }
 const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -340,7 +341,8 @@ function chatRow(c) {
 // the empty rows of `ul` on screen or less than a screen away
 function fillRows(ul) {
   if (!ul.querySelector(".hollow")) return;
-  const box = ul.getBoundingClientRect();
+  // the list's sections scroll with it: its height is what shows
+  const box = (ul.classList.contains("rows") ? $("chats") : ul).getBoundingClientRect();
   const from = box.top - box.height, to = box.bottom + box.height;
   const near = [];
   for (const li of ul.children) {
@@ -425,11 +427,8 @@ function drawChats() {
   const ul = $("chats");
   const frag = document.createDocumentFragment();
   if (!chats.length && !listed) return ul.replaceChildren(el("li", "nothing", t("Loading…")));
-  // what the open section's rows were scrolled to, kept across redraws
-  // (read while the section still has its height)
-  const before = ul.querySelector(":scope > .secbody");
-  const kept = before ? before.firstChild.scrollTop : 0;
-  ul.classList.remove("accordion");
+  const kept = ul.scrollTop;
+  ul.classList.remove("secs");
   if (f || chip) {
     for (const c of chats) if (keeps(c, f)) frag.appendChild(chatRow(c));
     // e-mail too, after a line (not for "Chats" or "Meetings")
@@ -445,16 +444,13 @@ function drawChats() {
   const chatItems = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
   const mailItems = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
   const ordered = [...chatItems, ...mailItems];
-  // the one open: the last chosen, or the first there is
-  const open = ordered.some((x) => x.key === openSec) ? openSec : ordered.length ? ordered[0].key : null;
-  ul.classList.add("accordion");
+  ul.classList.add("secs");
   for (const it of ordered) {
-    const isOpen = it.key === open;
+    const isOpen = isOpenSec(it.key, it.chat ? true : it.mail.inbox);
     if (it === mailItems[0] && chatItems.length) frag.appendChild(el("li", "sec-line"));
     const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
     frag.appendChild(head);
     if (!isOpen) continue;
-    // its rows scroll in the space the others leave
     const body = el("li", "secbody");
     body.dataset.sec = it.key;
     const rows = el("ul", "rows");
@@ -469,19 +465,17 @@ function drawChats() {
       }
       if (!list.length) rows.appendChild(el("li", "nothing", t("No chats yet")));
     } else it.mail.rows(rows);
-    rows.addEventListener("scroll", () => {
-      fillRows(rows);
-      if (it.mail && rows.scrollTop + rows.clientHeight > rows.scrollHeight - 300) it.mail.more();
-    }, { passive: true });
     body.appendChild(rows);
     frag.appendChild(body);
   }
   ul.replaceChildren(frag);
-  const rows = ul.querySelector(".rows");
-  if (rows) {
-    if (open === (before && before.dataset.sec)) rows.scrollTop = kept;
-    fillRows(rows);
-  }
+  ul.scrollTop = kept;
+  listScrolled();
+}
+
+// the list scrolled: rows coming into sight filled in
+function listScrolled() {
+  for (const rows of $("chats").querySelectorAll(":scope > .secbody > .rows")) fillRows(rows);
 }
 
 // a chat section's header
@@ -534,7 +528,7 @@ if (LIVE) invoke("section_order").then((ids) => {
 // -- a section dragged by its header to another place in the list
 let secDrag = null; // {head, y0, on, swallow}
 $("chats").addEventListener("pointerdown", (e) => {
-  const head = e.button === 0 && e.target.closest("#chats.accordion > .sec");
+  const head = e.button === 0 && e.target.closest("#chats.secs > .sec");
   if (!head || e.target.closest(".more")) return;
   secDrag = { head, y0: e.clientY, on: false };
 });
@@ -571,8 +565,8 @@ document.addEventListener("pointerup", () => {
   keys.splice(keys.indexOf(under.dataset.sec) + (below ? 1 : 0), 0, head.dataset.sec);
   saveOrder(keys);
 });
-$("chats").addEventListener("scroll", () => fillRows($("chats")), { passive: true });
-window.addEventListener("resize", () => fillRows($("chats").querySelector(".rows") || $("chats")));
+$("chats").addEventListener("scroll", () => ($("chats").classList.contains("secs") ? listScrolled() : fillRows($("chats"))), { passive: true });
+window.addEventListener("resize", () => ($("chats").classList.contains("secs") ? listScrolled() : fillRows($("chats"))));
 
 // -- a section in your own order: its chats are dragged by their dots. With
 // pointer events: Tauri keeps the page's own drag and drop for files.
@@ -684,8 +678,8 @@ $("chats").addEventListener("click", (e) => {
     const id = sec.dataset.sec;
     const more = e.target.closest(".more");
     if (more) return id.startsWith("mail:") ? mailSectionMenu(id, more) : sectionMenu(sections.find((x) => x.id === id), more);
-    // another opens in the open one's place (one is always open)
-    if (sec.classList.contains("shut")) setOpenSec(id);
+    const mail = id.startsWith("mail:") && typeof mailSections === "function" && mailSections().find((m) => m.key === id);
+    toggleSec(id, mail ? mail.inbox : true);
     return;
   }
 });
