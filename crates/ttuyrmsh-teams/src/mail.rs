@@ -71,6 +71,8 @@ pub struct Mail {
     pub from: Address,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// only on what you sent (read with a thread)
+    pub bcc: Vec<Address>,
     pub received: DateTime<Utc>,
     pub read: bool,
     pub attachments: bool,
@@ -100,6 +102,7 @@ impl Mail {
             from: Address::of(&v["from"]),
             to: Address::list(&v["toRecipients"]),
             cc: Address::list(&v["ccRecipients"]),
+            bcc: Address::list(&v["bccRecipients"]),
             received,
             read: v["isRead"].as_bool().unwrap_or(true),
             attachments: v["hasAttachments"].as_bool().unwrap_or(false),
@@ -357,7 +360,7 @@ pub async fn search(http: &Client, token: &str, q: &str, top: usize) -> Result<V
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {
     let filter = format!("conversationId eq '{}'", conversation.replace('\'', "''"));
     let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
-    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", &format!("{LIST},uniqueBody,body")).append_pair("$top", "100");
+    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", &format!("{LIST},bccRecipients,uniqueBody,body")).append_pair("$top", "100");
     let v = get(http, token, url.as_str(), "reading a mail thread").await?;
     let mut out: Vec<Mail> = v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft).collect();
     out.sort_by(|a, b| a.received.cmp(&b.received));

@@ -399,6 +399,9 @@ async function openThread(r, folder) {
   if (!mailbox.open || mailbox.open.row !== r) return;
   mailbox.open.got = got;
   drawThread(got);
+  const n = mailCast(got).reduce((k, [, list]) => k + list.length, 0);
+  $("mail-people").hidden = !n;
+  $("mail-people-n").textContent = n || "";
   restoreMail();
   // read now, here and in Outlook
   if (r.unread) {
@@ -408,6 +411,73 @@ async function openThread(r, folder) {
     drawChats();
   }
 }
+
+// who an e-mail is with, as its latest message has them: who sent it, and
+// its To, Cc and Bcc (Bcc only on what you sent), each once
+function mailCast(got) {
+  const last = [...got].reverse().find((m) => !m.quoted) || got[got.length - 1];
+  if (!last) return [];
+  const seen = new Set();
+  const once = (list) => list.filter((p) => {
+    const k = (p.email || p.name).toLowerCase();
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  return [
+    [t("From"), once([{ name: last.sender, email: last.email }])],
+    [t("To"), once(last.to_addr || [])],
+    ["Cc", once(last.cc_addr || [])],
+    [t("Bcc"), once(last.bcc_addr || [])],
+  ].filter(([, list]) => list.length);
+}
+
+// the header's people button: as a chat's, a popover with each section
+// ("To (2)"), each person with photo and presence; a click opens their card
+$("mail-people").addEventListener("click", async (e) => {
+  const got = mailbox.open && mailbox.open.got;
+  if (!got) return;
+  const anchor = e.currentTarget;
+  closeMenu();
+  const pop = el("div", "menu people-pop mail-people");
+  pop.id = "menu";
+  const cast = mailCast(got);
+  const rows = new Map();
+  for (const [label, list] of cast) {
+    pop.appendChild(el("div", "pp-h", `${label} (${list.length})`));
+    for (const p of list) {
+      const row = el("button", "mi pp-row");
+      const av = avatar(p.name || p.email, "one", null, p.email);
+      const txt = el("span", "lbl");
+      txt.appendChild(el("span", "pp-name", p.name || p.email));
+      if (p.email && p.name) txt.appendChild(el("span", "detail pp-mail", p.email));
+      row.append(av, txt);
+      row.title = p.email || p.name;
+      row.addEventListener("click", () => {
+        closeMenu();
+        const mri = row.dataset.mri;
+        if (mri) profileCard(mri);
+        else if (p.email) copy(p.email);
+      });
+      if (p.email) rows.set(p.email.toLowerCase(), [...(rows.get(p.email.toLowerCase()) || []), [row, av]]);
+      pop.appendChild(row);
+    }
+  }
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8)) + "px";
+  pop.style.top = r.bottom + 4 + "px";
+  // who of them is in Teams: their presence, and their card on a click
+  if (!LIVE || !rows.size) return;
+  const mris = await invoke("mris_by_email", { emails: [...rows.keys()] }).catch(() => ({}));
+  const pres = await invoke("presence", { mris: Object.values(mris) }).catch(() => ({}));
+  for (const [email, mri] of Object.entries(mris)) for (const [row, av] of rows.get(email) || []) {
+    row.dataset.mri = mri;
+    row.title = t("Open their card");
+    if (mri === window.__TTUYRMSH_ME__) row.querySelector(".pp-mail")?.replaceWith(el("span", "detail", t("You")));
+    if (pres[mri]) av.appendChild(badge(pres[mri]));
+  }
+});
 
 // a chat, the search or a panel takes the place of the open thread
 function closeMail() {

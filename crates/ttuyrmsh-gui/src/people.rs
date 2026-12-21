@@ -115,6 +115,18 @@ pub struct Card {
     presence: Option<PresenceRow>,
 }
 
+/// The MRIs of people by their e-mail addresses (lower case), for an
+/// e-mail's people: their photos, presence and cards. Addresses no one of
+/// Teams has are left out.
+#[tauri::command]
+pub async fn mris_by_email(h: AppHandle, emails: Vec<String>) -> Result<HashMap<String, String>, String> {
+    let app = h.state::<App>();
+    let b = live(&app)?;
+    let s = crate::live::fresh_session(&b).await?;
+    let found = profiles::fetch_by_email(&b.http, &s, &emails).await.map_err(err)?;
+    Ok(found.into_iter().filter(|p| !p.mri.is_empty()).filter_map(|p| Some((p.email?.to_lowercase(), p.mri))).collect())
+}
+
 /// More of someone's card, read after it (it takes a moment): where they
 /// work, phones, working hours and zone, who they report to, how many
 /// report to them. `email`: theirs, for their hours.

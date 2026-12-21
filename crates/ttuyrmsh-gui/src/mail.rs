@@ -158,6 +158,7 @@ pub struct MailRow {
     /// who it went to, with their addresses: to answer it
     to_addr: Vec<Person>,
     cc_addr: Vec<Person>,
+    bcc_addr: Vec<Person>,
 }
 
 #[derive(Serialize, serde::Deserialize, Clone)]
@@ -327,6 +328,7 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
                 designed: designed(&m.html),
                 to_addr: m.to.iter().map(Person::from).collect(),
                 cc_addr: m.cc.iter().map(Person::from).collect(),
+                bcc_addr: m.bcc.iter().map(Person::from).collect(),
                 to: names(&m.to),
                 cc: names(&m.cc),
                 subject: m.subject,

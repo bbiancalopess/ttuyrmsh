@@ -1638,3 +1638,8 @@ button.pc-org:hover { background: var(--hover); }
 .meta .mail-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; line-height: 18px; color: var(--fg2); text-transform: none; }
 .meta .mail-tag .ico { width: 12px; height: 12px; }
 .meta .mail-tag.important { color: #e5484d; border-color: color-mix(in srgb, #e5484d 50%, transparent); }
+
+/* an e-mail's people: sections, each person's address under their name */
+.mail-people { max-height: min(70vh, 560px); overflow-y: auto; width: 280px; }
+.mail-people .pp-h:not(:first-child) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mail-people .pp-mail { color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

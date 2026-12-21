@@ -843,6 +843,7 @@ fn main() {
             people::presence,
             people::profile,
             people::profile_more,
+            people::mris_by_email,
             people::create_group,
             people::rename,
             people::group_picture_choices,
