@@ -158,6 +158,14 @@ enum Cmd {
         /// unflag, archive, delete, or move:<folder>
         #[arg(long = "do", requires = "open")]
         act: Option<String>,
+        /// With --open: answer that thread's newest message, to all, with
+        /// this text (Outlook's history goes below it)
+        #[arg(long, requires = "open")]
+        reply: Option<String>,
+        /// With --open: forward its newest message to this address (with
+        /// --reply's text on top, if given)
+        #[arg(long, requires = "open")]
+        forward: Option<String>,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -277,7 +285,7 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open, act } => mail(&http, &folder, top, watch, open, act).await,
+        Cmd::Mail { folder, top, watch, open, act, reply, forward } => mail(&http, &folder, top, watch, open, act, reply, forward).await,
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
         Cmd::Search { limit, server, words } => search(&http, &words.join(" "), limit, server).await,
@@ -712,7 +720,8 @@ async fn saved(http: &Client, only_due: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
-async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>) -> Result<()> {
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
@@ -735,6 +744,23 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
             let ids = mail::ids_in(http, &token, folder, &t.conversation).await?;
             mail::act(http, &token, &ids, &what).await?;
             println!("{act}: {} ({} message(s))", t.subject, ids.len());
+            return Ok(());
+        }
+        if reply.is_some() || forward.is_some() {
+            let held = mail::thread(http, &token, &t.conversation).await?;
+            let last = held.last().context("an empty thread")?;
+            let text = reply.unwrap_or_default();
+            let html = text.lines().map(|l| format!("<div>{}</div>", html::escape(l))).collect::<String>();
+            let (how, to, cc) = match &forward {
+                Some(addr) => (mail::Compose::Forward(last.id.clone()), vec![mail::Address { name: addr.clone(), email: addr.clone() }], Vec::new()),
+                None => {
+                    let (to, cc) = mail::reply_all_people(last, &me);
+                    (mail::Compose::ReplyAll(last.id.clone()), to, cc)
+                }
+            };
+            mail::send(http, &token, &how, &html, &to, &cc, &[], Vec::new()).await?;
+            let names = |l: &[mail::Address]| l.iter().map(|a| a.email.as_str()).collect::<Vec<_>>().join(", ");
+            println!("sent to {}{}", names(&to), if cc.is_empty() { String::new() } else { format!(" (cc {})", names(&cc)) });
             return Ok(());
         }
         println!("{} ({} messages)", t.subject, t.count);

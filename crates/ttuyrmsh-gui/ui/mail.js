@@ -4,9 +4,11 @@
 // section are "Chats". Not Sent, Drafts, Deleted or Scheduled (your
 // replies show in their threads); Archive and Junk only when not empty.
 // A section's rows come 60 messages at a time as you scroll. A thread
-// opens as a conversation, each message a line with only what it added. Read only for now: opening a
-// thread marks it read, as Outlook. New mail comes from Outlook web's
-// channel ("mail", from mail.rs).
+// opens as a conversation, each message a line with only what it added;
+// you answer or forward it from the chat's message box, which moves under
+// it with To, Cc and Bcc lines. Opening a thread marks it read, as
+// Outlook. New mail comes from Outlook web's channel ("mail", from
+// mail.rs).
 
 "use strict";
 
@@ -326,7 +328,7 @@ function mailRow(r, folder) {
 const mailPeople = (m) => new Set([m.sender, ...m.to, ...m.cc].filter(Boolean));
 
 // the first message: who it went to ("Para: Ana, Bia · Cc: Caio")
-function mailTo(m) {
+function mailToLine(m) {
   const parts = [];
   if (m.to.length) parts.push(t("To: {0}", [m.to.join(", ")]));
   if (m.cc.length) parts.push(t("Cc: {0}", [m.cc.join(", ")]));
@@ -355,8 +357,10 @@ async function openThread(r, folder) {
     current = null;
     for (const li of $("chats").querySelectorAll(".chat.on")) li.classList.remove("on");
   }
-  mailbox.open = { row: r, folder };
+  if (mailbox.open) stashMail();
+  mailbox.open = { row: r, folder, got: null };
   markMailRows();
+  composerToMail(true);
   $("conv").hidden = true;
   $("empty").hidden = true;
   $("mailconv").hidden = false;
@@ -372,7 +376,9 @@ async function openThread(r, folder) {
     return;
   }
   if (!mailbox.open || mailbox.open.row !== r) return;
+  mailbox.open.got = got;
   drawThread(got);
+  restoreMail();
   // read now, here and in Outlook
   if (r.unread) {
     const f = (mailbox.folders || []).find((x) => x.id === folder);
@@ -385,6 +391,8 @@ async function openThread(r, folder) {
 // a chat, the search or a panel takes the place of the open thread
 function closeMail() {
   if (!mailbox.open) return;
+  stashMail();
+  composerToMail(false);
   mailbox.open = null;
   $("mailconv").hidden = true;
   $("empty").hidden = false;
@@ -403,7 +411,7 @@ function drawThread(got) {
     // a quoted one's headers name people their own way: not counted
     if (!m.quoted) {
       if (!people) {
-        const to = mailTo(m);
+        const to = mailToLine(m);
         if (to) frag.appendChild(mailLine(to, "users-three"));
       } else {
         const came = [...now].filter((p) => !people.has(p)), left = [...people].filter((p) => !now.has(p));
@@ -458,7 +466,7 @@ function mailNews(n) {
     mailDue.clear();
     for (const f of folders) if (mailbox.threads.has(f)) loadThreads(f, true);
     if (mailbox.open && n.conversation === mailbox.open.row.conversation) {
-      invoke("mail_thread", { conversation: mailbox.open.row.conversation }).then((got) => mailbox.open && drawThread(got)).catch(() => {});
+      reloadThread();
     }
   }, 1500);
 }
@@ -481,4 +489,245 @@ if (LIVE) {
   });
   // after the chats are drawn
   setTimeout(loadFolders, 1500);
+}
+
+function reloadThread() {
+  const o = mailbox.open;
+  if (!o) return;
+  invoke("mail_thread", { conversation: o.row.conversation })
+    .then((got) => {
+      if (mailbox.open !== o) return;
+      o.got = got;
+      drawThread(got);
+    })
+    .catch(() => {});
+}
+
+// ---- answering: our message box, with To, Cc and Bcc ----------------------
+// The chat's box moves under the open thread, with the people's lines on
+// top; each thread keeps its draft (words, people, files) while the app runs.
+
+const mailDrafts = new Map(); // conversation → {html, attachments, how, to, cc, bcc, shown}
+let mailTo = null; // the open thread's: {how, to, cc, bcc, shown: Set("cc", "bcc")}
+
+// the box growing (people's lines, more text) keeps the thread's end in sight
+{
+  const scroller = $("mail-msgs").closest(".messages");
+  let atEnd = true;
+  scroller.addEventListener("scroll", () => (atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 24), { passive: true });
+  new ResizeObserver(() => {
+    if (mailbox.open && atEnd) scroller.scrollTop = scroller.scrollHeight;
+  }).observe(document.querySelector(".composer"));
+}
+
+// the chat's message box goes under the thread, and back
+function composerToMail(on) {
+  const box = document.querySelector(".composer");
+  if (on) {
+    if (!box.closest("#mailconv")) {
+      if (current) stashDraft(current);
+      $("mailconv").appendChild(box);
+    }
+    document.body.classList.add("mail-open");
+  } else if (box.closest("#mailconv")) {
+    $("conv").appendChild(box);
+    document.body.classList.remove("mail-open");
+    $("mail-to")?.remove();
+    setEditor("");
+    attachments = [];
+    drawAttachments();
+  }
+}
+
+// the newest message you hold: the one answered or forwarded
+const mailTarget = (got) => [...(got || [])].reverse().find((m) => !m.quoted && !m.id.includes("#"));
+const sameMail = (a, b) => a.email.toLowerCase() === b.email.toLowerCase();
+const notMe = (p) => !ME_MAIL || p.email.toLowerCase() !== ME_MAIL;
+let ME_MAIL = "";
+
+// who an answer goes to, as Outlook: all of them, or the sender (when it
+// was yours, those you wrote to); a forward, to no one yet
+function mailPeopleFor(how, m) {
+  if (!m || how === "forward") return { to: [], cc: [] };
+  if (m.mine) ME_MAIL = m.email.toLowerCase();
+  const from = { name: m.sender, email: m.email };
+  const uniq = (l) => l.filter((p, i) => p.email && l.findIndex((q) => sameMail(p, q)) === i);
+  if (m.mine) return how === "one" ? { to: uniq(m.to_addr), cc: [] } : { to: uniq(m.to_addr), cc: uniq(m.cc_addr) };
+  if (how === "one") return { to: [from], cc: [] };
+  const to = uniq([from, ...m.to_addr]).filter(notMe);
+  return { to, cc: uniq(m.cc_addr).filter((p) => notMe(p) && !to.some((q) => sameMail(p, q))) };
+}
+
+function stashMail() {
+  const o = mailbox.open;
+  if (!o || !mailTo) return;
+  mailDrafts.set(o.row.conversation, { html: compose.innerHTML, attachments, ...mailTo });
+}
+
+function restoreMail() {
+  const o = mailbox.open;
+  const d = mailDrafts.get(o.row.conversation);
+  for (const m of o.got || []) if (m.mine) ME_MAIL = m.email.toLowerCase();
+  if (d) {
+    mailTo = { how: d.how, to: d.to, cc: d.cc, bcc: d.bcc, shown: d.shown };
+    setEditor(d.html);
+    attachments = d.attachments;
+  } else {
+    mailTo = { how: "all", ...mailPeopleFor("all", mailTarget(o.got)), bcc: [], shown: new Set() };
+    setEditor("");
+    attachments = [];
+  }
+  drawAttachments();
+  drawMailTo();
+  const scroller = $("mail-msgs").closest(".messages");
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
+const MAIL_HOW = { all: ["arrow-bend-double-up-left", "Reply all"], one: ["arrow-bend-up-left", "Reply"], forward: ["arrow-bend-up-right", "Forward"] };
+
+function drawMailTo() {
+  let box = $("mail-to");
+  if (!box) {
+    box = el("div", "mail-to");
+    box.id = "mail-to";
+    document.querySelector(".composer .box").prepend(box);
+  }
+  const how = el("button", "mail-how");
+  how.append(icon(MAIL_HOW[mailTo.how][0]), el("span", null, t(MAIL_HOW[mailTo.how][1])), icon("caret-down"));
+  how.addEventListener("click", () => showMenu(Object.entries(MAIL_HOW).map(([k, [ic, label]]) => ({
+    icon: ic,
+    label: t(label),
+    act: () => {
+      mailTo = { ...mailTo, how: k, ...mailPeopleFor(k, mailTarget(mailbox.open.got)) };
+      drawMailTo();
+      if (k === "forward") $("mail-to").querySelector("input").focus();
+    },
+  })), how));
+  const lines = [mailLineOf("to", t("To"))];
+  for (const k of ["cc", "bcc"]) if (mailTo[k].length || mailTo.shown.has(k)) lines.push(mailLineOf(k, k === "cc" ? "Cc" : t("Bcc")));
+  const more = el("span", "mail-more");
+  for (const k of ["cc", "bcc"]) {
+    if (mailTo[k].length || mailTo.shown.has(k)) continue;
+    const b = el("button", "mail-add", k === "cc" ? "Cc" : t("Bcc"));
+    b.addEventListener("click", () => {
+      mailTo.shown.add(k);
+      drawMailTo();
+      $("mail-to").querySelector(`[data-k="${k}"] input`).focus();
+    });
+    more.appendChild(b);
+  }
+  lines[0].appendChild(more);
+  box.replaceChildren(how, ...lines);
+}
+
+// a line of people: their chips, then a box to add one
+function mailLineOf(k, label) {
+  const line = el("div", "mail-line");
+  line.dataset.k = k;
+  line.appendChild(el("span", "lbl", label));
+  for (const p of mailTo[k]) {
+    const chip = el("span", "mail-chip", p.name || p.email);
+    chip.title = p.email;
+    const x = el("button", "x", "×");
+    x.setAttribute("aria-label", t("Remove"));
+    x.addEventListener("click", () => {
+      mailTo[k] = mailTo[k].filter((q) => q !== p);
+      drawMailTo();
+    });
+    chip.appendChild(x);
+    line.appendChild(chip);
+  }
+  const input = el("input");
+  input.type = "text";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", label);
+  let timer = null;
+  const add = (p) => {
+    if (!mailTo[k].some((q) => sameMail(p, q))) mailTo[k].push(p);
+    closeMenu();
+    drawMailTo();
+    $("mail-to").querySelector(`[data-k="${k}"] input`).focus();
+  };
+  // what you typed, as an address
+  const typed = () => {
+    const v = input.value.trim().replace(/[;,]$/, "");
+    if (/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v)) return add({ name: v, email: v }), true;
+    return false;
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    if (/[;,]$/.test(input.value)) return void typed();
+    const q = input.value.trim();
+    timer = setTimeout(async () => {
+      const found = await invoke("mail_people", { q }).catch(() => []);
+      if (input.value.trim() !== q || document.activeElement !== input) return;
+      if (!found.length) return closeMenu();
+      showMenu(found.map((p) => ({ icon: avatar(p.name, "one", null, p.email), label: `${p.name} · ${p.email}`, act: () => add(p) })), input);
+      input.focus();
+    }, 250);
+  });
+  input.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === "Tab") && input.value.trim()) {
+      const first = document.querySelector(".menu .mi");
+      if (first && !typed()) {
+        e.preventDefault();
+        first.click();
+      } else if (e.key === "Enter") e.preventDefault();
+    } else if (e.key === "Backspace" && !input.value && mailTo[k].length) {
+      mailTo[k].pop();
+      drawMailTo();
+      $("mail-to").querySelector(`[data-k="${k}"] input`).focus();
+    } else if (e.key === "Escape") closeMenu();
+  });
+  input.addEventListener("blur", () => setTimeout(() => input.isConnected && input.value.trim() && typed(), 150));
+  line.appendChild(input);
+  line.addEventListener("click", (e) => e.target === line && input.focus());
+  return line;
+}
+
+// sent from the box while a thread is open (sendNow, app.js)
+async function sendMail() {
+  const o = mailbox.open;
+  if (!o || (isEmpty() && !attachments.length)) return;
+  const target = mailTarget(o.got);
+  if (!target) return toast(t("Wait for the e-mail to load"));
+  const d = mailTo;
+  if (!d.to.length && !d.cc.length && !d.bcc.length) {
+    $("mail-to").querySelector("input").focus();
+    return toast(t("Who is it to?"));
+  }
+  const { html, images } = composed();
+  const files = [...images.map((i) => ({ path: i.path, name: i.name, at: i.at })), ...attachments.map((a) => ({ path: a.path, name: a.name, at: null }))];
+  const written = compose.innerHTML, kept = attachments;
+  setEditor("");
+  attachments = [];
+  drawAttachments();
+  // at once in the thread, faded until Outlook has it
+  const echo = drawMessage({ id: "mail:sending", mine: true, sender: "", ms: Date.now(), html: withPasted(html, images), reactions: [], files: [], links: [] }, true);
+  echo.classList.add("mail", "pending");
+  const wrap = el("div", "item");
+  wrap.appendChild(echo);
+  $("mail-msgs").appendChild(wrap);
+  const scroller = $("mail-msgs").closest(".messages");
+  scroller.scrollTop = scroller.scrollHeight;
+  try {
+    await invoke("mail_send", { id: target.id, how: d.how, html, to: d.to, cc: d.cc, bcc: d.bcc, files });
+    mailDrafts.delete(o.row.conversation);
+    if (mailbox.open === o) {
+      mailTo = { how: "all", ...mailPeopleFor("all", target), bcc: [], shown: new Set() };
+      drawMailTo();
+    }
+    toast(t("Sent"));
+    // Outlook files it in a moment
+    setTimeout(() => mailbox.open === o && reloadThread(), 2500);
+    setTimeout(() => loadThreads(o.folder, true), 2500);
+  } catch (e) {
+    wrap.remove();
+    if (mailbox.open === o) {
+      setEditor(written);
+      attachments = kept;
+      drawAttachments();
+    }
+    toast(t("Couldn't send: {0}", { 0: e }));
+  }
 }

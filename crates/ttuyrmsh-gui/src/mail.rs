@@ -124,6 +124,27 @@ pub struct MailRow {
     read: bool,
     /// only in another's history
     quoted: bool,
+    /// who it went to, with their addresses: to answer it
+    to_addr: Vec<Person>,
+    cc_addr: Vec<Person>,
+}
+
+#[derive(Serialize, serde::Deserialize, Clone)]
+pub struct Person {
+    name: String,
+    email: String,
+}
+
+impl From<&mail::Address> for Person {
+    fn from(a: &mail::Address) -> Person {
+        Person { name: a.name.clone(), email: a.email.clone() }
+    }
+}
+
+impl From<Person> for mail::Address {
+    fn from(p: Person) -> mail::Address {
+        mail::Address { name: p.name, email: p.email }
+    }
 }
 
 /// A thread, oldest first; what was unread is marked read (as opening it
@@ -160,6 +181,77 @@ pub async fn mail_all_read(h: AppHandle, folder: String) -> Result<usize, String
     Ok(ids.len())
 }
 
+/// People to write to (Graph's people: those you write to most first).
+#[tauri::command]
+pub async fn mail_people(h: AppHandle, q: String) -> Result<Vec<Person>, String> {
+    if q.trim().len() < 2 {
+        return Ok(Vec::new());
+    }
+    let (b, t) = token(&h).await?;
+    Ok(mail::people(&b.http, &t, q.trim()).await.map_err(err)?.iter().map(Person::from).collect())
+}
+
+/// A file going with an e-mail: kept by Rust (`path`), as a chat's; `at`:
+/// a picture in the text, where `<img data-at="N">` stands.
+#[derive(serde::Deserialize)]
+pub struct MailFile {
+    path: String,
+    name: String,
+    at: Option<usize>,
+}
+
+/// Answers message `id` ("all", "one") or forwards it ("forward"): your
+/// words on top of Outlook's draft (the history below), then sent.
+#[tauri::command]
+pub async fn mail_send(h: AppHandle, id: String, how: String, html: String, to: Vec<Person>, cc: Vec<Person>, bcc: Vec<Person>, files: Vec<MailFile>) -> Result<(), String> {
+    if to.is_empty() && cc.is_empty() && bcc.is_empty() {
+        return Err("no one to send it to".into());
+    }
+    let how = match how.as_str() {
+        "all" => mail::Compose::ReplyAll(id),
+        "one" => mail::Compose::Reply(id),
+        "forward" => mail::Compose::Forward(id),
+        other => return Err(format!("unknown: {other}")),
+    };
+    let mut html = html;
+    let mut parts = Vec::new();
+    for f in files {
+        let bytes = std::fs::read(&f.path).map_err(|e| format!("{}: {e}", f.name))?;
+        if bytes.len() > 3 * 1024 * 1024 {
+            return Err(format!("{}: over 3 MB, not yet", f.name));
+        }
+        let content_type = mime_of(&f.name);
+        let inline = f.at.map(|at| {
+            let cid = format!("ttuyrmsh-{at}");
+            html = html.replace(&format!("<img data-at=\"{at}\">"), &format!("<img src=\"cid:{cid}\">"));
+            cid
+        });
+        parts.push(mail::Part { name: f.name, content_type, bytes, inline });
+    }
+    let (b, t) = token(&h).await?;
+    let people = |l: Vec<Person>| l.into_iter().map(mail::Address::from).collect::<Vec<_>>();
+    mail::send(&b.http, &t, &how, &html, &people(to), &people(cc), &people(bcc), parts).await.map_err(err)
+}
+
+fn mime_of(name: &str) -> String {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "csv" => "text/csv",
+        "zip" => "application/zip",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
 #[tauri::command]
 pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailRow>, String> {
     let (b, t) = token(&h).await?;
@@ -184,6 +276,8 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
             // a quoted one's pictures are among those of the one quoting it
             html: with_pictures(&unwrapped(&mail_html(&m.html)), m.id.split('#').next().unwrap_or(&m.id)),
             quoted: m.id.contains("#q"),
+            to_addr: m.to.iter().map(Person::from).collect(),
+            cc_addr: m.cc.iter().map(Person::from).collect(),
             to: names(&m.to),
             cc: names(&m.cc),
             subject: m.subject,

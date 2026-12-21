@@ -5227,7 +5227,7 @@ function clearSched() {
 
 $("send").addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  if (!$("send").disabled) schedPopover();
+  if (!$("send").disabled && !document.body.classList.contains("mail-open")) schedPopover();
 });
 $("sched-more").addEventListener("click", (e) => showMenu([
   { icon: "clock", label: t("Change the time"), act: () => schedPopover() },
@@ -5345,6 +5345,7 @@ async function cancelScheduled(s) {
 }
 
 async function sendNow(atMs) {
+  if (LIVE && typeof mailbox !== "undefined" && mailbox.open) return sendMail();
   if (!LIVE || !current || (isEmpty() && !attachments.length)) return;
   if (!atMs && schedAt) {
     if (schedAt < Date.now() + 30e3) {

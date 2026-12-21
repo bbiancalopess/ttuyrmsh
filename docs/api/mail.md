@@ -153,3 +153,17 @@ in the sender's time zone) once, in time order. Checked on the real
 mailbox (sent threads: every quoted message matched one held, none missed)
 and on a test mail with two Gmail quotes. Answers to invitations
 ("Aceito: …") have no body: a line in the thread, not a bubble.
+
+## Answering and forwarding
+
+`POST /me/messages/{id}/createReplyAll` (or `createReply`,
+`createForward`) gives Outlook's own draft, its body already holding the
+history as Outlook writes it; our HTML goes right after its `<body>`, the
+people and body with one `PATCH`, files with `POST …/attachments` (base64,
+under 3 MB each; a pasted picture inline, `isInline` and a `contentId` the
+text names as `cid:`), then `POST …/send`. A draft that fails on the way
+is deleted. Reply all, as Outlook: the sender and everyone it went to, you
+left out; for your own message, those you wrote to. People to write to
+come from `GET /me/people?$search="…"` (those you write to most first,
+outside the company too). Checked live between the user's own two
+addresses: reply all and forward arrived with the history below.

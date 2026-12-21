@@ -131,11 +131,11 @@ MOCK = """
       case "mail_thread": {
         const n = Date.now();
         return [
-          { id: "m0#q0", mine: false, quoted: true, sender: "Caio Lima", email: "caio@example.com", ms: n - 50 * 3600e3, html: "<p>Bia, consegue montar o orçamento de 2027 até sexta?</p>", to: ["Bia Rocha"], cc: [], subject: "Orçamento 2027", attachments: false, read: true },
-          { id: "m1", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 26 * 3600e3, html: "<p>Oi, pessoal! Segue a primeira versão do orçamento de 2027.</p><p>Revisem a parte de viagens, por favor.</p>", to: ["Ana Souza", "Mia Prado"], cc: [], subject: "Orçamento 2027", attachments: true, read: true },
-          { id: "m2", mine: true, sender: "Mia Prado", email: "mia@example.com", ms: n - 25 * 3600e3, html: "<p>Valeu, Bia! Viagens parece ok, mas o item de software subiu muito.</p>", to: ["Bia Rocha", "Ana Souza"], cc: [], subject: "RE: Orçamento 2027", attachments: false, read: true },
-          { id: "m3", mine: false, sender: "Ana Souza", email: "ana@example.com", ms: n - 3 * 3600e3, html: "<p>Concordo. Incluí o Caio em cópia, ele tem os contratos.</p>", to: ["Bia Rocha", "Mia Prado"], cc: ["Caio Lima"], subject: "RE: Orçamento 2027", attachments: false, read: true },
-          { id: "m4", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 20 * 60e3, html: "<p>Fechei os números de março, dá uma olhada na aba nova.</p><table><tr><th>Item</th><th>2026</th><th>2027</th></tr><tr><td>Software</td><td>120</td><td>95</td></tr><tr><td>Viagens</td><td>40</td><td>42</td></tr></table>", to: ["Ana Souza", "Mia Prado"], cc: ["Caio Lima"], subject: "RE: Orçamento 2027", attachments: false, read: false },
+          { id: "m0#q0", mine: false, quoted: true, sender: "Caio Lima", email: "caio@example.com", ms: n - 50 * 3600e3, html: "<p>Bia, consegue montar o orçamento de 2027 até sexta?</p>", to: ["Bia Rocha"], cc: [], to_addr: [{ name: "Bia Rocha", email: "bia@example.com" }], cc_addr: [], subject: "Orçamento 2027", attachments: false, read: true },
+          { id: "m1", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 26 * 3600e3, html: "<p>Oi, pessoal! Segue a primeira versão do orçamento de 2027.</p><p>Revisem a parte de viagens, por favor.</p>", to: ["Ana Souza", "Mia Prado"], cc: [], to_addr: [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Mia Prado", email: "mia@example.com" }], cc_addr: [{ name: "Caio Lima", email: "caio@example.com" }], subject: "Orçamento 2027", attachments: true, read: true },
+          { id: "m2", mine: true, sender: "Mia Prado", email: "mia@example.com", ms: n - 25 * 3600e3, html: "<p>Valeu, Bia! Viagens parece ok, mas o item de software subiu muito.</p>", to: ["Bia Rocha", "Ana Souza"], cc: [], to_addr: [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Mia Prado", email: "mia@example.com" }], cc_addr: [{ name: "Caio Lima", email: "caio@example.com" }], subject: "RE: Orçamento 2027", attachments: false, read: true },
+          { id: "m3", mine: false, sender: "Ana Souza", email: "ana@example.com", ms: n - 3 * 3600e3, html: "<p>Concordo. Incluí o Caio em cópia, ele tem os contratos.</p>", to: ["Bia Rocha", "Mia Prado"], cc: ["Caio Lima"], to_addr: [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Mia Prado", email: "mia@example.com" }], cc_addr: [{ name: "Caio Lima", email: "caio@example.com" }], subject: "RE: Orçamento 2027", attachments: false, read: true },
+          { id: "m4", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 20 * 60e3, html: "<p>Fechei os números de março, dá uma olhada na aba nova.</p><table><tr><th>Item</th><th>2026</th><th>2027</th></tr><tr><td>Software</td><td>120</td><td>95</td></tr><tr><td>Viagens</td><td>40</td><td>42</td></tr></table>", to: ["Ana Souza", "Mia Prado"], cc: ["Caio Lima"], to_addr: [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Mia Prado", email: "mia@example.com" }], cc_addr: [{ name: "Caio Lima", email: "caio@example.com" }], subject: "RE: Orçamento 2027", attachments: false, read: false },
         ];
       }
       case "messages": {
@@ -255,6 +255,7 @@ MOCK = """
         { id: "proj", name: "Projeto Lume", kind: "user", sort: "recent", unread: false, items: ["19:design@thread.v2", "19:meeting_x@thread.v2"] },
         { id: "recent", name: "Chats", kind: "recent", sort: "recent", unread: false, items: [] },
       ];
+      case "mail_people": return [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Ana Lima", email: "analima@example.com" }];
       default: return null;
     }
   };

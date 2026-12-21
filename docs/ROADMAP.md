@@ -61,7 +61,7 @@ screen lives in memory.
   (Sent, Drafts, Deleted, Scheduled) are not sections: your replies show
   in their threads; Archive and Junk are, while they hold something. A thread is a conversation, each message
   a line with only what it added (`uniqueBody`). Outlook's categories
-  wait: tags will be one thing for chats and mail. Read only so far. Live
+  wait: tags will be one thing for chats and mail. Live
   tests send mail only between the user's own two addresses.
   Next, in this order (the user, 2026-12-21): (1) look after the inbox
   from here: move (also by dragging to a mail section), archive, read or

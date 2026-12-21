@@ -672,7 +672,6 @@ DICT.es = {
   "Notices": "Avisos",
   "To: {0}": "Para: {0}",
   "Pick an e-mail": "Elija un correo",
-  "Read only for now: answer in Outlook": "Por ahora solo lectura: responda en Outlook",
   "E-mail": "Correo",
   "{0} came into the e-mail": "{0} entró en el correo",
   "{0} left the e-mail": "{0} salió del correo",
@@ -683,4 +682,10 @@ DICT.es = {
   "Archive": "Archivar",
   "Archived": "Archivado",
   "from the history": "del historial",
+  "Reply all": "Responder a todos",
+  "To": "Para",
+  "Bcc": "Cco",
+  "Who is it to?": "\u00bfPara qui\u00e9n es?",
+  "Wait for the e-mail to load": "Espera a que cargue el correo",
+  "Couldn't send: {0}": "No se pudo enviar: {0}",
 };

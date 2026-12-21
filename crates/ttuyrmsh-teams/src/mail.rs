@@ -403,6 +403,126 @@ pub fn with_history(held: Vec<Mail>) -> Vec<Mail> {
     out
 }
 
+/// People to write to, by part of a name or address: those you write to
+/// most first, people outside the company too (Graph's people).
+pub async fn people(http: &Client, token: &str, q: &str) -> Result<Vec<Address>> {
+    let mut url = url::Url::parse(&format!("{GRAPH}/me/people"))?;
+    url.query_pairs_mut().append_pair("$search", &format!("\"{}\"", q.replace('"', ""))).append_pair("$top", "10").append_pair("$select", "displayName,scoredEmailAddresses");
+    let v = get(http, token, url.as_str(), "looking for people").await?;
+    Ok(v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let email = p["scoredEmailAddresses"].as_array()?.first()?["address"].as_str()?.to_string();
+            let name = p["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&email).to_string();
+            Some(Address { name, email })
+        })
+        .collect())
+}
+
+/// Who "reply all" goes to, as Outlook: the sender and everyone it went
+/// to, you left out; for your own message, those you wrote to.
+pub fn reply_all_people(m: &Mail, me: &str) -> (Vec<Address>, Vec<Address>) {
+    let not_me = |a: &&Address| !a.email.eq_ignore_ascii_case(me);
+    let mut to: Vec<Address> = Vec::new();
+    let mine = m.from.email.eq_ignore_ascii_case(me);
+    for a in (if mine { m.to.iter().collect::<Vec<_>>() } else { std::iter::once(&m.from).chain(&m.to).collect() }).into_iter().filter(not_me) {
+        if !to.iter().any(|b| b.email.eq_ignore_ascii_case(&a.email)) {
+            to.push(a.clone());
+        }
+    }
+    let cc = m.cc.iter().filter(not_me).filter(|a| !to.iter().any(|b| b.email.eq_ignore_ascii_case(&a.email))).cloned().collect();
+    (to, cc)
+}
+
+/// How a message is written: an answer to message `id`, to all or to its
+/// sender, or `id` forwarded.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Compose {
+    ReplyAll(String),
+    Reply(String),
+    Forward(String),
+}
+
+/// A file sent with a message; `inline`: a picture in the text
+/// (`<img src="cid:…">`), by that content id.
+pub struct Part {
+    pub name: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+    pub inline: Option<String>,
+}
+
+fn recipients(list: &[Address]) -> Value {
+    json!(list.iter().map(|a| json!({ "emailAddress": { "name": a.name, "address": a.email } })).collect::<Vec<_>>())
+}
+
+/// `ours` at the top of a draft's body (Outlook's answer: a blank start,
+/// then the message answered).
+fn above(ours: &str, draft: &str) -> String {
+    let lower = draft.to_ascii_lowercase();
+    match lower.find("<body").and_then(|b| lower[b..].find('>').map(|e| b + e + 1)) {
+        Some(at) => format!("{}{ours}{}", &draft[..at], &draft[at..]),
+        None => format!("{ours}{draft}"),
+    }
+}
+
+/// Writes and sends: Outlook's own draft of the answer or forward (with
+/// the history below, as Outlook writes it), our words on top, the people
+/// and files, then sent. A draft that could not go is taken away.
+pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[Address], cc: &[Address], bcc: &[Address], parts: Vec<Part>) -> Result<()> {
+    use base64::Engine;
+    let (id, action) = match how {
+        Compose::ReplyAll(id) => (id, "createReplyAll"),
+        Compose::Reply(id) => (id, "createReply"),
+        Compose::Forward(id) => (id, "createForward"),
+    };
+    let post = |url: String, body: Value| http.post(url).bearer_auth(token).header("Prefer", IMMUTABLE).json(&body).send();
+    let resp = post(format!("{GRAPH}/me/messages/{}/{action}", urlencode(id)), json!({})).await.context("writing the e-mail")?;
+    let status = resp.status();
+    let draft: Value = resp.json().await.context("writing the e-mail")?;
+    if !status.is_success() {
+        bail!("writing the e-mail: {status} {}", draft["error"]["message"].as_str().unwrap_or(""));
+    }
+    let draft_id = draft["id"].as_str().context("writing the e-mail: no draft")?.to_string();
+    let at = format!("{GRAPH}/me/messages/{}", urlencode(&draft_id));
+    let done = async {
+        let body = above(html, draft["body"]["content"].as_str().unwrap_or(""));
+        let resp = http
+            .patch(&at)
+            .bearer_auth(token)
+            .header("Prefer", IMMUTABLE)
+            .json(&json!({ "toRecipients": recipients(to), "ccRecipients": recipients(cc), "bccRecipients": recipients(bcc), "body": { "contentType": "HTML", "content": body } }))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            bail!("writing the e-mail: {}", resp.status());
+        }
+        for p in parts {
+            let mut a = json!({ "@odata.type": "#microsoft.graph.fileAttachment", "name": p.name, "contentType": p.content_type, "contentBytes": base64::engine::general_purpose::STANDARD.encode(&p.bytes) });
+            if let Some(cid) = p.inline {
+                a["isInline"] = json!(true);
+                a["contentId"] = json!(cid);
+            }
+            let resp = post(format!("{at}/attachments"), a).await?;
+            if !resp.status().is_success() {
+                bail!("attaching {}: {}", p.name, resp.status());
+            }
+        }
+        let resp = post(format!("{at}/send"), json!({})).await?;
+        if !resp.status().is_success() {
+            bail!("sending the e-mail: {}", resp.status());
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    if done.is_err() {
+        let _ = http.delete(&at).bearer_auth(token).send().await;
+    }
+    done
+}
+
 /// Marks messages read (only you see it; Outlook shows it too).
 pub async fn mark_read(http: &Client, token: &str, ids: &[String]) -> Result<()> {
     act(http, token, ids, &Act::Read(true)).await
@@ -748,6 +868,12 @@ mod tests {
         assert_eq!(who, [("Caio", "B#q0"), ("Bia", "B"), ("Ana", "A")]);
         assert!(got[0].html.contains("Vamos?") && got[0].received == at(9, 0));
         assert_eq!(got[1].html, "<p>Topo.</p>");
+    }
+
+    #[test]
+    fn our_words_go_on_top_of_outlooks_draft() {
+        assert_eq!(above("<p>Oi</p>", "<html><head></head><BODY dir=\"ltr\"><div></div><hr>De: Ana</BODY></html>"), "<html><head></head><BODY dir=\"ltr\"><p>Oi</p><div></div><hr>De: Ana</BODY></html>");
+        assert_eq!(above("<p>Oi</p>", "<div>x</div>"), "<p>Oi</p><div>x</div>");
     }
 
     #[test]
