@@ -1595,3 +1595,4 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 /* your Outlook signature under the mail you write (drawSignature) */
 .mail-sign{padding:0 12px 8px;opacity:.75;pointer-events:none;font-size:13px;max-height:160px;overflow:hidden}
 .mail-sign img{max-width:min(100%,420px);height:auto}
+.composer .box:not(.expanded) > .mail-to:not(.new), .composer .box:not(.expanded) .mail-sign { display: none; }

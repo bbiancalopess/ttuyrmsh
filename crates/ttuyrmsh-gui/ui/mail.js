@@ -616,6 +616,10 @@ function drawMailTo() {
     document.querySelector(".composer .box").prepend(box);
   }
   drawSignature(mailTo.how === "new");
+  // closed (no formatting bar), an answer goes as Outlook's default would:
+  // to all, signed; who and the signature show with the bar open. A new
+  // e-mail shows its lines always: without them it goes nowhere.
+  box.classList.toggle("new", mailTo.how === "new");
   if (mailTo.how === "new") return drawNewTo(box);
   const how = el("button", "mail-how");
   how.append(icon(MAIL_HOW[mailTo.how][0]), el("span", null, t(MAIL_HOW[mailTo.how][1])), icon("caret-down"));
@@ -661,7 +665,7 @@ async function drawSignature(isNew) {
   box.id = "mail-sign";
   box.title = t("Your Outlook signature: it goes under your words");
   box.innerHTML = sig.html; // cleaned in Rust (ammonia)
-  compose.closest(".row").after(box);
+  compose.after(box);
 }
 
 // a new e-mail: the people's lines, then its subject
