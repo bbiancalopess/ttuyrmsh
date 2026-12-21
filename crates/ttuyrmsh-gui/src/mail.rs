@@ -73,13 +73,30 @@ pub struct ThreadRow {
     /// the last message is yours
     mine: bool,
     categories: Vec<String>,
+    /// the folder its newest message is in (a search's finds are anywhere)
+    folder: String,
 }
 
 #[tauri::command]
 pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip: Option<usize>) -> Result<Vec<ThreadRow>, String> {
     let (b, t) = token(&h).await?;
     let found = mail::messages(&b.http, &t, &folder, top.unwrap_or(80).min(200), skip.unwrap_or(0)).await.map_err(err)?;
-    Ok(mail::threads(&found, me())
+    Ok(rows(&found))
+}
+
+/// E-mail with these words, anywhere in your mailbox, as threads.
+#[tauri::command]
+pub async fn mail_search(h: AppHandle, q: String) -> Result<Vec<ThreadRow>, String> {
+    if q.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let (b, t) = token(&h).await?;
+    let found = mail::search(&b.http, &t, q.trim(), 50).await.map_err(err)?;
+    Ok(rows(&found))
+}
+
+fn rows(found: &[mail::Mail]) -> Vec<ThreadRow> {
+    mail::threads(found, me())
         .into_iter()
         .map(|th| {
             let mine = th.last.from.email.eq_ignore_ascii_case(me());
@@ -103,9 +120,10 @@ pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip
                 focused: th.last.focused,
                 mine,
                 categories: th.last.categories.clone(),
+                folder: th.last.folder.clone(),
             }
         })
-        .collect())
+        .collect()
 }
 
 #[derive(Serialize)]

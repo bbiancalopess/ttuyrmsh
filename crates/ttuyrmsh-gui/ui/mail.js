@@ -305,6 +305,25 @@ async function moreThreads(folder) {
   drawChats();
 }
 
+// the list filtered ("Unread", or by words): the threads read so far that
+// match, newest first; for "Unread", folders with unread mail are read now
+function mailMatches(f, unread) {
+  if (!LIVE || !mailbox.folders) return [];
+  const shown = new Set(mailSections().map((m) => m.key.slice(5)));
+  if (unread) for (const x of mailbox.folders) if (shown.has(x.id) && x.unread && !mailbox.threads.has(x.id)) loadThreads(x.id);
+  const out = [];
+  for (const [folder, rows] of mailbox.threads) {
+    if (!shown.has(folder) || !Array.isArray(rows)) continue;
+    for (const r of rows) {
+      if (unread && !r.unread) continue;
+      if (f && !(fold(r.subject).includes(f) || r.people.some((p) => fold(p).includes(f)))) continue;
+      out.push([r, folder]);
+    }
+  }
+  out.sort((a, b) => b[0].ms - a[0].ms);
+  return out.map(([r, folder]) => mailRow(r, folder));
+}
+
 function mailRow(r, folder) {
   const open = mailbox.open && mailbox.open.row.conversation === r.conversation;
   const li = el("li", "chat mail" + (r.unread ? " unread" : "") + (open ? " on" : ""));

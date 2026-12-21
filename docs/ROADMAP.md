@@ -72,6 +72,10 @@ screen lives in memory.
   and forward; (3) the list's filters and the search over mail too; (7)
   mail in Activity and an unread count; (8) the TUI. Tags shared with
   chats can wait.
+  Done (2026-12-21): 1, 4, 5, 2. Then (the user, same day): the search
+  shows people first, in a row, as Teams' (then messages and mail); "New
+  e-mail" in the new-chat menu; the signature (Outlook's own, if it can be
+  read); then 3's filters, 7, 8.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs

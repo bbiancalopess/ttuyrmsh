@@ -330,6 +330,18 @@ pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip
     Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).collect())
 }
 
+/// Messages with these words anywhere (sender, subject, text,
+/// attachments), in every folder, by relevance: Graph's search.
+pub async fn search(http: &Client, token: &str, q: &str, top: usize) -> Result<Vec<Mail>> {
+    let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
+    url.query_pairs_mut().append_pair("$search", &format!("\"{}\"", q.replace('"', ""))).append_pair("$top", &top.to_string()).append_pair("$select", LIST);
+    let v = get(http, token, url.as_str(), "looking in the mail").await?;
+    // Exchange keeps a copy of Teams' chats (sent by "19:…@thread.v2"):
+    // those are the chats' own, not mail
+    let chat_copy = |m: &Mail| m.from.name.starts_with("19:") || m.from.email.contains("@thread.") || m.from.email.contains("@unq.gbl.spaces");
+    Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft && !chat_copy(m)).collect())
+}
+
 /// A thread's messages in every folder, oldest first, each with only what
 /// it added to the one before.
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {

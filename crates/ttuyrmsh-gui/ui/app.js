@@ -431,6 +431,10 @@ function drawChats() {
   ul.classList.remove("accordion");
   if (f || chip) {
     for (const c of chats) if (keeps(c, f)) frag.appendChild(chatRow(c));
+    // e-mail too, after a line (not for "Chats" or "Meetings")
+    const mails = typeof mailMatches === "function" && (!chip || chip === "unread") ? mailMatches(f, chip === "unread") : [];
+    if (mails.length && frag.childNodes.length) frag.appendChild(el("li", "sec-line"));
+    frag.append(...mails);
     if (!frag.childNodes.length) frag.appendChild(el("li", "nothing", f || chip ? t("No chats match") : t("No chats yet")));
     ul.replaceChildren(frag);
     fillRows(ul);
@@ -1239,9 +1243,22 @@ async function runSearch(server) {
   const q = $("search").value.trim();
   if (!q) return closeResults();
   const scope = search ? search.scope : pendingScope;
-  search = { q, scope, local: null, server: null, serverTotal: 0, busy: false };
+  search = { q, scope, local: null, server: null, serverTotal: 0, busy: false, people: null, mail: null };
   showResults();
   const mine = search;
+  // everywhere: people first, as Teams', and your e-mail after the messages
+  if (!scope && LIVE) {
+    invoke("people_search", { q }).catch(() => []).then((p) => {
+      if (search !== mine) return;
+      search.people = p;
+      drawResults();
+    });
+    invoke("mail_search", { q }).catch(() => []).then((m) => {
+      if (search !== mine) return;
+      search.mail = m;
+      drawResults();
+    });
+  }
   const res = await invoke("search", { q, conv: scope, server: false, from: 0 }).catch((e) => (toast(String(e)), { hits: [] }));
   if (search !== mine) return;
   search.local = res.hits;
@@ -1349,6 +1366,20 @@ function drawResults() {
     closeResults();
   });
   head.append(chips, x);
+  // people, in a row: their card on a click
+  const people = el("div", "res-people");
+  if (s.people && s.people.length) {
+    people.appendChild(el("h3", null, t("People")));
+    const row = el("div", "people-row");
+    for (const p of s.people.slice(0, 10)) {
+      const b = el("button", "person");
+      b.title = p.email || p.name;
+      b.append(avatar(p.name, "one", null, p.mri), el("span", null, p.name));
+      b.addEventListener("click", () => profileCard(p.mri));
+      row.appendChild(b);
+    }
+    people.appendChild(row);
+  }
   const sub = el("div", "res-sub");
   sub.appendChild(el("h3", null, t("Messages")));
   const list = el("ul", "hits");
@@ -1366,7 +1397,19 @@ function drawResults() {
     b.addEventListener("click", moreFromTeams);
     more.appendChild(b);
   }
-  box.replaceChildren(head, sub, list, more);
+  // your e-mail with these words, as the list's rows
+  const mails = el("div", "res-mail");
+  if (s.mail && s.mail.length && typeof mailRow === "function") {
+    mails.appendChild(el("h3", null, t("E-mails")));
+    const ul = el("ul", "chats");
+    for (const r of s.mail) ul.appendChild(mailRow(r, r.folder));
+    ul.addEventListener("click", (e) => {
+      const li = e.target.closest(".chat.mail");
+      if (li) openThread(li.row, li.folder);
+    });
+    mails.appendChild(ul);
+  }
+  box.replaceChildren(head, people, sub, list, more, mails);
 }
 
 async function openHit(h) {

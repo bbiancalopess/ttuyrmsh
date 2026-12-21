@@ -166,6 +166,9 @@ enum Cmd {
         /// --reply's text on top, if given)
         #[arg(long, requires = "open")]
         forward: Option<String>,
+        /// List the threads with these words, in any folder, instead
+        #[arg(long)]
+        search: Option<String>,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -285,7 +288,7 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open, act, reply, forward } => mail(&http, &folder, top, watch, open, act, reply, forward).await,
+        Cmd::Mail { folder, top, watch, open, act, reply, forward, search } => mail(&http, &folder, top, watch, open, act, reply, forward, search).await,
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
         Cmd::Search { limit, server, words } => search(&http, &words.join(" "), limit, server).await,
@@ -721,13 +724,16 @@ async fn saved(http: &Client, only_due: bool, json: bool) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>) -> Result<()> {
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>, search: Option<String>) -> Result<()> {
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
     let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
     let me = mail::address(&token).unwrap_or_default();
-    let found = mail::messages(http, &token, folder, top, 0).await?;
+    let found = match &search {
+        Some(q) => mail::search(http, &token, q, top).await?,
+        None => mail::messages(http, &token, folder, top, 0).await?,
+    };
     let threads = mail::threads(&found, &me);
     if let Some(n) = open {
         let t = threads.get(n.saturating_sub(1)).context("no such thread")?;
