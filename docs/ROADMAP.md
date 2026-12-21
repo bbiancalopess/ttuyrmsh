@@ -45,6 +45,14 @@ screen lives in memory.
   and the deleted content can be opened from there.
 - **Stay on the internal chat service** (chatsvc), not Microsoft Graph, and
   stay focused on chats.
+- **E-mail next, over Graph, with Outlook web's channel as the doorbell**
+  (the user, 2026-12-21; before finishing calls). The Teams login already
+  gives `Mail.ReadWrite`/`Mail.Send`. Graph reads and writes; the SignalR
+  channel `owa/notificationchannel` (takes our token) says when the inbox
+  changed, within seconds; without it, delta every 30–60 s. EWS is
+  retiring. Mapped in [`api/mail.md`](api/mail.md). First: read only
+  (folders, inbox, open, new-mail notification), then send. Live tests
+  send mail only between the user's own two addresses.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs

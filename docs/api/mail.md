@@ -1,0 +1,98 @@
+# E-mail: Graph for the data, Outlook web's channel for the push
+
+Mapped 2026-12-21 from a headless Outlook web on the user's account and
+tried with ttuyrmsh's own token (no browser). Two test e-mails, sent
+between the user's own addresses, are the only writes. Ids and addresses
+below are placeholders.
+
+## The token we already have
+
+The refresh token of the Teams client id (`1fec8e78-…`) mints, with no
+new consent:
+
+| Resource | Mail scopes in `scp` |
+|---|---|
+| `https://graph.microsoft.com` | `Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite` (and `Calendars.*`) |
+| `https://outlook.office.com` | `Mail.ReadWrite Mail.Send EWS.AccessAsUser.All` |
+
+Outlook web uses its own client id (`9199bf20-…`) against
+`outlook.office.com`, but the notification channel takes our token too.
+
+## Data: Microsoft Graph
+
+`/me/mailFolders`, `/me/messages`, `/me/mailFolders/{id}/messages/delta`,
+`/me/sendMail`, drafts, attachments, `inferenceClassification` (Focused /
+Other). Tried: `$search` finds a message seconds after it arrives.
+
+Not used: EWS (Exchange Online blocks it tenant by tenant from
+2026-10-01 and retires it on 2027-04-01) and Outlook REST v2 (gone).
+Outlook web's own `owa/service.svc?action=…` (FindItem, FindFolder,
+GetItem…) works too but is its private, changing shape; keep it for what
+Graph lacks.
+
+## Push: `owa/notificationchannel` (SignalR over Server-Sent Events)
+
+Graph's push is webhooks, which need a public URL. Outlook web gets new
+mail from a SignalR hub instead. Headers on every call:
+`Authorization: Bearer <outlook.office.com token>` and
+`X-AnchorMailbox: PUID:<puid>@<tid>` (both claims of the token). Keep the
+cookies the first answer sets.
+
+1. `POST https://outlook.office.com/owa/notificationchannel/negotiate?cid=<uuid>&UA=0&negotiateVersion=1`
+   (empty body) → `{connectionId, connectionToken, availableTransports:
+   [ServerSentEvents]}`. `cid` is a uuid we make; it is also the
+   `ChannelId` of every subscription.
+2. `GET …/owa/notificationchannel?cid=<uuid>&UA=0&id=<connectionToken>`
+   with `Accept: text/event-stream`: the stream. Each `data:` line holds
+   one or more JSON records, each ending in `\x1e`.
+3. `POST` the same URL, `text/plain`: `{"protocol":"json","version":1}\x1e`
+   (handshake), then `{"type":6}\x1e` every 15 s (ping; Outlook web does
+   the same).
+4. Subscribe: `POST …/owa/service.svc?action=SubscribeToNotification&app=Mail&n=1`,
+   headers `Action: SubscribeToNotification`, `x-req-source: Mail`,
+   `Prefer: IdType="ImmutableId"`, JSON body:
+
+```json
+{"request": {"__type": "NotificationSubscribeJsonRequest:#Exchange",
+  "Header": {"__type": "JsonRequestHeaders:#Exchange", "RequestServerVersion": "V2018_01_08",
+    "TimeZoneContext": {"__type": "TimeZoneContext:#Exchange",
+      "TimeZoneDefinition": {"__type": "TimeZoneDefinitionType:#Exchange", "Id": "E. South America Standard Time"}}}},
+ "subscriptionData": [
+  {"__type": "SubscriptionData:#Exchange", "SubscriptionId": "HierarchyNotification",
+   "Parameters": {"__type": "SubscriptionParameters:#Exchange", "NotificationType": "HierarchyNotification", "ChannelId": "<uuid>"}},
+  {"__type": "SubscriptionData:#Exchange", "SubscriptionId": "row-inbox",
+   "Parameters": {"__type": "SubscriptionParameters:#Exchange", "NotificationType": "RowNotification",
+     "FolderId": "<inbox id: Graph's ImmutableId with - → + and _ → />", "FocusedViewFilter": -1,
+     "IsConversation": false, "Filter": "All", "ChannelId": "<uuid>", "ShapeName": "MailListItem",
+     "SortBy": [{"__type": "SortResults:#Exchange", "Order": "Descending",
+       "Path": {"__type": "PropertyUri:#Exchange", "FieldURI": "ReceivedOrRenewTime"}}]}}]}
+```
+
+   The answer lists each subscription with `SuccessfullyCreated`.
+   `UnreadCountNotification` with our own `MailboxId` answered "not
+   supported" (Outlook web uses it for other mailboxes it shows); a made-up
+   `NewMailNotification` is accepted but never fires.
+
+What arrives (`{"type":1,"target":"syncMessage","arguments":[[ … ]]}`):
+
+- `{"id":"pg","data":"alive1"|"update","mark":n}`: keep-alive and
+  sequence marks; `{"id":"ChannelReady"}` once at the start.
+- `HierarchyNotification`: `{folderId, displayName, parentFolderId,
+  itemCount, unreadCount, EventType: "RowModified"}`: unread counts.
+- `row-inbox` (our id): `{Item: {ItemId, ParentFolderId, ConversationId,
+  Subject, From, Sender, DateTimeReceived, IsRead, HasAttachments,
+  Importance, Flag, Preview, …}}`, the same message several times as the
+  server adds to it (size grows, `LastModifiedTime` changes).
+
+Tried: a message sent from outside arrived on the stream about 7 s after
+it was sent, within a second of the server receiving it. The row has
+enough (sender, subject, preview) for a desktop notification without
+asking Graph.
+
+## Plan
+
+- Graph for everything that reads or writes; the channel is only the
+  doorbell: on a row or hierarchy event, run the folder's delta.
+- No channel (token refused, network): delta every 30–60 s.
+- Ids: Graph with `Prefer: IdType="ImmutableId"`; the channel's are the
+  same bytes in standard base64.
