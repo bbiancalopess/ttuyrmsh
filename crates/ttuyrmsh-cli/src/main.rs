@@ -743,7 +743,7 @@ async fn mail_new(http: &Client, to: &str, subject: &str, text: &str) -> Result<
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
-    let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+    let token = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;
     let html = text.lines().map(|l| format!("<div>{}</div>", html::escape(l))).collect::<String>();
     let to = [mail::Address { name: to.to_string(), email: to.to_string() }];
     let how = mail::Compose::New(subject.to_string());
@@ -760,7 +760,7 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
-    let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+    let token = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;
     let me = mail::address(&token).unwrap_or_default();
     if signature {
         let outlook = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;

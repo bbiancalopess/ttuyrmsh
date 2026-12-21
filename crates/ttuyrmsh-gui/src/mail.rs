@@ -12,14 +12,20 @@ use ttuyrmsh_core::mail::{self, MailPush};
 use ttuyrmsh_core::notify::desktop_notify;
 
 use crate::live::err;
-use crate::panels::graph_token;
 use crate::App;
 
 /// Your address (the thread's own lines go on the right).
 static ME: OnceLock<String> = OnceLock::new();
 
+/// Outlook's token: mail goes through Outlook web's own API (owa.rs).
 async fn token(h: &AppHandle) -> Result<(std::sync::Arc<crate::live::Backend>, String), String> {
-    let (b, t) = graph_token(h).await?;
+    let app = h.state::<App>();
+    let b = crate::live::live(&app)?;
+    let t = {
+        let mut s = b.session.lock().await;
+        s.ensure_fresh(&b.http).await.map_err(err)?;
+        s.token_for(&b.http, mail::OUTLOOK_RESOURCE).await.map_err(err)?
+    };
     if ME.get().is_none() {
         if let Some(me) = mail::address(&t) {
             let _ = ME.set(me);
@@ -83,7 +89,7 @@ pub struct ThreadRow {
 pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip: Option<usize>) -> Result<Vec<ThreadRow>, String> {
     token(&h).await?; // your address, for whose lines are yours
     let app = h.state::<App>();
-    let found: Vec<mail::Mail> = app.cache.mail_in(&folder).map_err(err)?.iter().filter_map(mail::Mail::from_graph).collect();
+    let found: Vec<mail::Mail> = app.cache.mail_in(&folder).map_err(err)?.iter().filter_map(mail::Mail::from_owa).collect();
     Ok(rows(&found).into_iter().skip(skip.unwrap_or(0)).take(top.unwrap_or(80)).collect())
 }
 
@@ -118,52 +124,49 @@ pub async fn mail_sync(h: AppHandle, folder: String) -> Result<Synced, String> {
 async fn sync(h: &AppHandle, folder: &str) -> Result<Synced, String> {
     let (b, t) = token(h).await?;
     let app = h.state::<App>();
-    let key = format!("mail_delta:{folder}");
+    let key = format!("owa_sync:{folder}");
     let put = |raws: &[serde_json::Value]| {
         let rows: Vec<(String, String, i64, serde_json::Value)> = raws
             .iter()
             .filter_map(|v| {
-                let id = v["id"].as_str()?.to_string();
-                let at = v["receivedDateTime"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map_or(0, |d| d.timestamp_millis());
+                let id = mail::graph_id(v["ItemId"]["Id"].as_str()?);
+                let at = v["DateTimeReceived"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map_or(0, |d| d.timestamp_millis());
                 Some((id, folder.to_string(), at, v.clone()))
             })
             .collect();
         app.cache.put_mail(&rows).map_err(err)
     };
-    let link = app.cache.meta(&key).ok().flatten();
+    let mut state = app.cache.meta(&key).ok().flatten().filter(|s| !s.is_empty());
     let mut changed = false;
-    let mut link = match link {
-        Some(l) => l,
-        None => {
-            // the first time: what is newest, to show now; then the rest
-            app.cache.forget_mail(folder).map_err(err)?;
-            put(&mail::newest_raw(&b.http, &t, folder, 50).await.map_err(err)?)?;
-            changed = true;
-            mail::changes_from(folder)
-        }
-    };
+    if state.is_none() {
+        // the first time: what is newest, to show now; then the rest
+        app.cache.forget_mail(folder).map_err(err)?;
+        put(&mail::newest_raw(&b.http, &t, folder, 50, 0).await.map_err(err)?)?;
+        changed = true;
+    }
     for _ in 0..8 {
-        let page = match mail::changes(&b.http, &t, &link).await {
+        let page = match mail::changes(&b.http, &t, folder, state.as_deref()).await {
             Ok(p) => p,
-            // an old link the server no longer knows: from nothing again
-            Err(e) if format!("{e:#}").contains("410") || format!("{e:#}").contains("SyncStateNotFound") || format!("{e:#}").contains("SyncStateInvalid") => {
+            // a state the server no longer knows: from nothing again
+            Err(e) if format!("{e:#}").contains("SyncState") => {
                 let _ = app.cache.del_meta(&key);
                 return Err(err(e));
             }
             Err(e) => return Err(err(e)),
         };
-        if !page.changed.is_empty() || !page.gone.is_empty() {
+        if !page.changed.is_empty() || !page.gone.is_empty() || !page.read.is_empty() {
             changed = true;
         }
         put(&page.changed)?;
         app.cache.drop_mail(folder, &page.gone).map_err(err)?;
-        if let Some(done) = page.done {
-            app.cache.set_meta(&key, &done).map_err(err)?;
+        for (id, read) in &page.read {
+            app.cache.set_mail_read(id, *read).map_err(err)?;
+        }
+        app.cache.set_meta(&key, &page.state).map_err(err)?;
+        state = Some(page.state);
+        if page.done {
             return Ok(Synced { changed, done: true });
         }
-        let Some(next) = page.next else { break };
-        app.cache.set_meta(&key, &next).map_err(err)?;
-        link = next;
     }
     Ok(Synced { changed, done: false })
 }

@@ -578,6 +578,18 @@ impl Cache {
         Ok(())
     }
 
+    /// A stored message read or unread elsewhere (its JSON's `IsRead`).
+    pub fn set_mail_read(&self, id: &str, read: bool) -> Result<()> {
+        let conn = self.conn();
+        let raw: Option<Vec<u8>> = conn.query_row("SELECT raw FROM mail WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        if let Some(raw) = raw {
+            let mut v: Value = serde_json::from_slice(&unpack(&raw)?)?;
+            v["IsRead"] = Value::Bool(read);
+            conn.execute("UPDATE mail SET raw = ?2 WHERE id = ?1", params![id, pack(&v)])?;
+        }
+        Ok(())
+    }
+
     /// A folder forgotten: read again from nothing.
     pub fn forget_mail(&self, folder: &str) -> Result<()> {
         self.conn().execute("DELETE FROM mail WHERE folder = ?1", [folder])?;

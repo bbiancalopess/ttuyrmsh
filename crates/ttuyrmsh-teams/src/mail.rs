@@ -13,18 +13,27 @@ pub mod history;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use rand::RngCore;
 use reqwest::Client;
 use serde_json::{json, Value};
 
-const GRAPH: &str = "https://graph.microsoft.com/v1.0";
+use crate::owa;
+
 pub const OUTLOOK_RESOURCE: &str = "https://outlook.office.com";
 const OWA: &str = "https://outlook.office.com/owa";
-/// What a thread's list reads of a message.
-const LIST: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,inferenceClassification,parentFolderId,isDraft,importance,flag,categories";
+/// What a thread's list reads of a message (Outlook web's names).
+const LIST: [&str; 16] = [
+    "Subject", "From", "DisplayTo", "DisplayCc", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "InferenceClassification", "ParentFolderId", "IsDraft",
+    "Importance", "Flag", "Categories", "ConversationId", "ItemClass",
+];
+
+/// The shape of an item: its id and `props`; HTML bodies.
+fn item_shape(props: &[&str]) -> Value {
+    json!({ "__type": "ItemResponseShape:#Exchange", "BaseShape": "IdOnly", "BodyType": "HTML", "AdditionalProperties": props.iter().map(|p| owa::prop(p)).collect::<Vec<_>>() })
+}
 /// Folders in the order Outlook lists them, by their well-known names.
 pub const WELL_KNOWN: [&str; 7] = ["inbox", "drafts", "sentitems", "archive", "deleteditems", "junkemail", "scheduled"];
 /// Ids as Outlook web's channel gives them (and stable when a message moves).
@@ -49,6 +58,7 @@ pub struct Address {
     pub email: String,
 }
 
+#[cfg(test)]
 impl Address {
     fn of(v: &Value) -> Address {
         let e = &v["emailAddress"];
@@ -92,6 +102,49 @@ pub struct Mail {
 }
 
 impl Mail {
+    /// A message as Outlook web's API (and its channel) has it.
+    pub fn from_owa(v: &Value) -> Option<Mail> {
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let mailbox = |m: &Value| {
+            let email = m["EmailAddress"].as_str().unwrap_or("").to_string();
+            let name = m["Name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_string).unwrap_or_else(|| email.clone());
+            Address { name, email }
+        };
+        let list = |k: &str, display: &str| {
+            let got: Vec<Address> = v[k].as_array().into_iter().flatten().map(mailbox).collect();
+            if !got.is_empty() {
+                return got;
+            }
+            // the list only has the names ("Ana Souza; Bia Rocha")
+            v[display].as_str().unwrap_or("").split(';').map(str::trim).filter(|n| !n.is_empty()).map(|n| Address { name: n.to_string(), email: String::new() }).collect()
+        };
+        let received = DateTime::parse_from_rfc3339(v["DateTimeReceived"].as_str()?).ok()?.with_timezone(&Utc);
+        let body = |k: &str| v[k]["Value"].as_str().map(without_tip);
+        Some(Mail {
+            id: graph_id(v["ItemId"]["Id"].as_str()?),
+            conversation: graph_id(v["ConversationId"]["Id"].as_str().unwrap_or("")),
+            subject: s("Subject"),
+            from: mailbox(&v["From"]["Mailbox"]),
+            to: list("ToRecipients", "DisplayTo"),
+            cc: list("CcRecipients", "DisplayCc"),
+            bcc: v["BccRecipients"].as_array().into_iter().flatten().map(mailbox).collect(),
+            received,
+            read: v["IsRead"].as_bool().unwrap_or(true),
+            attachments: v["HasAttachments"].as_bool().unwrap_or(false),
+            // Outlook adds its own tip first ("Geralmente, você não recebe…")
+            preview: without_tip_text(&s("Preview")),
+            focused: v["InferenceClassification"].as_str() != Some("Other"),
+            folder: graph_id(v["ParentFolderId"]["Id"].as_str().unwrap_or("")),
+            draft: v["IsDraft"].as_bool().unwrap_or(false),
+            important: v["Importance"] == "High",
+            flagged: v["Flag"]["FlagStatus"] == "Flagged",
+            categories: v["Categories"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            html: body("UniqueBody").or_else(|| body("Body")).unwrap_or_default(),
+            full: body("Body").unwrap_or_default(),
+        })
+    }
+
+    #[cfg(test)]
     pub fn from_graph(v: &Value) -> Option<Mail> {
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         let received = v["receivedDateTime"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok())?.with_timezone(&Utc);
@@ -250,165 +303,233 @@ pub fn threads(mails: &[Mail], me: &str) -> Vec<Thread> {
     out
 }
 
-async fn get(http: &Client, token: &str, url: &str, what: &str) -> Result<Value> {
-    let resp = crate::graph::send(http.get(url).bearer_auth(token).header("Prefer", IMMUTABLE)).await.with_context(|| what.to_string())?;
-    let status = resp.status();
-    let v: Value = resp.json().await.with_context(|| what.to_string())?;
-    if !status.is_success() {
-        bail!("{what}: {status} {}", v["error"]["message"].as_str().unwrap_or(""));
-    }
-    Ok(v)
-}
-
-fn folder_of(v: &Value, well_known: Option<&str>) -> Folder {
-    Folder {
-        id: v["id"].as_str().unwrap_or("").to_string(),
-        name: v["displayName"].as_str().unwrap_or("").to_string(),
-        well_known: well_known.map(str::to_string),
-        unread: v["unreadItemCount"].as_u64().unwrap_or(0) as u32,
-        total: v["totalItemCount"].as_u64().unwrap_or(0) as u32,
-        depth: 0,
-        parent: v["parentFolderId"].as_str().map(str::to_string),
-    }
-}
-
 /// Outlook's own folders that hold no mail you file.
-fn kept(v: &Value) -> bool {
-    let name = v["displayName"].as_str().unwrap_or("");
-    v["isHidden"].as_bool() != Some(true)
-        && !matches!(name, "Outbox" | "Caixa de Saída" | "Conversation History" | "Histórico de Conversa" | "Histórico de Conversas" | "RSS Feeds" | "Feeds RSS" | "RSS Subscriptions" | "Assinaturas RSS" | "Sync Issues" | "Problemas de Sincronização")
-}
-
-/// The folders inside `parent`, and theirs, depth first, by name.
-async fn children(http: &Client, token: &str, parent: &str, depth: u32) -> Vec<Folder> {
-    let Ok(v) = get(http, token, &format!("{GRAPH}/me/mailFolders/{parent}/childFolders?$top=100"), "reading mail folders").await else { return Vec::new() };
-    let mut kids: Vec<&Value> = v["value"].as_array().into_iter().flatten().filter(|v| kept(v)).collect();
-    kids.sort_by_key(|v| v["displayName"].as_str().unwrap_or("").to_lowercase());
-    let mut out = Vec::new();
-    for k in kids {
-        let mut f = folder_of(k, None);
-        f.depth = depth;
-        let id = f.id.clone();
-        out.push(f);
-        if depth < 3 && k["childFolderCount"].as_u64().unwrap_or(0) > 0 {
-            out.extend(Box::pin(children(http, token, &id, depth + 1)).await);
-        }
-    }
-    out
+fn kept(name: &str) -> bool {
+    !matches!(name, "Outbox" | "Caixa de Saída" | "Conversation History" | "Histórico de Conversa" | "Histórico de Conversas" | "RSS Feeds" | "Feeds RSS" | "RSS Subscriptions" | "Assinaturas RSS" | "Sync Issues" | "Problemas de Sincronização")
 }
 
 /// Your folders: the well-known ones in Outlook's order, then yours by
-/// name; each followed by the folders inside it (Inbox › Alerts…).
+/// name; each followed by the folders inside it (Inbox › Alerts…), three
+/// deep at most. Outlook's other own folders (chats' history, feeds) stay
+/// out, as hidden ones.
 pub async fn folders(http: &Client, token: &str) -> Result<Vec<Folder>> {
-    // asked together, Graph now and then turns some away (too many at
-    // once): asked again, or the inbox would pass for a folder of yours
-    let known = futures_util::future::join_all(WELL_KNOWN.iter().map(|w| async move {
-        for attempt in 0..4u64 {
-            match get(http, token, &format!("{GRAPH}/me/mailFolders/{w}"), "reading a mail folder").await {
-                Ok(v) => return Some((folder_of(&v, Some(w)), v["childFolderCount"].as_u64().unwrap_or(0))),
-                // a folder this mailbox has not (404) stays out
-                Err(e) if e.to_string().contains(" 404 ") => return None,
-                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(300 * (attempt + 1))).await,
+    let mut props: Vec<Value> = ["DisplayName", "UnreadCount", "TotalCount", "ParentFolderId", "DistinguishedFolderId", "FolderClass", "ChildFolderCount"].iter().map(|p| owa::prop(p)).collect();
+    props.push(json!({ "__type": "ExtendedPropertyUri:#Exchange", "PropertyTag": "0x10f4", "PropertyType": "Boolean" }));
+    let body = owa::call(
+        http,
+        token,
+        "FindFolder",
+        json!({
+            "__type": "FindFolderRequest:#Exchange",
+            "FolderShape": { "__type": "FolderResponseShape:#Exchange", "BaseShape": "IdOnly", "AdditionalProperties": props },
+            "Paging": owa::page(0, 10000),
+            "ParentFolderIds": [owa::folder_ref("msgfolderroot")],
+            "Traversal": "Deep",
+            "ShapeName": "Folder",
+            "ReturnParentFolder": true,
+        }),
+    )
+    .await?;
+    let all = owa::first(&body, "reading the mail folders")?["RootFolder"]["Folders"].as_array().cloned().unwrap_or_default();
+    let hidden = |v: &Value| v["ExtendedProperty"].as_array().into_iter().flatten().any(|p| p["ExtendedFieldURI"]["PropertyTag"] == "0x10f4" && p["Value"] == "true");
+    let mail = |v: &Value| v["FolderClass"].as_str().is_none_or(|c| c == "IPF.Note" || c.starts_with("IPF.Note."));
+    let folders: Vec<(Folder, String)> = all
+        .iter()
+        .filter(|v| mail(v) && !hidden(v) && kept(v["DisplayName"].as_str().unwrap_or("")))
+        .filter_map(|v| {
+            let known = v["DistinguishedFolderId"].as_str().filter(|d| !d.is_empty());
+            // Outlook's other own folders (chats' history, feeds…)
+            if known.is_some_and(|k| !WELL_KNOWN.contains(&k)) {
+                return None;
             }
-        }
-        None
-    }))
-    .await;
-    let all = get(http, token, &format!("{GRAPH}/me/mailFolders?$top=100"), "reading the mail folders").await?;
-    let mut top: Vec<(Folder, u64)> = known.into_iter().flatten().collect();
-    let mut mine: Vec<(Folder, u64)> = all["value"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|v| kept(v))
-        .map(|v| (folder_of(v, None), v["childFolderCount"].as_u64().unwrap_or(0)))
-        .filter(|(f, _)| !top.iter().any(|(k, _)| k.id == f.id))
+            let id = graph_id(v["FolderId"]["Id"].as_str()?);
+            let parent = graph_id(v["ParentFolderId"]["Id"].as_str().unwrap_or(""));
+            Some((
+                Folder {
+                    id,
+                    name: v["DisplayName"].as_str().unwrap_or("").to_string(),
+                    well_known: known.map(str::to_string),
+                    unread: v["UnreadCount"].as_u64().unwrap_or(0) as u32,
+                    total: v["TotalCount"].as_u64().unwrap_or(0) as u32,
+                    depth: 0,
+                    parent: Some(parent.clone()),
+                },
+                parent,
+            ))
+        })
         .collect();
-    mine.sort_by_key(|(f, _)| f.name.to_lowercase());
-    top.extend(mine);
-    let kids = futures_util::future::join_all(top.iter().map(|(f, n)| async move { if *n > 0 { children(http, token, &f.id, 1).await } else { Vec::new() } })).await;
-    let mut out = Vec::new();
-    for ((f, _), k) in top.into_iter().zip(kids) {
+    let ids: std::collections::HashSet<&str> = all.iter().filter_map(|v| v["FolderId"]["Id"].as_str()).collect();
+    let is_top = |parent: &str| !ids.contains(owa_id(parent).as_str());
+    let mut top: Vec<&Folder> = folders.iter().filter(|(_, p)| is_top(p)).map(|(f, _)| f).collect();
+    let rank = |f: &Folder| f.well_known.as_deref().and_then(|w| WELL_KNOWN.iter().position(|k| *k == w)).unwrap_or(WELL_KNOWN.len());
+    top.sort_by_key(|f| (rank(f), f.name.to_lowercase()));
+    fn under(f: &Folder, depth: u32, all: &[(Folder, String)], out: &mut Vec<Folder>) {
+        let mut f = f.clone();
+        f.depth = depth;
+        let id = f.id.clone();
+        if depth == 0 {
+            f.parent = None;
+        }
         out.push(f);
-        out.extend(k);
+        if depth >= 3 {
+            return;
+        }
+        let mut kids: Vec<&Folder> = all.iter().filter(|(_, p)| *p == id).map(|(k, _)| k).collect();
+        kids.sort_by_key(|k| k.name.to_lowercase());
+        for k in kids {
+            under(k, depth + 1, all, out);
+        }
+    }
+    let mut out = Vec::new();
+    for f in top {
+        under(f, 0, &folders, &mut out);
     }
     Ok(out)
+}
+
+/// A folder's messages as Outlook web sends them, newest first: `top`
+/// after the `skip` newest (without their bodies), each with its folder.
+pub async fn newest_raw(http: &Client, token: &str, folder: &str, top: usize, skip: usize) -> Result<Vec<Value>> {
+    let body = owa::call(
+        http,
+        token,
+        "FindItem",
+        json!({
+            "__type": "FindItemRequest:#Exchange",
+            "ItemShape": item_shape(&LIST),
+            "ParentFolderIds": [owa::folder_ref(folder)],
+            "Traversal": "Shallow",
+            "Paging": owa::page(skip, top),
+            "SortOrder": [{ "__type": "SortResults:#Exchange", "Order": "Descending", "Path": owa::prop("DateTimeReceived") }],
+        }),
+    )
+    .await?;
+    let items = owa::first(&body, "reading the mail")?["RootFolder"]["Items"].as_array().cloned().unwrap_or_default();
+    Ok(items.into_iter().map(|v| in_folder(v, folder)).collect())
+}
+
+/// A message read from a folder's list says which folder.
+fn in_folder(mut v: Value, folder: &str) -> Value {
+    if v["ParentFolderId"]["Id"].as_str().is_none_or(str::is_empty) && !WELL_KNOWN.contains(&folder) {
+        v["ParentFolderId"] = json!({ "Id": owa_id(folder) });
+    }
+    v
 }
 
 /// A folder's messages, newest first: `top` of them after the `skip` newest
 /// (without their bodies).
 pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip: usize) -> Result<Vec<Mail>> {
-    let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$skip={skip}&$orderby=receivedDateTime%20desc&$select={LIST}");
-    let v = get(http, token, &url, "reading the mail").await?;
-    Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).collect())
+    Ok(newest_raw(http, token, folder, top, skip).await?.iter().filter_map(Mail::from_owa).collect())
 }
 
-/// A folder's changes since its link (Graph's delta): messages new or
-/// changed (their list fields), and the ids gone (deleted or moved away).
-/// `next`: more of this round; `done`: the link for the next round.
+/// A folder's changes since `state` (none: everything in it): messages new
+/// or changed (their list fields), the ids gone (deleted or moved away),
+/// read or unread elsewhere; `state` for the next call, and whether that
+/// was all (`done`; else call again).
 #[derive(Default, Debug)]
 pub struct Changes {
     pub changed: Vec<Value>,
     pub gone: Vec<String>,
-    pub next: Option<String>,
-    pub done: Option<String>,
+    pub read: Vec<(String, bool)>,
+    pub state: String,
+    pub done: bool,
 }
 
-/// Where a folder's changes start (everything in it, the first time).
-pub fn changes_from(folder: &str) -> String {
-    format!("{GRAPH}/me/mailFolders/{folder}/messages/delta?$select={LIST}")
-}
-
-/// One page of a folder's changes, from `link` (`changes_from`, or a
-/// `next`/`done` of the last page).
-pub async fn changes(http: &Client, token: &str, link: &str) -> Result<Changes> {
-    let r = crate::graph::send(http.get(link).bearer_auth(token).header("Prefer", "odata.maxpagesize=100")).await?;
-    let status = r.status();
-    if !status.is_success() {
-        let body = r.text().await.unwrap_or_default();
-        return Err(anyhow!("reading a folder's changes: {status} {}", body.chars().take(300).collect::<String>()));
+/// A page of a folder's changes (Outlook web's SyncFolderItems).
+pub async fn changes(http: &Client, token: &str, folder: &str, state: Option<&str>) -> Result<Changes> {
+    let mut req = json!({
+        "__type": "SyncFolderItemsRequest:#Exchange",
+        "ItemShape": item_shape(&LIST),
+        "SyncFolderId": owa::target(folder),
+        "MaxChangesReturned": 200,
+        "SyncScope": "NormalItems",
+    });
+    if let Some(s) = state.filter(|s| !s.is_empty()) {
+        req["SyncState"] = json!(s);
     }
-    let v: Value = r.json().await?;
-    let mut out = Changes { next: v["@odata.nextLink"].as_str().map(str::to_string), done: v["@odata.deltaLink"].as_str().map(str::to_string), ..Default::default() };
-    for m in v["value"].as_array().into_iter().flatten() {
-        if m.get("@removed").is_some() {
-            if let Some(id) = m["id"].as_str() {
-                out.gone.push(id.to_string());
-            }
-        } else {
-            out.changed.push(m.clone());
+    let body = owa::call(http, token, "SyncFolderItems", req).await?;
+    let a = owa::first(&body, "reading a folder's changes")?;
+    let mut out = Changes { state: a["SyncState"].as_str().unwrap_or("").to_string(), done: a["IncludesLastItemInRange"].as_bool().unwrap_or(true), ..Default::default() };
+    for c in a["Changes"]["Changes"].as_array().into_iter().flatten() {
+        let id = |v: &Value| v["ItemId"]["Id"].as_str().map(graph_id);
+        match c["ChangeType"].as_str().unwrap_or("") {
+            "Delete" => out.gone.extend(id(c)),
+            "ReadFlagChange" => out.read.extend(id(c).map(|i| (i, c["IsRead"].as_bool().unwrap_or(true)))),
+            _ if c["Item"].is_object() => out.changed.push(in_folder(c["Item"].clone(), folder)),
+            _ => {}
         }
     }
     Ok(out)
 }
 
-/// The newest messages of a folder as Graph sends them (for the cache).
-pub async fn newest_raw(http: &Client, token: &str, folder: &str, top: usize) -> Result<Vec<Value>> {
-    let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$orderby=receivedDateTime%20desc&$select={LIST}");
-    let v = get(http, token, &url, "reading the mail").await?;
-    Ok(v["value"].as_array().cloned().unwrap_or_default())
-}
-
 /// Messages with these words anywhere (sender, subject, text,
-/// attachments), in every folder, by relevance: Graph's search.
+/// attachments), in every folder, by relevance: Outlook web's search.
 pub async fn search(http: &Client, token: &str, q: &str, top: usize) -> Result<Vec<Mail>> {
-    let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
-    url.query_pairs_mut().append_pair("$search", &format!("\"{}\"", q.replace('"', ""))).append_pair("$top", &top.to_string()).append_pair("$select", LIST);
-    let v = get(http, token, url.as_str(), "looking in the mail").await?;
+    let found = owa::search(http, token, q, top).await?;
     // Exchange keeps a copy of Teams' chats (sent by "19:…@thread.v2"):
     // those are the chats' own, not mail
     let chat_copy = |m: &Mail| m.from.name.starts_with("19:") || m.from.email.contains("@thread.") || m.from.email.contains("@unq.gbl.spaces");
-    Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft && !chat_copy(m)).collect())
+    Ok(found.iter().filter_map(searched).filter(|m| !m.draft && !chat_copy(m)).collect())
+}
+
+/// A search's result (its `Source`) as a [`Mail`].
+fn searched(v: &Value) -> Option<Mail> {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let id = |rest: &str, ews: &str| v[rest].as_str().map(str::to_string).or_else(|| v[ews]["Id"].as_str().or(v[ews].as_str()).map(graph_id)).unwrap_or_default();
+    let from = &v["From"]["EmailAddress"];
+    let received = DateTime::parse_from_rfc3339(v["DateTimeReceived"].as_str()?).ok()?.with_timezone(&Utc);
+    Some(Mail {
+        id: id("ItemRestId", "ItemId"),
+        conversation: id("ConversationRestId", "ConversationId"),
+        subject: Some(s("Subject")).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| s("ConversationTopic")),
+        from: Address {
+            name: from["Name"].as_str().unwrap_or("").to_string(),
+            email: from["Address"].as_str().unwrap_or("").to_string(),
+        },
+        to: s("DisplayTo").split(';').map(str::trim).filter(|n| !n.is_empty()).map(|n| Address { name: n.to_string(), email: String::new() }).collect(),
+        received,
+        read: v["IsRead"].as_bool().unwrap_or(true),
+        attachments: v["HasAttachments"].as_bool().unwrap_or(false),
+        preview: without_tip_text(&s("Preview")),
+        focused: v["InferenceClassification"].as_str() != Some("Other"),
+        folder: id("ParentFolderRestId", "ParentFolderId"),
+        draft: v["IsDraft"].as_bool().unwrap_or(false),
+        important: v["Importance"] == "High",
+        ..Mail::default()
+    })
+}
+
+/// What a thread reads of each message.
+const THREAD: [&str; 19] = [
+    "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
+    "Importance", "Flag", "Categories", "ConversationId", "UniqueBody", "Body", "InferenceClassification", "ItemClass",
+];
+
+/// A conversation's messages as Outlook web has them (not in Deleted
+/// Items or Drafts), oldest first, raw.
+async fn conversation_items(http: &Client, token: &str, conversation: &str, props: &[&str]) -> Result<Vec<Value>> {
+    let body = owa::call(
+        http,
+        token,
+        "GetConversationItems",
+        json!({
+            "__type": "GetConversationItemsRequest:#Exchange",
+            "ItemShape": item_shape(props),
+            "FoldersToIgnore": [owa::folder_ref("deleteditems"), owa::folder_ref("drafts")],
+            "SortOrder": "DateOrderAscending",
+            "MaxItemsToReturn": 100,
+            "Conversations": [{ "__type": "ConversationRequestType:#Exchange", "ConversationId": { "__type": "ItemId:#Exchange", "Id": owa_id(conversation) } }],
+        }),
+    )
+    .await?;
+    let a = owa::first(&body, "reading a mail thread")?;
+    Ok(a["Conversation"]["ConversationNodes"].as_array().into_iter().flatten().flat_map(|n| n["Items"].as_array().into_iter().flatten()).cloned().collect())
 }
 
 /// A thread's messages in every folder, oldest first, each with only what
 /// it added to the one before.
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {
-    let filter = format!("conversationId eq '{}'", conversation.replace('\'', "''"));
-    let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
-    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", &format!("{LIST},bccRecipients,uniqueBody,body")).append_pair("$top", "100");
-    let v = get(http, token, url.as_str(), "reading a mail thread").await?;
-    let mut out: Vec<Mail> = v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft).collect();
+    let mut out: Vec<Mail> = conversation_items(http, token, conversation, &THREAD).await?.iter().filter_map(Mail::from_owa).filter(|m| !m.draft).collect();
     out.sort_by(|a, b| a.received.cmp(&b.received));
     Ok(out)
 }
@@ -470,17 +591,32 @@ pub fn sensitivity(html: &str) -> Option<(String, String)> {
 /// A message's pictures shown in its body (`cid:` in it): content id
 /// (without its <>), type and bytes.
 pub async fn inline_parts(http: &Client, token: &str, id: &str) -> Result<Vec<(String, String, Vec<u8>)>> {
-    use base64::Engine;
-    let v = get(http, token, &format!("{GRAPH}/me/messages/{}/attachments", urlencode(id)), "reading a mail's pictures").await?;
-    Ok(v["value"]
+    let body = owa::call(
+        http,
+        token,
+        "GetItem",
+        json!({ "__type": "GetItemRequest:#Exchange", "ItemShape": item_shape(&["Attachments"]), "ItemIds": [owa::item_ref(id)] }),
+    )
+    .await?;
+    let item = &owa::first(&body, "reading a mail's pictures")?["Items"][0];
+    let wanted: Vec<Value> = item["Attachments"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|a| a["isInline"].as_bool() == Some(true) || a["contentId"].is_string())
+        .filter(|a| a["IsInline"].as_bool() == Some(true) || a["ContentId"].as_str().is_some_and(|c| !c.is_empty()))
+        .filter_map(|a| a["AttachmentId"]["Id"].as_str().map(|i| json!({ "__type": "AttachmentId:#Exchange", "Id": i })))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let body = owa::call(http, token, "GetAttachment", json!({ "__type": "GetAttachmentRequest:#Exchange", "AttachmentIds": wanted })).await?;
+    Ok(owa::answers(&body, "reading a mail's pictures")?
+        .into_iter()
+        .flat_map(|a| a["Attachments"].as_array().cloned().unwrap_or_default())
         .filter_map(|a| {
-            let cid = a["contentId"].as_str()?.trim_matches(['<', '>']).to_string();
-            let bytes = base64::engine::general_purpose::STANDARD.decode(a["contentBytes"].as_str()?).ok()?;
-            Some((cid, a["contentType"].as_str().unwrap_or("image/png").to_string(), bytes))
+            let cid = a["ContentId"].as_str()?.trim_matches(['<', '>']).to_string();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(a["Content"].as_str()?).ok()?;
+            Some((cid, a["ContentType"].as_str().unwrap_or("image/png").to_string(), bytes))
         })
         .collect())
 }
@@ -529,18 +665,30 @@ pub fn with_history(held: Vec<Mail>) -> Vec<Mail> {
 }
 
 /// People to write to, by part of a name or address: those you write to
-/// most first, people outside the company too (Graph's people).
+/// most first, people outside the company too (Outlook web's FindPeople).
 pub async fn people(http: &Client, token: &str, q: &str) -> Result<Vec<Address>> {
-    let mut url = url::Url::parse(&format!("{GRAPH}/me/people"))?;
-    url.query_pairs_mut().append_pair("$search", &format!("\"{}\"", q.replace('"', ""))).append_pair("$top", "10").append_pair("$select", "displayName,scoredEmailAddresses");
-    let v = get(http, token, url.as_str(), "looking for people").await?;
-    Ok(v["value"]
+    let body = owa::call(
+        http,
+        token,
+        "FindPeople",
+        json!({
+            "__type": "FindPeopleRequest:#Exchange",
+            "IndexedPageItemView": owa::page(0, 10),
+            "QueryString": q,
+            "PersonaShape": { "__type": "PersonaResponseShape:#Exchange", "BaseShape": "Default" },
+            "ShouldResolveOneOffEmailAddress": false,
+            "SearchPeopleSuggestionIndex": true,
+        }),
+    )
+    .await?;
+    let a = owa::first(&body, "looking for people")?;
+    Ok(a["ResultSet"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|p| {
-            let email = p["scoredEmailAddresses"].as_array()?.first()?["address"].as_str()?.to_string();
-            let name = p["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&email).to_string();
+            let email = p["EmailAddress"]["EmailAddress"].as_str().filter(|e| e.contains('@'))?.to_string();
+            let name = p["DisplayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&email).to_string();
             Some(Address { name, email })
         })
         .collect())
@@ -581,72 +729,108 @@ pub struct Part {
     pub inline: Option<String>,
 }
 
-fn recipients(list: &[Address]) -> Value {
-    json!(list.iter().map(|a| json!({ "emailAddress": { "name": a.name, "address": a.email } })).collect::<Vec<_>>())
+fn html(value: &str) -> Value {
+    json!({ "__type": "BodyContentType:#Exchange", "BodyType": "HTML", "Value": value })
 }
 
-/// `ours` at the top of a draft's body (Outlook's answer: a blank start,
-/// then the message answered).
-fn above(ours: &str, draft: &str) -> String {
-    let lower = draft.to_ascii_lowercase();
-    match lower.find("<body").and_then(|b| lower[b..].find('>').map(|e| b + e + 1)) {
-        Some(at) => format!("{}{ours}{}", &draft[..at], &draft[at..]),
-        None => format!("{ours}{draft}"),
-    }
-}
-
-/// Writes and sends: Outlook's own draft of the answer or forward (with
-/// the history below, as Outlook writes it), our words on top, the people
-/// and files, then sent. A draft that could not go is taken away.
-pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[Address], cc: &[Address], bcc: &[Address], parts: Vec<Part>) -> Result<()> {
-    use base64::Engine;
-    let post = |url: String, body: Value| crate::graph::send(http.post(url).bearer_auth(token).header("Prefer", IMMUTABLE).json(&body));
-    let start = match how {
-        Compose::ReplyAll(id) => post(format!("{GRAPH}/me/messages/{}/createReplyAll", urlencode(id)), json!({})),
-        Compose::Reply(id) => post(format!("{GRAPH}/me/messages/{}/createReply", urlencode(id)), json!({})),
-        Compose::Forward(id) => post(format!("{GRAPH}/me/messages/{}/createForward", urlencode(id)), json!({})),
-        Compose::New(subject) => post(format!("{GRAPH}/me/messages"), json!({ "subject": subject })),
+/// Writes and sends, as Outlook web does: an answer or forward is
+/// Outlook's own (our words over the history, as Outlook writes it), with
+/// the people of our lines. With files, it is saved first, the files
+/// attached, then sent; a draft that could not go is taken away.
+pub async fn send(http: &Client, token: &str, how: &Compose, html_body: &str, to: &[Address], cc: &[Address], bcc: &[Address], parts: Vec<Part>) -> Result<()> {
+    let people = |mut item: Value| {
+        item["ToRecipients"] = owa::mailboxes(to);
+        item["CcRecipients"] = owa::mailboxes(cc);
+        item["BccRecipients"] = owa::mailboxes(bcc);
+        item
     };
-    let resp = start.await.context("writing the e-mail")?;
-    let status = resp.status();
-    let draft: Value = resp.json().await.context("writing the e-mail")?;
-    if !status.is_success() {
-        bail!("writing the e-mail: {status} {}", draft["error"]["message"].as_str().unwrap_or(""));
+    // an answer names its message with its current version (ChangeKey)
+    let reference = match how {
+        Compose::ReplyAll(id) | Compose::Reply(id) | Compose::Forward(id) => {
+            let body = owa::call(http, token, "GetItem", json!({ "__type": "GetItemRequest:#Exchange", "ItemShape": item_shape(&[]), "ItemIds": [owa::item_ref(id)] }))
+                .await
+                .context("reading the message answered")?;
+            owa::first(&body, "reading the message answered")?["Items"][0]["ItemId"].clone()
+        }
+        Compose::New(_) => Value::Null,
+    };
+    let answer = |kind: &str| {
+        let mut r = reference.clone();
+        r["__type"] = json!("ItemId:#Exchange");
+        people(json!({ "__type": format!("{kind}:#Exchange"), "ReferenceItemId": r, "NewBodyContent": html(html_body) }))
+    };
+    let item = match how {
+        Compose::ReplyAll(_) => answer("ReplyAllToItem"),
+        Compose::Reply(_) => answer("ReplyToItem"),
+        Compose::Forward(_) => answer("ForwardItem"),
+        Compose::New(subject) => people(json!({ "__type": "Message:#Exchange", "Subject": subject, "Body": html(html_body) })),
+    };
+    let create = |disposition: &str| {
+        json!({
+            "__type": "CreateItemRequest:#Exchange",
+            "Items": [item.clone()],
+            "MessageDisposition": disposition,
+            "SavedItemFolderId": owa::target("sentitems"),
+        })
+    };
+    if parts.is_empty() {
+        let body = owa::call(http, token, "CreateItem", create("SendAndSaveCopy")).await.context("sending the e-mail")?;
+        owa::first(&body, "sending the e-mail")?;
+        return Ok(());
     }
-    let draft_id = draft["id"].as_str().context("writing the e-mail: no draft")?.to_string();
-    let at = format!("{GRAPH}/me/messages/{}", urlencode(&draft_id));
+    let mut saved = create("SaveOnly");
+    saved.as_object_mut().map(|o| o.remove("SavedItemFolderId"));
+    let body = owa::call(http, token, "CreateItem", saved).await.context("writing the e-mail")?;
+    let draft = owa::first(&body, "writing the e-mail")?["Items"][0]["ItemId"].clone();
+    let draft_id = draft["Id"].as_str().context("writing the e-mail: no draft")?.to_string();
     let done = async {
-        let body = above(html, draft["body"]["content"].as_str().unwrap_or(""));
-        let resp = crate::graph::send(
-            http.patch(&at)
-                .bearer_auth(token)
-                .header("Prefer", IMMUTABLE)
-                .json(&json!({ "toRecipients": recipients(to), "ccRecipients": recipients(cc), "bccRecipients": recipients(bcc), "body": { "contentType": "HTML", "content": body } })),
-        )
-        .await?;
-        if !resp.status().is_success() {
-            bail!("writing the e-mail: {}", resp.status());
-        }
+        let mut change = draft["ChangeKey"].as_str().unwrap_or("").to_string();
         for p in parts {
-            let mut a = json!({ "@odata.type": "#microsoft.graph.fileAttachment", "name": p.name, "contentType": p.content_type, "contentBytes": base64::engine::general_purpose::STANDARD.encode(&p.bytes) });
+            let mut a = json!({ "__type": "FileAttachment:#Exchange", "Name": p.name, "ContentType": p.content_type, "Content": base64::engine::general_purpose::STANDARD.encode(&p.bytes) });
             if let Some(cid) = p.inline {
-                a["isInline"] = json!(true);
-                a["contentId"] = json!(cid);
+                a["IsInline"] = json!(true);
+                a["ContentId"] = json!(cid);
             }
-            let resp = post(format!("{at}/attachments"), a).await?;
-            if !resp.status().is_success() {
-                bail!("attaching {}: {}", p.name, resp.status());
+            let body = owa::call(
+                http,
+                token,
+                "CreateAttachment",
+                json!({ "__type": "CreateAttachmentRequest:#Exchange", "ParentItemId": { "__type": "ItemId:#Exchange", "Id": draft_id, "ChangeKey": change }, "Attachments": [a] }),
+            )
+            .await
+            .with_context(|| format!("attaching {}", p.name))?;
+            let got = owa::first(&body, "attaching a file")?;
+            if let Some(ck) = got["Attachments"][0]["AttachmentId"]["RootItemChangeKey"].as_str() {
+                change = ck.to_string();
             }
         }
-        let resp = post(format!("{at}/send"), json!({})).await?;
-        if !resp.status().is_success() {
-            bail!("sending the e-mail: {}", resp.status());
-        }
+        // Outlook web sends a draft as a change with nothing changed
+        let body = owa::call(
+            http,
+            token,
+            "UpdateItem",
+            json!({
+                "__type": "UpdateItemRequest:#Exchange",
+                "ItemChanges": [{ "__type": "ItemChange:#Exchange", "ItemId": { "__type": "ItemId:#Exchange", "Id": draft_id, "ChangeKey": change }, "Updates": [] }],
+                "ConflictResolution": "AlwaysOverwrite",
+                "MessageDisposition": "SendAndSaveCopy",
+                "SavedItemFolderId": owa::target("sentitems"),
+            }),
+        )
+        .await
+        .context("sending the e-mail")?;
+        owa::first(&body, "sending the e-mail")?;
         anyhow::Ok(())
     }
     .await;
     if done.is_err() {
-        let _ = crate::graph::send(http.delete(&at).bearer_auth(token)).await;
+        let _ = owa::call(
+            http,
+            token,
+            "DeleteItem",
+            json!({ "__type": "DeleteItemRequest:#Exchange", "ItemIds": [{ "__type": "ItemId:#Exchange", "Id": draft_id }], "DeleteType": "HardDelete" }),
+        )
+        .await;
     }
     done
 }
@@ -667,68 +851,77 @@ pub enum Act {
     Delete,
 }
 
-impl Act {
-    fn request(&self, id: &str) -> Value {
-        let url = format!("/me/messages/{}", urlencode(id));
-        let headers = json!({ "Content-Type": "application/json", "Prefer": IMMUTABLE });
-        match self {
-            Act::Read(r) => json!({ "method": "PATCH", "url": url, "headers": headers, "body": { "isRead": r } }),
-            Act::Flag(f) => json!({ "method": "PATCH", "url": url, "headers": headers, "body": { "flag": { "flagStatus": if *f { "flagged" } else { "notFlagged" } } } }),
-            Act::Move(to) => json!({ "method": "POST", "url": format!("{url}/move"), "headers": headers, "body": { "destinationId": to } }),
-            Act::Delete => json!({ "method": "POST", "url": format!("{url}/move"), "headers": headers, "body": { "destinationId": "deleteditems" } }),
-        }
-    }
-}
-
-/// Does `what` to each message, twenty to a request (Graph's batch).
+/// Does `what` to each message, fifty to a request.
 pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Result<()> {
-    for chunk in ids.chunks(20) {
-        let requests: Vec<Value> = chunk
-            .iter()
-            .enumerate()
-            .map(|(i, id)| {
-                let mut r = what.request(id);
-                r["id"] = json!(i.to_string());
-                r
+    for chunk in ids.chunks(50) {
+        let items: Vec<Value> = chunk.iter().map(|id| owa::item_ref(id)).collect();
+        let set = |field: &str, value: Value| {
+            let mut item = json!({ "__type": "Message:#Exchange" });
+            item[field] = value;
+            json!({
+                "__type": "UpdateItemRequest:#Exchange",
+                "ItemChanges": items.iter().map(|i| json!({ "__type": "ItemChange:#Exchange", "ItemId": i, "Updates": [{ "__type": "SetItemField:#Exchange", "Path": owa::prop(field), "Item": item }] })).collect::<Vec<_>>(),
+                "ConflictResolution": "AlwaysOverwrite",
+                "MessageDisposition": "SaveOnly",
+                "SuppressReadReceipts": true,
             })
-            .collect();
-        let resp = crate::graph::send(http.post(format!("{GRAPH}/$batch")).bearer_auth(token).json(&json!({ "requests": requests }))).await.context("changing mail")?;
-        let status = resp.status();
-        let v: Value = resp.json().await.context("changing mail")?;
-        if !status.is_success() {
-            bail!("changing mail: {status} {}", v["error"]["message"].as_str().unwrap_or(""));
-        }
-        if let Some(bad) = v["responses"].as_array().into_iter().flatten().find(|r| r["status"].as_u64().is_none_or(|s| s >= 300)) {
-            bail!("changing mail: {} {}", bad["status"], bad["body"]["error"]["message"].as_str().unwrap_or(""));
-        }
+        };
+        let move_to = |to: &str| json!({ "__type": "MoveItemRequest:#Exchange", "ItemIds": items, "ToFolderId": owa::target(to), "ReturnNewItemIds": false });
+        let (action, req) = match what {
+            Act::Read(r) => ("UpdateItem", set("IsRead", json!(r))),
+            Act::Flag(f) => ("UpdateItem", set("Flag", json!({ "__type": "FlagType:#Exchange", "FlagStatus": if *f { "Flagged" } else { "NotFlagged" } }))),
+            Act::Move(to) => ("MoveItem", move_to(to)),
+            Act::Delete => ("MoveItem", move_to("deleteditems")),
+        };
+        let body = owa::call(http, token, action, req).await.context("changing mail")?;
+        owa::answers(&body, "changing mail")?;
     }
     Ok(())
+}
+
+/// The ids in a folder of the messages whose `field` is `value`, the
+/// newest first, at most `cap`.
+async fn ids_where(http: &Client, token: &str, folder: &str, field: &str, value: &str, cap: usize) -> Result<Vec<String>> {
+    let restriction = json!({
+        "__type": "RestrictionType:#Exchange",
+        "Item": { "__type": "IsEqualTo:#Exchange", "Item": owa::prop(field), "FieldURIOrConstant": { "__type": "FieldURIOrConstantType:#Exchange", "Item": { "__type": "Constant:#Exchange", "Value": value } } },
+    });
+    let mut out = Vec::new();
+    while out.len() < cap {
+        let body = owa::call(
+            http,
+            token,
+            "FindItem",
+            json!({
+                "__type": "FindItemRequest:#Exchange",
+                "ItemShape": item_shape(&[]),
+                "ParentFolderIds": [owa::folder_ref(folder)],
+                "Traversal": "Shallow",
+                "Paging": owa::page(out.len(), 200),
+                "Restriction": restriction,
+                "SortOrder": [{ "__type": "SortResults:#Exchange", "Order": "Descending", "Path": owa::prop("DateTimeReceived") }],
+            }),
+        )
+        .await?;
+        let page = owa::first(&body, "reading mail")?["RootFolder"]["Items"].as_array().cloned().unwrap_or_default();
+        out.extend(page.iter().filter_map(|v| v["ItemId"]["Id"].as_str().map(graph_id)));
+        if page.len() < 200 {
+            break;
+        }
+    }
+    out.truncate(cap);
+    Ok(out)
 }
 
 /// The ids of a thread's messages in one folder (what Outlook moves when
 /// you move a conversation there).
 pub async fn ids_in(http: &Client, token: &str, folder: &str, conversation: &str) -> Result<Vec<String>> {
-    let filter = format!("conversationId eq '{}'", conversation.replace('\'', "''"));
-    let mut url = url::Url::parse(&format!("{GRAPH}/me/mailFolders/{folder}/messages"))?;
-    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", "id").append_pair("$top", "100");
-    let v = get(http, token, url.as_str(), "reading a mail thread").await?;
-    Ok(v["value"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect())
+    ids_where(http, token, folder, "ConversationId", &owa_id(conversation), 500).await
 }
 
-/// The ids of a folder's unread messages (at most `cap`).
+/// The ids of a folder's unread messages (at most `cap`), the newest first.
 pub async fn unread_in(http: &Client, token: &str, folder: &str, cap: usize) -> Result<Vec<String>> {
-    let mut url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$filter=isRead%20eq%20false&$select=id&$top=100");
-    let mut out = Vec::new();
-    while out.len() < cap {
-        let v = get(http, token, &url, "reading unread mail").await?;
-        out.extend(v["value"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)));
-        match v["@odata.nextLink"].as_str() {
-            Some(next) => url = next.to_string(),
-            None => break,
-        }
-    }
-    out.truncate(cap);
-    Ok(out)
+    ids_where(http, token, folder, "IsRead", "false", cap).await
 }
 
 fn urlencode(s: &str) -> String {
@@ -787,33 +980,10 @@ pub fn parse_records(line: &str) -> Vec<MailPush> {
 
 /// A row of the channel (EWS-shaped JSON) as a [`Mail`].
 fn owa_mail(v: &Value) -> Option<Mail> {
-    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-    let addr = |k: &str| Address {
-        name: v[k]["Mailbox"]["Name"].as_str().unwrap_or("").to_string(),
-        email: v[k]["Mailbox"]["EmailAddress"].as_str().unwrap_or("").to_string(),
-    };
-    let received = DateTime::parse_from_rfc3339(v["DateTimeReceived"].as_str()?).ok()?.with_timezone(&Utc);
-    // Outlook adds its own tip first ("Geralmente, você não recebe…")
-    let preview = without_tip_text(&s("Preview"));
-    Some(Mail {
-        id: graph_id(v["ItemId"]["Id"].as_str()?),
-        conversation: graph_id(v["ConversationId"]["Id"].as_str().unwrap_or("")),
-        subject: s("Subject"),
-        from: addr("From"),
-        received,
-        read: v["IsRead"].as_bool().unwrap_or(false),
-        attachments: v["HasAttachments"].as_bool().unwrap_or(false),
-        preview,
-        focused: true,
-        folder: graph_id(v["ParentFolderId"]["Id"].as_str().unwrap_or("")),
-        draft: v["IsDraft"].as_bool().unwrap_or(false),
-        important: v["Importance"] == "High",
-        flagged: v["Flag"]["FlagStatus"] == "Flagged",
-        ..Mail::default()
-    })
+    Mail::from_owa(v)
 }
 
-fn uuid() -> String {
+pub(crate) fn new_uuid() -> String {
     let mut b = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -834,7 +1004,7 @@ pub fn address(token: &str) -> Option<String> {
 }
 
 /// The mailbox the channel lives in, from the Outlook token's claims.
-fn anchor(token: &str) -> Result<String> {
+pub(crate) fn anchor(token: &str) -> Result<String> {
     let c = claims(token)?;
     match (c["puid"].as_str(), c["tid"].as_str()) {
         (Some(p), Some(t)) => Ok(format!("PUID:{p}@{t}")),
@@ -999,7 +1169,7 @@ impl Jar {
 /// the folders' counts; sends what comes until it breaks.
 async fn channel(http: &Client, token: &str, inbox: &str, tx: &tokio::sync::mpsc::UnboundedSender<MailPush>) -> Result<String> {
     let anchor = anchor(token)?;
-    let cid = uuid();
+    let cid = new_uuid();
     let jar = Jar::default();
     let post = |url: String, body: String| {
         // an empty body still says so (Outlook answers 411 otherwise)
@@ -1138,19 +1308,20 @@ mod tests {
     }
 
     #[test]
-    fn our_words_go_on_top_of_outlooks_draft() {
-        assert_eq!(above("<p>Oi</p>", "<html><head></head><BODY dir=\"ltr\"><div></div><hr>De: Ana</BODY></html>"), "<html><head></head><BODY dir=\"ltr\"><p>Oi</p><div></div><hr>De: Ana</BODY></html>");
-        assert_eq!(above("<p>Oi</p>", "<div>x</div>"), "<p>Oi</p><div>x</div>");
-    }
-
-    #[test]
-    fn acts_as_graph_requests() {
-        assert_eq!(Act::Read(false).request("a/b")["body"]["isRead"], false);
-        assert_eq!(Act::Read(false).request("a/b")["url"], "/me/messages/a%2Fb");
-        assert_eq!(Act::Flag(true).request("x")["body"]["flag"]["flagStatus"], "flagged");
-        let m = Act::Move("archive".into()).request("x");
-        assert_eq!((m["method"].as_str(), m["url"].as_str(), m["body"]["destinationId"].as_str()), (Some("POST"), Some("/me/messages/x/move"), Some("archive")));
-        assert_eq!(Act::Delete.request("x")["body"]["destinationId"], "deleteditems");
+    fn a_message_as_outlook_web_has_it() {
+        let v = json!({
+            "ItemId": { "Id": "AA+b/c=" }, "ConversationId": { "Id": "CC/d=" }, "Subject": "Oi",
+            "From": { "Mailbox": { "Name": "Ana", "EmailAddress": "ana@example.com" } },
+            "DisplayTo": "Bia Rocha; Caio Lima", "DateTimeReceived": "2026-12-21T10:00:00Z", "IsRead": false,
+            "InferenceClassification": "Other", "Importance": "High", "Flag": { "FlagStatus": "Flagged" },
+            "UniqueBody": { "BodyType": "HTML", "Value": "<p>Só isto</p>" }, "Body": { "BodyType": "HTML", "Value": "<p>Só isto</p><hr>De: Bia" },
+        });
+        let m = Mail::from_owa(&v).unwrap();
+        assert_eq!((m.id.as_str(), m.conversation.as_str()), ("AA-b_c=", "CC_d="));
+        assert_eq!(m.to.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Bia Rocha", "Caio Lima"]);
+        assert!(!m.read && !m.focused && m.important && m.flagged);
+        assert_eq!(m.html, "<p>Só isto</p>");
+        assert!(m.full.contains("De: Bia"));
     }
 
     fn mail(id: &str, conv: &str, from: &str, subject: &str, at: i64) -> Mail {

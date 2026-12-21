@@ -91,7 +91,7 @@ impl App {
     async fn mail_token(b: &Backend) -> Result<String> {
         let mut s = b.session.lock().await;
         s.ensure_fresh(&b.http).await?;
-        s.token_for(&b.http, ttuyrmsh_core::share::GRAPH_RESOURCE).await
+        s.token_for(&b.http, mail::OUTLOOK_RESOURCE).await
     }
 
     /// Your folders, once (and every few minutes, for their counts).

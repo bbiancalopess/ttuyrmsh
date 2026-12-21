@@ -1,4 +1,4 @@
-# E-mail: Graph for the data, Outlook web's channel for the push
+# E-mail: Outlook web's own API for the data, its channel for the push
 
 Mapped 2026-12-21 from a headless Outlook web on the user's account and
 tried with ttuyrmsh's own token (no browser). Two test e-mails, sent
@@ -13,22 +13,43 @@ new consent:
 | Resource | Mail scopes in `scp` |
 |---|---|
 | `https://graph.microsoft.com` | `Mail.ReadWrite Mail.Send MailboxSettings.ReadWrite` (and `Calendars.*`) |
-| `https://outlook.office.com` | `Mail.ReadWrite Mail.Send EWS.AccessAsUser.All` |
+| `https://outlook.office.com` | `Mail.ReadWrite Mail.Send EWS.AccessAsUser.All OWA.AccessAsUser.All SubstrateSearch-Internal.ReadWrite` |
 
 Outlook web uses its own client id (`9199bf20-…`) against
 `outlook.office.com`, but the notification channel takes our token too.
 
-## Data: Microsoft Graph
+## Data: Outlook web's own API (`owa.rs`)
 
-`/me/mailFolders`, `/me/messages`, `/me/mailFolders/{id}/messages/delta`,
-`/me/sendMail`, drafts, attachments, `inferenceClassification` (Focused /
-Other). Tried: `$search` finds a message seconds after it arrives.
+Since 2026-12-21 (the user: no Graph), as chats go through Teams' own.
+`POST https://outlook.office.com/owa/service.svc?action=<Action>&app=Mail`
+with the Outlook token, `Action: <Action>`, `X-AnchorMailbox:
+PUID:<puid>@<tid>` and the body `{"__type": "<Action>JsonRequest:#Exchange",
+"Header": {RequestServerVersion "V2018_01_08", TimeZoneContext},
+"Body": {"__type": "<Action>Request:#Exchange", …}}` (EWS's operations in
+JSON, `__type` on each object). Answers in `Body.ResponseMessages.Items`,
+each with `ResponseClass` / `ResponseCode` / `MessageText`. Ids are EWS's
+(standard base64); outside `owa.rs` they keep Graph's URL-safe form
+(`graph_id` / `owa_id`). Four requests at once; 429 and 503 again after
+`Retry-After`.
 
-Not used: EWS (Exchange Online blocks it tenant by tenant from
-2026-10-01 and retires it on 2027-04-01) and Outlook REST v2 (gone).
-Outlook web's own `owa/service.svc?action=…` (FindItem, FindFolder,
-GetItem…) works too but is its private, changing shape; keep it for what
-Graph lacks.
+| What | Action | Notes |
+|---|---|---|
+| Folders | `FindFolder` (Deep under `msgfolderroot`) | needs `Paging` (IndexedPageView); `DistinguishedFolderId` names Outlook's own; hidden: `0x10f4` |
+| A folder's list | `FindItem` (Shallow, by `DateTimeReceived` desc) | no recipients: `DisplayTo`/`DisplayCc` (names); no `ParentFolderId` (we add it) |
+| Its changes | `SyncFolderItems` (`SyncState`, 200 a page) | Create / Update (the item), Delete, ReadFlagChange; `IncludesLastItemInRange` |
+| A thread | `GetConversationItems` (`MaxItemsToReturn` ≤ 100) | `UniqueBody` and `Body` as HTML (`BodyType`), without Deleted Items and Drafts |
+| Pictures | `GetItem` (`Attachments`) then `GetAttachment` | `ContentId`, `Content` base64 |
+| Search | `POST /search/api/v2/query` (Substrate) | `Scenario.Name` required (`owa.react`); results' `Source` has REST ids |
+| People | `FindPeople` (`QueryString`) | |
+| Read, flag | `UpdateItem` (`SetItemField`) | `SuppressReadReceipts` |
+| Move, delete | `MoveItem` (to `deleteditems` for delete) | |
+| A thread in a folder, unread | `FindItem` with a `Restriction` (`IsEqualTo` ConversationId / IsRead) | |
+| Send | `CreateItem` (`Message`, `ReplyAllToItem`, `ReplyToItem`, `ForwardItem`; `SendAndSaveCopy`) | an answer's `ReferenceItemId` needs its `ChangeKey` (`GetItem`) |
+| Send with files | `CreateItem` (`SaveOnly`), `CreateAttachment` each, then `UpdateItem` with no updates and `SendAndSaveCopy` | there is no `SendItem` in OWA |
+
+The list is kept on disk (the cache's `mail` table, the folder's
+`SyncState` in `meta`): the newest 50 first, then the rest as it syncs,
+then only what changed.
 
 ## Push: `owa/notificationchannel` (SignalR over Server-Sent Events)
 
@@ -120,15 +141,11 @@ first line.
 
 ## Changing mail
 
-Graph's `$batch` (POST `/v1.0/$batch`, up to 20 requests) with, per message:
-`PATCH /me/messages/{id}` `{"isRead": bool}` or `{"flag": {"flagStatus":
-"flagged" | "notFlagged"}}`; `POST /me/messages/{id}/move`
-`{"destinationId": "<folder id or archive / deleteditems>"}` (Outlook's
-delete is a move to Deleted Items). With `Prefer: IdType="ImmutableId"` a
-message keeps its id when it moves. A thread in a folder is the folder's
-messages with its `conversationId`; "unread" marks only the newest, as
-Outlook. Checked live on a test mail: read, unread, flag, unflag, archive,
-back to the inbox, delete.
+`UpdateItem` (IsRead, Flag) and `MoveItem` (a folder, `archive`, or
+`deleteditems` for Outlook's delete), fifty to a request. A thread in a
+folder is that folder's messages with its `ConversationId` (a
+`Restriction`); "unread" marks only the newest, as Outlook. Checked live on
+a test mail: unread, read, flag, unflag, delete.
 
 ## Pictures
 
@@ -136,8 +153,8 @@ Always shown (the user does not mind senders seeing it was opened). A
 picture from the web goes through the app's own `media://` scheme, fetched
 by us without any token, as chats' link previews. One sent with the
 message (`<img src="cid:…">`) is among its attachments:
-`GET /me/messages/{id}/attachments` gives each `contentId` (between <>) and
-`contentBytes` (base64); kept in the private image folder under
+`GetItem` with `Attachments` gives each `ContentId` and `AttachmentId`, and
+`GetAttachment` its `Content` (base64); kept in the private image folder under
 `mailcid:<message id>:<content id>`.
 
 ## The quoted history
@@ -156,17 +173,18 @@ and on a test mail with two Gmail quotes. Answers to invitations
 
 ## Answering and forwarding
 
-`POST /me/messages/{id}/createReplyAll` (or `createReply`,
-`createForward`) gives Outlook's own draft, its body already holding the
-history as Outlook writes it; our HTML goes right after its `<body>`, the
-people and body with one `PATCH`, files with `POST …/attachments` (base64,
-under 3 MB each; a pasted picture inline, `isInline` and a `contentId` the
-text names as `cid:`), then `POST …/send`. A draft that fails on the way
-is deleted. Reply all, as Outlook: the sender and everyone it went to, you
-left out; for your own message, those you wrote to. People to write to
-come from `GET /me/people?$search="…"` (those you write to most first,
-outside the company too). Checked live between the user's own two
-addresses: reply all and forward arrived with the history below.
+`CreateItem` with a `ReplyAllToItem` (or `ReplyToItem`, `ForwardItem`):
+Outlook writes our `NewBodyContent` over the history, as it does; the
+people of our lines go as its `ToRecipients`/`CcRecipients`/
+`BccRecipients`. Without files it goes at once (`SendAndSaveCopy`); with
+files (a pasted picture inline: `IsInline` and a `ContentId` the text names
+as `cid:`; the signature's pictures too) it is saved, the files attached,
+then sent by an `UpdateItem` with nothing changed. A draft that fails on
+the way is deleted. Reply all, as Outlook: the sender and everyone it went
+to, you left out; for your own message, those you wrote to. Checked live
+between the user's own two addresses: a new mail with the signature, one
+with a file, and a reply all arrived (the reply in its thread, the history
+below).
 
 ## Your signature
 
