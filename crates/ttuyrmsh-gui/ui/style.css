@@ -1596,3 +1596,10 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .mail-sign{padding:0 12px 8px;opacity:.75;pointer-events:none;font-size:13px;max-height:160px;overflow:hidden}
 .mail-sign img{max-width:min(100%,420px);height:auto}
 .composer .box:not(.expanded) > .mail-to:not(.new), .composer .box:not(.expanded) .mail-sign { display: none; }
+
+/* a chat's table, as Teams': its own width, scrolling sideways in the
+   bubble; a cell wraps only past a reading width, headers never */
+.body .tscroll { max-width: 100%; overflow-x: auto; margin: 4px 0; }
+.body .tscroll table { width: max-content; margin: 0; }
+.body .tscroll td, .body .tscroll th { padding: 8px 12px; max-width: 22em; vertical-align: top; text-align: left; overflow-wrap: normal; word-break: normal; }
+.body .tscroll tr:first-child > *, .body .tscroll th { white-space: nowrap; }

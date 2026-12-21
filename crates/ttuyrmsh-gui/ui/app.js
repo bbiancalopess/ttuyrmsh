@@ -3454,6 +3454,16 @@ function drawMessage(m, first) {
   if (m.deleted) body.appendChild(el("span", "deleted", t("This message has been deleted.")));
   else body.innerHTML = m.html; // sanitized in Rust (ammonia); CSP forbids inline script
   body.querySelectorAll("img.pic").forEach(reservePic);
+  // a chat's table as Teams': as wide as it needs, scrolling sideways in
+  // the bubble (an e-mail's tables lay it out: left alone)
+  if (!String(m.id).startsWith("mail:")) {
+    for (const tb of body.querySelectorAll("table")) {
+      if (tb.parentElement.classList.contains("tscroll")) continue;
+      const wrap = el("div", "tscroll");
+      tb.replaceWith(wrap);
+      wrap.appendChild(tb);
+    }
+  }
   if (!m.deleted && m.forwards && m.forwards.length) forwardHeads(body, m.forwards);
   if (!m.deleted) quoteTimes(body);
   b.appendChild(body);
