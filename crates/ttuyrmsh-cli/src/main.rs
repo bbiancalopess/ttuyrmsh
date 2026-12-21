@@ -138,6 +138,23 @@ enum Cmd {
     /// An MCP server over stdio, for Claude Code and other agents
     /// (`claude mcp add ttuyrmsh -- ttuyrmsh mcp`)
     Mcp,
+    /// Your e-mail as conversations: the newest threads of a folder; with
+    /// --watch, new mail as it comes (Outlook web's channel)
+    Mail {
+        /// The folder: inbox, sentitems, archive… or a folder's id
+        #[arg(long, default_value = "inbox")]
+        folder: String,
+        /// How many messages to read
+        #[arg(long, default_value_t = 50)]
+        top: usize,
+        /// Stay and print new mail as it comes
+        #[arg(long)]
+        watch: bool,
+        /// Print the Nth thread of the list (1 is the newest), each message
+        /// with only what it added; it stays unread
+        #[arg(long)]
+        open: Option<usize>,
+    },
     /// Your calendar from now on: what is next, with join links
     Agenda {
         /// How many days ahead
@@ -256,6 +273,7 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
+        Cmd::Mail { folder, top, watch, open } => mail(&http, &folder, top, watch, open).await,
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
         Cmd::Search { limit, server, words } => search(&http, &words.join(" "), limit, server).await,
@@ -686,6 +704,67 @@ async fn saved(http: &Client, only_due: bool, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else if refs.is_empty() {
         println!("{}", if only_due { "no saved message has a due date (set one in the TUI: Saved, t)" } else { "nothing saved" });
+    }
+    Ok(())
+}
+
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>) -> Result<()> {
+    use ttuyrmsh_core::mail;
+    let mut session = Session::load()?;
+    session.ensure_fresh(http).await?;
+    let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+    let me = mail::address(&token).unwrap_or_default();
+    let found = mail::messages(http, &token, folder, top).await?;
+    let threads = mail::threads(&found, &me);
+    if let Some(n) = open {
+        let t = threads.get(n.saturating_sub(1)).context("no such thread")?;
+        println!("{} ({} messages)", t.subject, t.count);
+        for m in mail::thread(http, &token, &t.conversation).await? {
+            let text = html::to_plain(&m.html);
+            println!("\n{} · {}\n{}", m.from.name, short_time(Some(&m.received.to_rfc3339())), text.trim());
+        }
+        return Ok(());
+    }
+    for t in threads {
+        let who = t.people.first().map_or(t.last.from.name.as_str(), |p| p.name.as_str());
+        let n = if t.count > 1 { format!(" ({})", t.count) } else { String::new() };
+        println!(
+            "{} {} {}{} · {}{}",
+            if t.unread > 0 { "●" } else { " " },
+            short_time(Some(&t.last.received.to_rfc3339())),
+            fit(who, 24),
+            n,
+            fit(&t.subject, 60),
+            if t.notice { "  [notice]" } else { "" },
+        );
+    }
+    if !watch {
+        return Ok(());
+    }
+    let inbox = mail::folders(http, &token).await?.into_iter().find(|f| f.well_known.as_deref() == Some("inbox")).map(|f| f.id).context("no inbox")?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let session = std::sync::Arc::new(tokio::sync::Mutex::new(session));
+    let h = http.clone();
+    tokio::spawn(mail::keep_up(http.clone(), move || {
+        let (h, s, inbox) = (h.clone(), session.clone(), inbox.clone());
+        async move {
+            let mut s = s.lock().await;
+            s.ensure_fresh(&h).await?;
+            Ok((s.token_for(&h, mail::OUTLOOK_RESOURCE).await?, inbox))
+        }
+    }, tx));
+    let mut seen = std::collections::HashSet::new();
+    while let Some(p) = rx.recv().await {
+        match p {
+            mail::MailPush::Up => eprintln!("listening for new mail…"),
+            mail::MailPush::Down(why) => eprintln!("channel down ({why}); reconnecting"),
+            mail::MailPush::Folder(..) => {}
+            mail::MailPush::Row(m) => {
+                if !m.read && seen.insert(m.id.clone()) {
+                    println!("✉ {} · {} · {}", m.from.name, m.subject, fit(m.preview.lines().next().unwrap_or(""), 80));
+                }
+            }
+        }
     }
     Ok(())
 }

@@ -13,6 +13,7 @@
 //! - **Teams' own services and Graph**: [`teams`] (folders, sections,
 //!   settings), [`profiles`] (people, presence), [`calendar`],
 //!   [`search`] (Substrate), [`media`] and [`upload`] (images),
+//!   [`mail`] (Graph, and Outlook web's notification channel),
 //!   [`share`] (files through OneDrive).
 //! - **Message format**: [`html`] (Teams' HTML both ways), [`activity`]
 //!   (cards, files, system events), [`reactions`], [`palette`].
@@ -33,6 +34,7 @@ pub mod feed;
 pub mod group_picture;
 pub mod html;
 pub mod links;
+pub mod mail;
 pub mod media;
 pub mod palette;
 pub mod photos;

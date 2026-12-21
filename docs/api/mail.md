@@ -35,8 +35,18 @@ Graph lacks.
 Graph's push is webhooks, which need a public URL. Outlook web gets new
 mail from a SignalR hub instead. Headers on every call:
 `Authorization: Bearer <outlook.office.com token>` and
-`X-AnchorMailbox: PUID:<puid>@<tid>` (both claims of the token). Keep the
-cookies the first answer sets.
+`X-AnchorMailbox: PUID:<puid>@<tid>` (both claims of the token). Two
+things are not optional, though nothing fails without them (the channel
+comes up, the subscriptions say `SuccessfullyCreated`, and no message
+ever arrives):
+
+- **The cookies** each answer sets, sent back on every later request of
+  the channel: they keep it on the server that holds it. Without them not
+  even the folder counts come.
+- **A `TimeZoneContext`** in the subscription's header: without it the
+  folder counts come and the rows of the inbox do not.
+
+An empty POST (the negotiate) needs `Content-Length: 0`, or it is a 411.
 
 1. `POST https://outlook.office.com/owa/notificationchannel/negotiate?cid=<uuid>&UA=0&negotiateVersion=1`
    (empty body) → `{connectionId, connectionToken, availableTransports:
@@ -89,10 +99,21 @@ it was sent, within a second of the server receiving it. The row has
 enough (sender, subject, preview) for a desktop notification without
 asking Graph.
 
+## Outlook's first-contact tip
+
+A message from someone you rarely hear from starts with Outlook's own tip
+("You don't often get email from … Learn why this is important"): a table
+with a link to `aka.ms/LearnAboutSenderIdentification`, in `body`,
+`uniqueBody` and the first line of the preview. It is not what the sender
+wrote: the innermost table holding that link is cut, and the preview's
+first line.
+
 ## Plan
 
 - Graph for everything that reads or writes; the channel is only the
-  doorbell: on a row or hierarchy event, run the folder's delta.
+  doorbell: on a row event, read the inbox again (and the open thread).
+  Built (2026-12-21): `ttuyrmsh mail [--watch] [--open N]` and the GUI's
+  E-mail tab.
 - No channel (token refused, network): delta every 30–60 s.
 - Ids: Graph with `Prefer: IdType="ImmutableId"`; the channel's are the
   same bytes in standard base64.
