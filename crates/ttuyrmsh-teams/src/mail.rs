@@ -22,7 +22,7 @@ const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 pub const OUTLOOK_RESOURCE: &str = "https://outlook.office.com";
 const OWA: &str = "https://outlook.office.com/owa";
 /// What a thread's list reads of a message.
-const LIST: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,inferenceClassification,parentFolderId,isDraft,importance,flag";
+const LIST: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,inferenceClassification,parentFolderId,isDraft,importance,flag,categories";
 /// Folders in the order Outlook lists them, by their well-known names.
 pub const WELL_KNOWN: [&str; 6] = ["inbox", "drafts", "sentitems", "archive", "deleteditems", "junkemail"];
 /// Ids as Outlook web's channel gives them (and stable when a message moves).
@@ -36,6 +36,9 @@ pub struct Folder {
     pub well_known: Option<String>,
     pub unread: u32,
     pub total: u32,
+    /// 0 at the top; a folder inside another comes right after it, one deeper
+    pub depth: u32,
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -76,6 +79,8 @@ pub struct Mail {
     pub draft: bool,
     pub important: bool,
     pub flagged: bool,
+    /// Outlook's categories ("[e-mails] fit")
+    pub categories: Vec<String>,
     /// only what this message added (`uniqueBody`), HTML; empty in lists
     pub html: String,
 }
@@ -100,6 +105,7 @@ impl Mail {
             draft: v["isDraft"].as_bool().unwrap_or(false),
             important: v["importance"].as_str() == Some("high"),
             flagged: v["flag"]["flagStatus"].as_str() == Some("flagged"),
+            categories: v["categories"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             html: without_tip(v["uniqueBody"]["content"].as_str().or(v["body"]["content"].as_str()).unwrap_or("")),
         })
     }
@@ -253,23 +259,61 @@ fn folder_of(v: &Value, well_known: Option<&str>) -> Folder {
         well_known: well_known.map(str::to_string),
         unread: v["unreadItemCount"].as_u64().unwrap_or(0) as u32,
         total: v["totalItemCount"].as_u64().unwrap_or(0) as u32,
+        depth: 0,
+        parent: v["parentFolderId"].as_str().map(str::to_string),
     }
 }
 
-/// Your folders: the well-known ones in Outlook's order, then yours by name.
+/// Outlook's own folders that hold no mail you file.
+fn kept(v: &Value) -> bool {
+    let name = v["displayName"].as_str().unwrap_or("");
+    v["isHidden"].as_bool() != Some(true)
+        && !matches!(name, "Outbox" | "Caixa de Saída" | "Conversation History" | "Histórico de Conversa" | "Histórico de Conversas" | "RSS Feeds" | "Feeds RSS" | "RSS Subscriptions" | "Assinaturas RSS" | "Sync Issues" | "Problemas de Sincronização")
+}
+
+/// The folders inside `parent`, and theirs, depth first, by name.
+async fn children(http: &Client, token: &str, parent: &str, depth: u32) -> Vec<Folder> {
+    let Ok(v) = get(http, token, &format!("{GRAPH}/me/mailFolders/{parent}/childFolders?$top=100"), "reading mail folders").await else { return Vec::new() };
+    let mut kids: Vec<&Value> = v["value"].as_array().into_iter().flatten().filter(|v| kept(v)).collect();
+    kids.sort_by_key(|v| v["displayName"].as_str().unwrap_or("").to_lowercase());
+    let mut out = Vec::new();
+    for k in kids {
+        let mut f = folder_of(k, None);
+        f.depth = depth;
+        let id = f.id.clone();
+        out.push(f);
+        if depth < 3 && k["childFolderCount"].as_u64().unwrap_or(0) > 0 {
+            out.extend(Box::pin(children(http, token, &id, depth + 1)).await);
+        }
+    }
+    out
+}
+
+/// Your folders: the well-known ones in Outlook's order, then yours by
+/// name; each followed by the folders inside it (Inbox › Alerts…).
 pub async fn folders(http: &Client, token: &str) -> Result<Vec<Folder>> {
     let known = futures_util::future::join_all(WELL_KNOWN.iter().map(|w| async move {
-        get(http, token, &format!("{GRAPH}/me/mailFolders/{w}"), "reading a mail folder").await.ok().map(|v| folder_of(&v, Some(w)))
+        get(http, token, &format!("{GRAPH}/me/mailFolders/{w}"), "reading a mail folder").await.ok().map(|v| (folder_of(&v, Some(w)), v["childFolderCount"].as_u64().unwrap_or(0)))
     }))
     .await;
     let all = get(http, token, &format!("{GRAPH}/me/mailFolders?$top=100"), "reading the mail folders").await?;
-    let mut out: Vec<Folder> = known.into_iter().flatten().collect();
-    let mut mine: Vec<Folder> =
-        all["value"].as_array().into_iter().flatten().map(|v| folder_of(v, None)).filter(|f| !out.iter().any(|k| k.id == f.id)).collect();
-    // "Outbox", "Conversation History"…: Outlook's own, not mail you file
-    mine.retain(|f| !matches!(f.name.as_str(), "Outbox" | "Caixa de Saída" | "Conversation History" | "Histórico de Conversas" | "RSS Feeds" | "Feeds RSS" | "Sync Issues" | "Problemas de Sincronização"));
-    mine.sort_by_key(|f| f.name.to_lowercase());
-    out.extend(mine);
+    let mut top: Vec<(Folder, u64)> = known.into_iter().flatten().collect();
+    let mut mine: Vec<(Folder, u64)> = all["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| kept(v))
+        .map(|v| (folder_of(v, None), v["childFolderCount"].as_u64().unwrap_or(0)))
+        .filter(|(f, _)| !top.iter().any(|(k, _)| k.id == f.id))
+        .collect();
+    mine.sort_by_key(|(f, _)| f.name.to_lowercase());
+    top.extend(mine);
+    let kids = futures_util::future::join_all(top.iter().map(|(f, n)| async move { if *n > 0 { children(http, token, &f.id, 1).await } else { Vec::new() } })).await;
+    let mut out = Vec::new();
+    for ((f, _), k) in top.into_iter().zip(kids) {
+        out.push(f);
+        out.extend(k);
+    }
     Ok(out)
 }
 

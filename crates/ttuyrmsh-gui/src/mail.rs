@@ -39,6 +39,7 @@ pub struct FolderRow {
     well_known: Option<String>,
     unread: u32,
     total: u32,
+    depth: u32,
 }
 
 #[tauri::command]
@@ -48,7 +49,7 @@ pub async fn mail_folders(h: AppHandle) -> Result<Vec<FolderRow>, String> {
         .await
         .map_err(err)?
         .into_iter()
-        .map(|f| FolderRow { id: f.id, name: f.name, well_known: f.well_known, unread: f.unread, total: f.total })
+        .map(|f| FolderRow { id: f.id, name: f.name, well_known: f.well_known, unread: f.unread, total: f.total, depth: f.depth })
         .collect())
 }
 
@@ -58,6 +59,8 @@ pub struct ThreadRow {
     subject: String,
     /// who wrote, newest first, without you; you alone: the last sender
     people: Vec<String>,
+    /// their addresses, in the same order (for their photos)
+    emails: Vec<String>,
     ms: i64,
     count: usize,
     unread: usize,
@@ -69,6 +72,7 @@ pub struct ThreadRow {
     focused: bool,
     /// the last message is yours
     mine: bool,
+    categories: Vec<String>,
 }
 
 #[tauri::command]
@@ -79,15 +83,15 @@ pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>) -> R
         .into_iter()
         .map(|th| {
             let mine = th.last.from.email.eq_ignore_ascii_case(me());
-            let mut people: Vec<String> = th.people.iter().map(|p| p.name.clone()).collect();
-            if people.is_empty() {
-                // only you wrote (Sent Items): who it went to
-                people = th.last.to.iter().map(|p| p.name.clone()).collect();
-            }
+            // only you wrote (Sent Items): who it went to
+            let who = if th.people.is_empty() { &th.last.to } else { &th.people };
+            let people: Vec<String> = who.iter().map(|p| p.name.clone()).collect();
+            let emails: Vec<String> = who.iter().map(|p| p.email.clone()).collect();
             ThreadRow {
                 conversation: th.conversation,
                 subject: th.subject,
                 people,
+                emails,
                 ms: th.last.received.timestamp_millis(),
                 count: th.count,
                 unread: th.unread,
@@ -98,6 +102,7 @@ pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>) -> R
                 important: th.last.important,
                 focused: th.last.focused,
                 mine,
+                categories: th.last.categories.clone(),
             }
         })
         .collect())
@@ -170,7 +175,61 @@ pub(crate) fn mail_html(src: &str) -> String {
         .link_rel(Some("noopener noreferrer"))
         .clean(src)
         .to_string();
-    trim_blank(&clean)
+    trim_blank(&without_empty(&clean))
+}
+
+/// What is left of signatures, spacers and the pictures taken out: empty
+/// paragraphs, cells and tables, runs of line breaks.
+fn without_empty(html: &str) -> String {
+    const TAGS: [&str; 14] = ["p", "div", "span", "b", "strong", "i", "em", "u", "td", "th", "tr", "tbody", "thead", "table"];
+    let blank = |s: &str| {
+        let mut rest = s.trim();
+        loop {
+            let before = rest.len();
+            for b in ["&nbsp;", "<br>", "\u{a0}"] {
+                rest = rest.trim_start_matches(b).trim_start();
+            }
+            if rest.is_empty() {
+                return true;
+            }
+            if rest.len() == before {
+                return false;
+            }
+        }
+    };
+    let mut out = html.to_string();
+    loop {
+        let before = out.len();
+        for t in TAGS {
+            let (open, close) = (format!("<{t}>"), format!("</{t}>"));
+            let mut from = 0;
+            while let Some(i) = out[from..].find(&open).map(|i| i + from) {
+                let inner = i + open.len();
+                match out[inner..].find(&close) {
+                    Some(j) if !out[inner..inner + j].contains('<') || blank(&out[inner..inner + j]) => {
+                        if blank(&out[inner..inner + j]) {
+                            // a paragraph's place stays as one break between its neighbours
+                            let keep = if t == "p" || t == "div" { "<br>" } else { "" };
+                            out.replace_range(i..inner + j + close.len(), keep);
+                            from = i;
+                        } else {
+                            from = inner;
+                        }
+                    }
+                    _ => from = inner,
+                }
+            }
+        }
+        while out.contains("<br><br><br>") {
+            out = out.replace("<br><br><br>", "<br><br>");
+        }
+        while out.contains("<br>\n<br>\n<br>") {
+            out = out.replace("<br>\n<br>\n<br>", "<br>\n<br>");
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
 }
 
 /// Outlook's bodies end in empty paragraphs and line breaks.
@@ -278,5 +337,11 @@ mod tests {
             r#"<html><head><title>x</title><style>p{color:red}</style></head><body><p style="color:red">Oi <b>Ana</b></p><img src="https://track.er/p.gif"><table><tr><td>1</td></tr></table><a href="https://a.b/c" onclick="x()">link</a><p>&nbsp;</p><br></body></html>"#,
         );
         assert_eq!(html, r#"<p>Oi <b>Ana</b></p><table><tbody><tr><td>1</td></tr></tbody></table><a href="https://a.b/c" rel="noopener noreferrer">link</a>"#);
+    }
+
+    #[test]
+    fn a_signature_without_its_pictures_leaves_no_hole() {
+        let html = mail_html(r#"<p>Ciente!</p><p>&nbsp;</p><p>Atenciosamente,</p><div><br></div><table><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a"></span></td></tr></table><div><span>&nbsp;</span></div><p><br></p>"#);
+        assert_eq!(html, "<p>Ciente!</p><br><p>Atenciosamente,</p>");
     }
 }

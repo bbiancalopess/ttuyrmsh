@@ -109,18 +109,20 @@ MOCK = """
     switch (cmd) {
       case "chats": return data.chats;
       case "mail_folders": return [
-        { id: "F-inbox", name: "Caixa de Entrada", well_known: "inbox", unread: 2, total: 9 },
-        { id: "F-sent", name: "Itens Enviados", well_known: "sentitems", unread: 0, total: 40 },
-        { id: "F-arch", name: "Arquivo Morto", well_known: "archive", unread: 0, total: 120 },
-        { id: "F-del", name: "Itens Excluídos", well_known: "deleteditems", unread: 0, total: 3 },
-        { id: "F-proj", name: "Projetos", well_known: null, unread: 0, total: 12 }];
+        { id: "F-inbox", name: "Caixa de Entrada", well_known: "inbox", unread: 2, total: 9, depth: 0 },
+        { id: "F-follow", name: "⏰ Acompanhar", well_known: null, unread: 0, total: 30, depth: 1 },
+        { id: "F-err", name: "🪲 Erros", well_known: null, unread: 15, total: 80, depth: 1 },
+        { id: "F-sent", name: "Itens Enviados", well_known: "sentitems", unread: 0, total: 40, depth: 0 },
+        { id: "F-arch", name: "Arquivo Morto", well_known: "archive", unread: 0, total: 120, depth: 0 },
+        { id: "F-del", name: "Itens Excluídos", well_known: "deleteditems", unread: 8, total: 30, depth: 0 },
+        { id: "F-proj", name: "Projetos", well_known: null, unread: 0, total: 12, depth: 0 }];
       case "mail_threads": {
-        const n = Date.now(), r = (conversation, subject, people, ago, kw = {}) => Object.assign({ conversation, subject, people, ms: n - ago, count: 1, unread: 0, notice: false, preview: "", attachments: false, flagged: false, important: false, focused: true, mine: false }, kw);
+        const n = Date.now(), r = (conversation, subject, people, ago, kw = {}) => Object.assign({ conversation, subject, people, emails: people.map((p) => p.split(" ")[0].toLowerCase() + "@example.com"), ms: n - ago, count: 1, unread: 0, notice: false, preview: "", attachments: false, flagged: false, important: false, focused: true, mine: false, categories: [] }, kw);
         if (a.folder !== "F-inbox") return [r("c9", "Cronograma do trimestre", ["Caio Lima"], 9 * DAY_MS, { count: 3, preview: "Segue a versão final." })];
         return [
-          r("c1", "Orçamento 2027", ["Bia Rocha", "Ana Souza"], 20 * 60e3, { count: 4, unread: 1, preview: "Fechei os números de março, dá uma olhada na aba nova", attachments: true }),
+          r("c1", "Orçamento 2027", ["Bia Rocha", "Ana Souza"], 20 * 60e3, { count: 4, unread: 1, preview: "Fechei os números de março, dá uma olhada na aba nova", attachments: true, categories: ["[e-mails] fit"], important: true }),
           r("c2", "Seu código de verificação", ["Portal de Compras"], 50 * 60e3, { notice: true, unread: 1, preview: "Use 482913 para entrar. O código expira em 10 minutos." }),
-          r("c3", "Visita técnica na quinta", ["Caio Lima"], 3 * 3600e3, { count: 2, preview: "Pode ser às 14h?", mine: true, flagged: true }),
+          r("c3", "Visita técnica na quinta", ["Caio Lima"], 3 * 3600e3, { count: 2, preview: "Pode ser às 14h?", mine: true, flagged: true, categories: ["[e-mails] fit"] }),
           r("c4", "Novidades de dezembro", ["Boletim Lume"], 26 * 3600e3, { notice: true, preview: "As melhores dicas para fechar o ano" }),
           r("c5", "Acesso ao painel", ["Ana Souza"], 2 * DAY_MS, { preview: "Liberei seu usuário, testa e me avisa" }),
         ];

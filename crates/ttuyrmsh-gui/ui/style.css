@@ -1542,3 +1542,8 @@ body.mail-mode #chats, body.mail-mode #pinned-rows, body.mail-mode #chips, body.
 body.mail-mode #conv, body.mail-mode #empty, body.mail-mode #results, body.mail-mode #panel, body.mail-mode #side,
 body.mail-mode #new-chat, body.mail-mode #filter-btn, body.mail-mode #list-more { display: none !important; }
 body.mail-mode.with-side { grid-template-columns: var(--col-list) minmax(min(var(--min-conv), 100% - var(--min-list) - var(--min-agenda)), 1fr) var(--col-agenda); grid-template-areas: "list top agenda" "list conv agenda"; }
+.mail-list .prev .tag { display: inline-block; margin-right: 6px; padding: 0 4px; line-height: 14px; border: 1px solid var(--brand); border-radius: 3px; font-weight: 400; }
+.mail-list .bang { color: #c4314b; font-weight: 700; margin-right: 4px; }
+#mail-msgs .body > :last-child { margin-bottom: 0; }
+#mail-title .tag { margin-left: 10px; padding: 0 5px; font-size: 12px; font-weight: 400; vertical-align: 2px; color: var(--brand); border: 1px solid var(--brand); border-radius: 3px; }
+.conv-head #mail-avatar { width: 32px; height: 32px; margin-right: 8px; position: relative; }

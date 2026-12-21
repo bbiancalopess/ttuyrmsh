@@ -22,12 +22,17 @@ function mailSections() {
   const inbox = inboxOf();
   const out = [];
   if (inbox) {
-    out.push({ id: "inbox", name: inbox.name, folder: inbox.id, keep: (r) => !r.notice, icon: "envelope-simple" });
+    out.push({ id: "inbox", name: inbox.name, folder: inbox.id, keep: (r) => !r.notice, icon: "envelope-simple", f: inbox });
     out.push({ id: "notices", name: t("Notices"), folder: inbox.id, keep: (r) => r.notice, icon: "megaphone" });
   }
+  const known = { sentitems: "paper-plane-right", deleteditems: "trash" };
+  // the inbox's own folders (where rules file most mail) start open; the
+  // rest, folded until you open them
+  let underInbox = false;
   for (const f of mailbox.folders || []) {
+    if (!f.depth) underInbox = f.well_known === "inbox";
     if (f.well_known === "inbox" || f.well_known === "drafts") continue;
-    out.push({ id: f.id, name: f.name, folder: f.id, keep: () => true, icon: "folder-simple", lazy: true });
+    out.push({ id: f.id, name: f.name, folder: f.id, keep: () => true, icon: known[f.well_known] || "folder-simple", lazy: !underInbox, depth: f.depth, f });
   }
   return out;
 }
@@ -77,12 +82,16 @@ function mailRow(r, folder) {
   li.folder = folder;
   const who = r.people.length ? r.people[0] : t("You");
   const name = el("span", "name");
+  if (r.important) name.appendChild(el("span", "bang", "!"));
   name.appendChild(el("span", "t", r.subject));
   if (r.count > 1) name.appendChild(el("span", "count", ` ${r.count}`));
   if (r.attachments) name.appendChild(icon("paperclip"));
   if (r.flagged) name.appendChild(icon("flag"));
   const lead = r.mine ? t("You") : who;
-  li.append(avatar(r.notice ? r.subject : who, "one"), name, el("span", "when", listTime(r.ms)), el("span", "prev", `${lead}: ${r.preview}`));
+  const prev = el("span", "prev", r.preview.trim() ? `${lead}: ${r.preview}` : lead);
+  // Outlook's categories, as a chat's #tags
+  for (const c of r.categories) prev.prepend(el("span", "tag", c));
+  li.append(avatar(who, "one", null, r.emails[0]), name, el("span", "when", listTime(r.ms)), prev);
   return li;
 }
 
@@ -98,13 +107,17 @@ function drawMailList() {
     const rows = mailbox.threads.get(s.folder);
     const list = Array.isArray(rows) ? rows.filter(s.keep) : [];
     const shut = mailShut(s);
-    const unread = list.filter((r) => r.unread).length;
-    const head = el("li", "sec" + (shut ? " shut" : "") + (shut && unread ? " unread" : ""));
+    // as Outlook's: the folder's unread count, read or not (the inbox's
+    // split: what the rows say once read)
+    const counted = Array.isArray(rows) ? list.filter((r) => r.unread).length : 0;
+    const unread = s.id === "inbox" || s.id === "notices" ? counted || (s.id === "inbox" && !Array.isArray(rows) && s.f ? s.f.unread : 0) : s.f ? s.f.unread : counted;
+    const head = el("li", "sec" + (shut ? " shut" : "") + (unread ? " unread" : "") + (s.depth ? " sub" : ""));
+    if (s.depth) head.style.paddingLeft = `${s.depth * 14}px`;
     head.dataset.sec = s.id;
     head.appendChild(icon("caret-down"));
     head.appendChild(Object.assign(icon(s.icon), { classList: "ico own" }));
     head.appendChild(el("span", "t", s.name));
-    if (shut && unread) head.appendChild(el("b", "n", String(unread)));
+    if (unread) head.appendChild(el("b", "n", String(unread)));
     frag.appendChild(head);
     if (shut) continue;
     if (!Array.isArray(rows)) {
@@ -114,7 +127,11 @@ function drawMailList() {
       continue;
     }
     if (!list.length) frag.appendChild(el("li", "nothing", t("Nothing here")));
-    for (const r of list) frag.appendChild(mailRow(r, s.folder));
+    for (const r of list) {
+      const li = mailRow(r, s.folder);
+      if (s.depth) li.style.marginLeft = `${s.depth * 14}px`;
+      frag.appendChild(li);
+    }
   }
   ul.replaceChildren(frag);
 }
@@ -152,6 +169,14 @@ function setMailMode(on) {
   tellViewing();
 }
 
+// a link in an e-mail opens in your browser, not in the window
+$("mail-msgs").addEventListener("click", (e) => {
+  const a = e.target.closest("a[href]");
+  if (!a) return;
+  e.preventDefault();
+  invoke("open_url", { url: a.href }).catch((err) => toast(String(err)));
+});
+
 $("mode-chat").addEventListener("click", () => setMailMode(false));
 $("mode-mail").addEventListener("click", () => setMailMode(true));
 
@@ -178,8 +203,9 @@ async function openThread(r, folder) {
   $("mail-empty").hidden = true;
   $("mailconv").hidden = false;
   $("mail-title").textContent = r.subject;
+  for (const c of r.categories) $("mail-title").appendChild(el("span", "tag", c));
   $("mail-sub").textContent = r.people.join(", ");
-  $("mail-avatar").replaceWith(Object.assign(avatar(r.notice ? r.subject : r.people[0] || r.subject, "one"), { id: "mail-avatar" }));
+  $("mail-avatar").replaceWith(Object.assign(avatar(r.people[0] || r.subject, "one", null, r.emails[0]), { id: "mail-avatar" }));
   $("mail-msgs").replaceChildren(el("div", "nothing", t("Loading…")));
   tellViewing();
   let got;
@@ -220,7 +246,7 @@ function drawThread(got) {
     }
     people = now;
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
-    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: null, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
+    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
     row.classList.add("mail");
     row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
     if (m.attachments) row.querySelector(".bubble").appendChild(el("div", "mail-att", t("📎 Has attachments (open it in Outlook for now)")));
