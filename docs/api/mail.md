@@ -117,3 +117,15 @@ first line.
 - No channel (token refused, network): delta every 30–60 s.
 - Ids: Graph with `Prefer: IdType="ImmutableId"`; the channel's are the
   same bytes in standard base64.
+
+## Changing mail
+
+Graph's `$batch` (POST `/v1.0/$batch`, up to 20 requests) with, per message:
+`PATCH /me/messages/{id}` `{"isRead": bool}` or `{"flag": {"flagStatus":
+"flagged" | "notFlagged"}}`; `POST /me/messages/{id}/move`
+`{"destinationId": "<folder id or archive / deleteditems>"}` (Outlook's
+delete is a move to Deleted Items). With `Prefer: IdType="ImmutableId"` a
+message keeps its id when it moves. A thread in a folder is the folder's
+messages with its `conversationId`; "unread" marks only the newest, as
+Outlook. Checked live on a test mail: read, unread, flag, unflag, archive,
+back to the inbox, delete.

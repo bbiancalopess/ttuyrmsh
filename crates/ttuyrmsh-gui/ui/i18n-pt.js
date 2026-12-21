@@ -677,4 +677,9 @@ DICT.pt = {
   "{0} came into the e-mail": "{0} entrou no e-mail",
   "{0} left the e-mail": "{0} saiu do e-mail",
   "E-mails": "E-mails",
+  "Flag": "Sinalizar",
+  "Remove flag": "Remover sinalizador",
+  "Move to": "Mover para",
+  "Archive": "Arquivar",
+  "Archived": "Arquivado",
 };

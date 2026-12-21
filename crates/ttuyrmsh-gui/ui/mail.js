@@ -86,10 +86,134 @@ function mailSection(f, name) {
   };
 }
 
-// a mail section's menu: its icon (only here)
+// a mail section's menu: all read, its icon (only here)
 function mailSectionMenu(key, anchor) {
-  showMenu([{ icon: icons[key] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(key) }], anchor);
+  const f = (mailbox.folders || []).find((x) => "mail:" + x.id === key);
+  showMenu([
+    { icon: "checks", label: t("Mark all as read"), off: !f || !f.unread, act: () => allRead(f) },
+    "-",
+    { icon: icons[key] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(key) },
+  ], anchor);
 }
+
+async function allRead(f) {
+  const was = f.unread, rows = mailbox.threads.get(f.id);
+  const had = Array.isArray(rows) ? rows.map((r) => r.unread) : [];
+  f.unread = 0;
+  if (Array.isArray(rows)) for (const r of rows) r.unread = 0;
+  drawChats();
+  try {
+    await invoke("mail_all_read", { folder: f.id });
+  } catch (e) {
+    f.unread = was;
+    if (Array.isArray(rows)) rows.forEach((r, i) => (r.unread = had[i]));
+    drawChats();
+    toast(t("Couldn't save: {0}", { 0: e }));
+  }
+}
+
+// ---- looking after the inbox: a thread read or not, flagged, moved -------
+
+// where a thread can go: the sections' folders, and Archive
+function mailPlaces(from) {
+  const out = mailSections().map((m) => ({ id: m.key.slice(5), name: m.name }));
+  const arch = (mailbox.folders || []).find((x) => x.well_known === "archive");
+  if (arch && !out.some((x) => x.id === arch.id)) out.push({ id: arch.id, name: plainName(arch.name) });
+  return out.filter((x) => x.id !== from);
+}
+
+function mailMenu(li, anchor) {
+  const r = li.row, folder = li.folder;
+  showMenu([
+    r.unread ? { icon: "envelope-open", label: t("Mark as read"), act: () => mailDo(r, folder, "read") } : { icon: "envelope-simple", label: t("Mark as unread"), act: () => mailDo(r, folder, "unread") },
+    r.flagged ? { icon: "flag", label: t("Remove flag"), act: () => mailDo(r, folder, "unflag") } : { icon: "flag", label: t("Flag"), act: () => mailDo(r, folder, "flag") },
+    "-",
+    { icon: "folder-simple", label: t("Move to"), sub: () => mailPlaces(folder).map((p) => ({ icon: icons["mail:" + p.id] || "folder-simple", label: p.name, act: () => mailDo(r, folder, "move", p.id) })) },
+    { icon: "archive", label: t("Archive"), act: () => mailDo(r, folder, "archive") },
+    { icon: "trash", label: t("Delete"), danger: true, act: () => mailDo(r, folder, "delete") },
+  ], anchor);
+}
+
+// at once here, then in Outlook; the folder read again if it says no
+async function mailDo(r, folder, act, to) {
+  const f = (mailbox.folders || []).find((x) => x.id === folder);
+  const rows = mailbox.threads.get(folder);
+  const gone = act === "move" || act === "archive" || act === "delete";
+  if (act === "read" && r.unread) {
+    if (f) f.unread = Math.max(0, f.unread - r.unread);
+    r.unread = 0;
+  } else if (act === "unread" && !r.unread) {
+    if (f) f.unread += 1;
+    r.unread = 1;
+  } else if (act === "flag" || act === "unflag") r.flagged = act === "flag";
+  if (gone) {
+    if (Array.isArray(rows)) rows.splice(rows.indexOf(r), 1);
+    if (f) f.unread = Math.max(0, f.unread - r.unread);
+    // where it went: read again when opened
+    const dest = act === "move" ? to : act === "archive" ? (mailbox.folders || []).find((x) => x.well_known === "archive")?.id : null;
+    if (dest) {
+      mailbox.threads.delete(dest);
+      mailbox.paged.delete(dest);
+      const d = mailbox.folders.find((x) => x.id === dest);
+      if (d) d.unread += r.unread;
+    }
+    if (mailbox.open && mailbox.open.row.conversation === r.conversation) closeMail();
+  }
+  drawChats();
+  try {
+    await invoke("mail_act", { folder, conversation: r.conversation, act, to: to || null });
+    if (gone) toast(act === "delete" ? t("Deleted") : act === "archive" ? t("Archived") : t("Moved to {0}", [mailPlaces(null).find((p) => p.id === to)?.name || ""]));
+  } catch (e) {
+    toast(t("Couldn't save: {0}", { 0: e }));
+    loadThreads(folder, true);
+    loadFolders();
+  }
+}
+
+$("chats").addEventListener("contextmenu", (e) => {
+  const li = e.target.closest(".chat.mail");
+  if (!li) return;
+  e.preventDefault();
+  mailMenu(li, { x: e.clientX, y: e.clientY });
+});
+
+// a thread dragged onto a mail section's header goes to that folder
+let mailDrag = null; // {li, x0, y0, ghost, over}
+$("chats").addEventListener("pointerdown", (e) => {
+  const li = e.button === 0 && e.target.closest(".chat.mail");
+  if (li) mailDrag = { li, x0: e.clientX, y0: e.clientY };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!mailDrag) return;
+  if (!mailDrag.ghost) {
+    if (Math.hypot(e.clientX - mailDrag.x0, e.clientY - mailDrag.y0) < 8) return;
+    const g = el("div", "mail-ghost", mailDrag.li.row.subject);
+    document.body.appendChild(g);
+    mailDrag.ghost = g;
+    mailDrag.li.classList.add("lifted");
+    document.body.classList.add("sorting");
+  }
+  mailDrag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#chats > .sec[data-sec^="mail:"]');
+  const ok = under && under.dataset.sec !== "mail:" + mailDrag.li.folder ? under : null;
+  if (mailDrag.over !== ok) {
+    mailDrag.over?.classList.remove("drop-on");
+    ok?.classList.add("drop-on");
+    mailDrag.over = ok;
+  }
+});
+document.addEventListener("pointerup", () => {
+  if (!mailDrag) return;
+  const { li, ghost, over } = mailDrag;
+  mailDrag = null;
+  if (!ghost) return;
+  ghost.remove();
+  li.classList.remove("lifted");
+  over?.classList.remove("drop-on");
+  document.body.classList.remove("sorting");
+  addEventListener("click", (e) => e.stopPropagation(), { capture: true, once: true });
+  if (over) mailDo(li.row, li.folder, "move", over.dataset.sec.slice(5));
+});
 
 async function loadFolders() {
   try {

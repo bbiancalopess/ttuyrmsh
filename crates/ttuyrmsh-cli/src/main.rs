@@ -154,6 +154,10 @@ enum Cmd {
         /// with only what it added; it stays unread
         #[arg(long)]
         open: Option<usize>,
+        /// With --open: do this to that thread instead: read, unread, flag,
+        /// unflag, archive, delete, or move:<folder>
+        #[arg(long = "do", requires = "open")]
+        act: Option<String>,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -273,7 +277,7 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open } => mail(&http, &folder, top, watch, open).await,
+        Cmd::Mail { folder, top, watch, open, act } => mail(&http, &folder, top, watch, open, act).await,
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
         Cmd::Search { limit, server, words } => search(&http, &words.join(" "), limit, server).await,
@@ -708,7 +712,7 @@ async fn saved(http: &Client, only_due: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
-async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>) -> Result<()> {
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>) -> Result<()> {
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
@@ -718,6 +722,21 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
     let threads = mail::threads(&found, &me);
     if let Some(n) = open {
         let t = threads.get(n.saturating_sub(1)).context("no such thread")?;
+        if let Some(act) = act {
+            let what = match act.as_str() {
+                "read" => mail::Act::Read(true),
+                "unread" => mail::Act::Read(false),
+                "flag" => mail::Act::Flag(true),
+                "unflag" => mail::Act::Flag(false),
+                "archive" => mail::Act::Move("archive".into()),
+                "delete" => mail::Act::Delete,
+                a => mail::Act::Move(a.strip_prefix("move:").context("read, unread, flag, unflag, archive, delete or move:<folder>")?.to_string()),
+            };
+            let ids = mail::ids_in(http, &token, folder, &t.conversation).await?;
+            mail::act(http, &token, &ids, &what).await?;
+            println!("{act}: {} ({} message(s))", t.subject, ids.len());
+            return Ok(());
+        }
         println!("{} ({} messages)", t.subject, t.count);
         for m in mail::thread(http, &token, &t.conversation).await? {
             let text = html::to_plain(&m.html);

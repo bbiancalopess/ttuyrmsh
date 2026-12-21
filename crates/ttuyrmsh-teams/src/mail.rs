@@ -339,20 +339,82 @@ pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Ve
 
 /// Marks messages read (only you see it; Outlook shows it too).
 pub async fn mark_read(http: &Client, token: &str, ids: &[String]) -> Result<()> {
-    for id in ids {
-        let resp = http
-            .patch(format!("{GRAPH}/me/messages/{}", urlencode(id)))
-            .bearer_auth(token)
-            .header("Prefer", IMMUTABLE)
-            .json(&json!({ "isRead": true }))
-            .send()
-            .await
-            .context("marking mail read")?;
-        if !resp.status().is_success() {
-            bail!("marking mail read: {}", resp.status());
+    act(http, token, ids, &Act::Read(true)).await
+}
+
+/// What can be done to mail, as Outlook does it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Act {
+    Read(bool),
+    Flag(bool),
+    /// To a folder, by id or Outlook's name for it ("archive").
+    Move(String),
+    /// To Deleted Items, as Outlook's delete.
+    Delete,
+}
+
+impl Act {
+    fn request(&self, id: &str) -> Value {
+        let url = format!("/me/messages/{}", urlencode(id));
+        let headers = json!({ "Content-Type": "application/json", "Prefer": IMMUTABLE });
+        match self {
+            Act::Read(r) => json!({ "method": "PATCH", "url": url, "headers": headers, "body": { "isRead": r } }),
+            Act::Flag(f) => json!({ "method": "PATCH", "url": url, "headers": headers, "body": { "flag": { "flagStatus": if *f { "flagged" } else { "notFlagged" } } } }),
+            Act::Move(to) => json!({ "method": "POST", "url": format!("{url}/move"), "headers": headers, "body": { "destinationId": to } }),
+            Act::Delete => json!({ "method": "POST", "url": format!("{url}/move"), "headers": headers, "body": { "destinationId": "deleteditems" } }),
+        }
+    }
+}
+
+/// Does `what` to each message, twenty to a request (Graph's batch).
+pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Result<()> {
+    for chunk in ids.chunks(20) {
+        let requests: Vec<Value> = chunk
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut r = what.request(id);
+                r["id"] = json!(i.to_string());
+                r
+            })
+            .collect();
+        let resp = http.post(format!("{GRAPH}/$batch")).bearer_auth(token).json(&json!({ "requests": requests })).send().await.context("changing mail")?;
+        let status = resp.status();
+        let v: Value = resp.json().await.context("changing mail")?;
+        if !status.is_success() {
+            bail!("changing mail: {status} {}", v["error"]["message"].as_str().unwrap_or(""));
+        }
+        if let Some(bad) = v["responses"].as_array().into_iter().flatten().find(|r| r["status"].as_u64().is_none_or(|s| s >= 300)) {
+            bail!("changing mail: {} {}", bad["status"], bad["body"]["error"]["message"].as_str().unwrap_or(""));
         }
     }
     Ok(())
+}
+
+/// The ids of a thread's messages in one folder (what Outlook moves when
+/// you move a conversation there).
+pub async fn ids_in(http: &Client, token: &str, folder: &str, conversation: &str) -> Result<Vec<String>> {
+    let filter = format!("conversationId eq '{}'", conversation.replace('\'', "''"));
+    let mut url = url::Url::parse(&format!("{GRAPH}/me/mailFolders/{folder}/messages"))?;
+    url.query_pairs_mut().append_pair("$filter", &filter).append_pair("$select", "id").append_pair("$top", "100");
+    let v = get(http, token, url.as_str(), "reading a mail thread").await?;
+    Ok(v["value"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect())
+}
+
+/// The ids of a folder's unread messages (at most `cap`).
+pub async fn unread_in(http: &Client, token: &str, folder: &str, cap: usize) -> Result<Vec<String>> {
+    let mut url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$filter=isRead%20eq%20false&$select=id&$top=100");
+    let mut out = Vec::new();
+    while out.len() < cap {
+        let v = get(http, token, &url, "reading unread mail").await?;
+        out.extend(v["value"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)));
+        match v["@odata.nextLink"].as_str() {
+            Some(next) => url = next.to_string(),
+            None => break,
+        }
+    }
+    out.truncate(cap);
+    Ok(out)
 }
 
 fn urlencode(s: &str) -> String {
@@ -599,6 +661,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acts_as_graph_requests() {
+        assert_eq!(Act::Read(false).request("a/b")["body"]["isRead"], false);
+        assert_eq!(Act::Read(false).request("a/b")["url"], "/me/messages/a%2Fb");
+        assert_eq!(Act::Flag(true).request("x")["body"]["flag"]["flagStatus"], "flagged");
+        let m = Act::Move("archive".into()).request("x");
+        assert_eq!((m["method"].as_str(), m["url"].as_str(), m["body"]["destinationId"].as_str()), (Some("POST"), Some("/me/messages/x/move"), Some("archive")));
+        assert_eq!(Act::Delete.request("x")["body"]["destinationId"], "deleteditems");
+    }
 
     fn mail(id: &str, conv: &str, from: &str, subject: &str, at: i64) -> Mail {
         Mail {

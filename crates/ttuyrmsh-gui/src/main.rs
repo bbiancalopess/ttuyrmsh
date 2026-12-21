@@ -829,6 +829,8 @@ fn main() {
             mail::mail_folders,
             mail::mail_threads,
             mail::mail_thread,
+            mail::mail_act,
+            mail::mail_all_read,
             people::people_search,
             people::presence,
             people::profile,

@@ -677,4 +677,9 @@ DICT.es = {
   "{0} came into the e-mail": "{0} entró en el correo",
   "{0} left the e-mail": "{0} salió del correo",
   "E-mails": "Correos",
+  "Flag": "Marcar",
+  "Remove flag": "Quitar marca",
+  "Move to": "Mover a",
+  "Archive": "Archivar",
+  "Archived": "Archivado",
 };

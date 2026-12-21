@@ -126,6 +126,38 @@ pub struct MailRow {
 
 /// A thread, oldest first; what was unread is marked read (as opening it
 /// in Outlook does).
+/// Something done to a thread in a folder: "read", "unread", "flag",
+/// "unflag", "delete", "archive" or "move" (`to`: a folder's id).
+#[tauri::command]
+pub async fn mail_act(h: AppHandle, folder: String, conversation: String, act: String, to: Option<String>) -> Result<(), String> {
+    let what = match act.as_str() {
+        "read" => mail::Act::Read(true),
+        "unread" => mail::Act::Read(false),
+        "flag" => mail::Act::Flag(true),
+        "unflag" => mail::Act::Flag(false),
+        "delete" => mail::Act::Delete,
+        "archive" => mail::Act::Move("archive".into()),
+        "move" => mail::Act::Move(to.filter(|t| !t.is_empty()).ok_or("no folder to move it to")?),
+        other => return Err(format!("unknown: {other}")),
+    };
+    let (b, t) = token(&h).await?;
+    let mut ids = mail::ids_in(&b.http, &t, &folder, &conversation).await.map_err(err)?;
+    // "unread": the newest one, as Outlook does
+    if what == mail::Act::Read(false) {
+        ids.truncate(1);
+    }
+    mail::act(&b.http, &t, &ids, &what).await.map_err(err)
+}
+
+/// Every message in a folder read.
+#[tauri::command]
+pub async fn mail_all_read(h: AppHandle, folder: String) -> Result<usize, String> {
+    let (b, t) = token(&h).await?;
+    let ids = mail::unread_in(&b.http, &t, &folder, 2000).await.map_err(err)?;
+    mail::act(&b.http, &t, &ids, &mail::Act::Read(true)).await.map_err(err)?;
+    Ok(ids.len())
+}
+
 #[tauri::command]
 pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailRow>, String> {
     let (b, t) = token(&h).await?;

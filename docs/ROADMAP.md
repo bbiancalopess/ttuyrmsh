@@ -63,6 +63,15 @@ screen lives in memory.
   a line with only what it added (`uniqueBody`). Outlook's categories
   wait: tags will be one thing for chats and mail. Read only so far. Live
   tests send mail only between the user's own two addresses.
+  Next, in this order (the user, 2026-12-21): (1) look after the inbox
+  from here: move (also by dragging to a mail section), archive, read or
+  unread, flag, delete, all read in a section; (4) pictures always shown,
+  read receipts do not matter; (5) the quoted history always, each quoted
+  message its own line in the thread, as complete as it can be; (2) answer
+  in our message box, with To, Cc and Bcc lines in a mail conversation,
+  and forward; (3) the list's filters and the search over mail too; (7)
+  mail in Activity and an unread count; (8) the TUI. Tags shared with
+  chats can wait.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs
