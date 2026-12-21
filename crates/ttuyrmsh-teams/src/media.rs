@@ -157,6 +157,18 @@ pub async fn fetch_image_as(http: &Client, session: &Session, url: &str, key: &s
     Ok(path)
 }
 
+/// Keeps an image we already have (a mail's inline picture) under `key`,
+/// where [`kept_image`] finds it.
+pub fn keep_image(key: &str, bytes: &[u8], content_type: Option<&str>) -> Result<PathBuf> {
+    if bytes.len() > MAX_BYTES {
+        bail!("image too big (over {} MB)", MAX_BYTES / 1024 / 1024);
+    }
+    let name = hex(&Sha256::digest(key.as_bytes())[..12]);
+    let path = image_dir()?.join(format!("{name}.{}", extension(content_type, "")));
+    crate::session::write_private(&path, bytes)?;
+    Ok(path)
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

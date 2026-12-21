@@ -179,7 +179,7 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
             sender: m.from.name.clone(),
             email: m.from.email.clone(),
             ms: m.received.timestamp_millis(),
-            html: mail_html(&m.html),
+            html: with_pictures(&mail_html(&m.html), &m.id),
             to: names(&m.to),
             cc: names(&m.cc),
             subject: m.subject,
@@ -196,18 +196,70 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
 pub(crate) fn mail_html(src: &str) -> String {
     let tags: HashSet<&str> = [
         "a", "b", "strong", "i", "em", "u", "s", "strike", "del", "p", "br", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3",
-        "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "sub", "sup", "small",
+        "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "sub", "sup", "small", "img",
     ]
     .into_iter()
     .collect();
     let clean = ammonia::Builder::default()
         .tags(tags)
+        .add_tag_attributes("img", ["src", "alt", "width", "height"])
         .clean_content_tags(["script", "style", "head", "title"].into_iter().collect())
-        .url_schemes(["http", "https", "mailto"].into_iter().collect())
+        .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
         .link_rel(Some("noopener noreferrer"))
         .clean(src)
         .to_string();
     trim_blank(&without_empty(&clean))
+}
+
+/// The pictures of message `id` through the app's own scheme: one from
+/// the web fetched by us (`media://`), one sent with it (`cid:`) from its
+/// attachments. Always shown: whether you opened it is no secret to keep.
+pub(crate) fn with_pictures(html: &str, id: &str) -> String {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<img ") {
+        let (before, tag) = rest.split_at(i);
+        out.push_str(before);
+        let end = tag.find('>').map_or(tag.len(), |e| e + 1);
+        let (tag, after) = tag.split_at(end);
+        let src = tag.split_once(" src=\"").and_then(|(_, s)| s.split_once('"')).map(|(s, _)| s.replace("&amp;", "&"));
+        let to = match src.as_deref() {
+            Some(s) if s.starts_with("cid:") => Some(format!("{}/mailcid/{}/{}", crate::media_base(), b64(id), b64(&s[4..]))),
+            Some(s) if s.starts_with("https://") || s.starts_with("http://") => Some(crate::media_url(s)),
+            _ => None,
+        };
+        if let (Some(src), Some(to)) = (src, to) {
+            let old = format!(" src=\"{}\"", src.replace('&', "&amp;"));
+            out.push_str(&tag.replacen(&old, &format!(" src=\"{to}\" loading=\"lazy\""), 1));
+        } else {
+            out.push_str(tag);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A picture sent with a message (`media://localhost/mailcid/…`): read
+/// from its attachments once, then kept with the other images.
+pub(crate) async fn inline_picture(h: &AppHandle, id: &str, cid: &str) -> Option<std::path::PathBuf> {
+    use ttuyrmsh_core::media;
+    let key = |c: &str| format!("mailcid:{id}:{c}");
+    if let Some(p) = media::kept_image(&key(cid)) {
+        return Some(p);
+    }
+    let (b, t) = token(h).await.ok()?;
+    let parts = mail::inline_parts(&b.http, &t, id).await.map_err(|e| eprintln!("ttuyrmsh-gui: a mail's pictures: {e}")).ok()?;
+    let mut found = None;
+    for (c, ty, bytes) in parts {
+        let Ok(p) = media::keep_image(&key(&c), &bytes, Some(&ty)) else { continue };
+        if c == cid {
+            found = Some(p);
+        }
+    }
+    found
 }
 
 /// What is left of signatures, spacers and the pictures taken out: empty
@@ -364,16 +416,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mail_html_keeps_text_and_tables_not_pictures_or_styles() {
+    fn mail_html_keeps_text_tables_and_pictures_not_styles() {
         let html = mail_html(
-            r#"<html><head><title>x</title><style>p{color:red}</style></head><body><p style="color:red">Oi <b>Ana</b></p><img src="https://track.er/p.gif"><table><tr><td>1</td></tr></table><a href="https://a.b/c" onclick="x()">link</a><p>&nbsp;</p><br></body></html>"#,
+            r#"<html><head><title>x</title><style>p{color:red}</style></head><body><p style="color:red">Oi <b>Ana</b></p><img src="https://a.b/p.gif" onerror="x()"><table><tr><td>1</td></tr></table><a href="https://a.b/c" onclick="x()">link</a><p>&nbsp;</p><br></body></html>"#,
         );
-        assert_eq!(html, r#"<p>Oi <b>Ana</b></p><table><tbody><tr><td>1</td></tr></tbody></table><a href="https://a.b/c" rel="noopener noreferrer">link</a>"#);
+        assert_eq!(html, r#"<p>Oi <b>Ana</b></p><img src="https://a.b/p.gif"><table><tbody><tr><td>1</td></tr></tbody></table><a href="https://a.b/c" rel="noopener noreferrer">link</a>"#);
     }
 
     #[test]
-    fn a_signature_without_its_pictures_leaves_no_hole() {
-        let html = mail_html(r#"<p>Ciente!</p><p>&nbsp;</p><p>Atenciosamente,</p><div><br></div><table><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a"></span></td></tr></table><div><span>&nbsp;</span></div><p><br></p>"#);
-        assert_eq!(html, "<p>Ciente!</p><br><p>Atenciosamente,</p>");
+    fn a_signature_keeps_its_pictures_and_loses_its_holes() {
+        let html = mail_html(r#"<p>Ciente!</p><p>&nbsp;</p><p>Atenciosamente,</p><div><br></div><table><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a@b"></span></td></tr></table><div><span>&nbsp;</span></div><p><br></p>"#);
+        assert_eq!(html, r#"<p>Ciente!</p><br><p>Atenciosamente,</p><br><table><tbody><tr><td><img src="https://x/logo.png"></td><td><span><img src="cid:a@b"></span></td></tr></tbody></table>"#);
+    }
+
+    #[test]
+    fn pictures_go_through_our_own_scheme() {
+        use base64::Engine;
+        let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+        let html = with_pictures(r#"<p>x</p><img src="cid:a@b" alt="logo"><img src="https://x/y?a=1&amp;b=2"><img src="data:x">"#, "M1");
+        let base = crate::media_base();
+        assert_eq!(
+            html,
+            format!(r#"<p>x</p><img src="{base}/mailcid/{}/{}" loading="lazy" alt="logo"><img src="{}" loading="lazy"><img src="data:x">"#, b64("M1"), b64("a@b"), crate::media_url("https://x/y?a=1&b=2"))
+        );
     }
 }

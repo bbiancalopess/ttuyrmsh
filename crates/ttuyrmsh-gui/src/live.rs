@@ -1484,6 +1484,12 @@ pub async fn media_response(h: &AppHandle, path: &str) -> tauri::http::Response<
     if let Some(url) = path.strip_prefix("/group/").and_then(|u| B64.decode(u).ok()).and_then(|v| String::from_utf8(v).ok()) {
         return photo(group_picture(h, &url).await);
     }
+    if let Some(rest) = path.strip_prefix("/mailcid/") {
+        let dec = |s: &str| B64.decode(s).ok().and_then(|v| String::from_utf8(v).ok());
+        let Some((id, cid)) = rest.split_once('/').and_then(|(i, c)| Some((dec(i)?, dec(c)?))) else { return fail(400) };
+        let Some(file) = crate::mail::inline_picture(h, &id, &cid).await else { return fail(404) };
+        return kept_file(&file);
+    }
     if let Some(file) = path.strip_prefix("/pasted/") {
         let Some(bytes) = crate::paste::kept(file) else { return fail(404) };
         let kind = ttuyrmsh_core::upload::image_kind(&bytes).unwrap_or("png");
@@ -1523,7 +1529,11 @@ pub async fn media_response(h: &AppHandle, path: &str) -> tauri::http::Response<
         let Ok(file) = media::fetch_image(&b.http, &s, &url).await else { return fail(502) };
         file
     };
-    let Ok(bytes) = std::fs::read(&file) else { return fail(500) };
+    kept_file(&file)
+}
+
+fn kept_file(file: &std::path::Path) -> tauri::http::Response<Vec<u8>> {
+    let Ok(bytes) = std::fs::read(file) else { return tauri::http::Response::builder().status(500).body(Vec::new()).unwrap() };
     let ty = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "png" => "image/png",
         "gif" => "image/gif",

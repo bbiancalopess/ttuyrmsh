@@ -337,6 +337,24 @@ pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Ve
     Ok(out)
 }
 
+/// A message's pictures shown in its body (`cid:` in it): content id
+/// (without its <>), type and bytes.
+pub async fn inline_parts(http: &Client, token: &str, id: &str) -> Result<Vec<(String, String, Vec<u8>)>> {
+    use base64::Engine;
+    let v = get(http, token, &format!("{GRAPH}/me/messages/{}/attachments", urlencode(id)), "reading a mail's pictures").await?;
+    Ok(v["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| a["isInline"].as_bool() == Some(true) || a["contentId"].is_string())
+        .filter_map(|a| {
+            let cid = a["contentId"].as_str()?.trim_matches(['<', '>']).to_string();
+            let bytes = base64::engine::general_purpose::STANDARD.decode(a["contentBytes"].as_str()?).ok()?;
+            Some((cid, a["contentType"].as_str().unwrap_or("image/png").to_string(), bytes))
+        })
+        .collect())
+}
+
 /// Marks messages read (only you see it; Outlook shows it too).
 pub async fn mark_read(http: &Client, token: &str, ids: &[String]) -> Result<()> {
     act(http, token, ids, &Act::Read(true)).await

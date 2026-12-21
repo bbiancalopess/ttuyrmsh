@@ -129,3 +129,13 @@ message keeps its id when it moves. A thread in a folder is the folder's
 messages with its `conversationId`; "unread" marks only the newest, as
 Outlook. Checked live on a test mail: read, unread, flag, unflag, archive,
 back to the inbox, delete.
+
+## Pictures
+
+Always shown (the user does not mind senders seeing it was opened). A
+picture from the web goes through the app's own `media://` scheme, fetched
+by us without any token, as chats' link previews. One sent with the
+message (`<img src="cid:…">`) is among its attachments:
+`GET /me/messages/{id}/attachments` gives each `contentId` (between <>) and
+`contentBytes` (base64); kept in the private image folder under
+`mailcid:<message id>:<content id>`.
