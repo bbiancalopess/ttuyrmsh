@@ -92,6 +92,19 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_start ON events (start);";
 
+/// E-mail as Outlook has it, folder by folder: each message's list fields
+/// (Graph's JSON), kept up to date by its folder's changes (delta, its
+/// link in `meta` as "mail_delta:<folder>"). The list reads from here a
+/// page at a time. Made when missing.
+const MAIL_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS mail (
+    id       TEXT PRIMARY KEY,
+    folder   TEXT NOT NULL,
+    received INTEGER NOT NULL,
+    raw      BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mail_folder ON mail (folder, received);";
+
 /// What only you see, by chat: your talkback lines to Claude ("me"),
 /// Claude's ("claude") and replies drafted for you ("draft"), from the TUI
 /// or from an agent through `ttuyrmsh mcp`. Never sent. Made when missing.
@@ -326,6 +339,7 @@ impl Cache {
         }
         conn.execute_batch(SEARCH_SCHEMA)?;
         conn.execute_batch(EVENTS_SCHEMA)?;
+        conn.execute_batch(MAIL_SCHEMA)?;
         conn.execute_batch(PRIVATE_SCHEMA)?;
         // frames came after the private lines
         let has_frame: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('private') WHERE name = 'frame'", [], |r| r.get::<_, i64>(0))? > 0;
@@ -541,6 +555,47 @@ impl Cache {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Mail messages as Graph sent them: (id, folder, received ms, JSON);
+    /// the latest wins (a message moved is in its new folder).
+    pub fn put_mail(&self, mails: &[(String, String, i64, Value)]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (id, folder, received, raw) in mails {
+            tx.execute("INSERT OR REPLACE INTO mail (id, folder, received, raw) VALUES (?1, ?2, ?3, ?4)", params![id, folder, received, pack(raw)])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// These messages are gone from `folder` (deleted, or moved away).
+    pub fn drop_mail(&self, folder: &str, ids: &[String]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM mail WHERE id = ?1 AND folder = ?2", params![id, folder])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A folder forgotten: read again from nothing.
+    pub fn forget_mail(&self, folder: &str) -> Result<()> {
+        self.conn().execute("DELETE FROM mail WHERE folder = ?1", [folder])?;
+        Ok(())
+    }
+
+    /// A folder's stored messages, the newest first.
+    pub fn mail_in(&self, folder: &str) -> Result<Vec<Value>> {
+        let conn = self.conn();
+        let mut st = conn.prepare("SELECT raw FROM mail WHERE folder = ?1 ORDER BY received DESC")?;
+        let rows = st.query_map([folder], |r| r.get::<_, Vec<u8>>(0))?;
+        let mut out = Vec::new();
+        for raw in rows {
+            out.push(serde_json::from_slice(&unpack(&raw?)?)?);
+        }
+        Ok(out)
+    }
+
     /// The stored events that overlap `[from, to)` (ms), by start.
     pub fn events(&self, from: i64, to: i64) -> Result<Vec<Value>> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -735,6 +790,11 @@ impl Cache {
             .conn()
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .optional()?)
+    }
+
+    pub fn del_meta(&self, key: &str) -> Result<()> {
+        self.conn().execute("DELETE FROM meta WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
@@ -1189,5 +1249,23 @@ mod tests {
         }
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mail_is_kept_by_folder_the_newest_first() {
+        let dir = std::env::temp_dir().join(format!("ttuyrmsh-mail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = Cache::open(&dir.join("c.db")).unwrap();
+        let m = |id: &str| serde_json::json!({ "id": id });
+        c.put_mail(&[("a".into(), "F".into(), 1, m("a")), ("b".into(), "F".into(), 3, m("b")), ("c".into(), "G".into(), 2, m("c"))]).unwrap();
+        let ids = |f: &str| c.mail_in(f).unwrap().iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids("F"), ["b", "a"]);
+        // moved: in its new folder only
+        c.put_mail(&[("a".into(), "G".into(), 1, m("a"))]).unwrap();
+        assert_eq!(ids("F"), ["b"]);
+        c.drop_mail("G", &["c".into()]).unwrap();
+        assert_eq!(ids("G"), ["a"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

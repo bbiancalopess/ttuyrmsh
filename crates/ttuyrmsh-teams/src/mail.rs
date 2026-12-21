@@ -13,7 +13,7 @@ pub mod history;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use rand::RngCore;
@@ -341,6 +341,52 @@ pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip
     let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$skip={skip}&$orderby=receivedDateTime%20desc&$select={LIST}");
     let v = get(http, token, &url, "reading the mail").await?;
     Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).collect())
+}
+
+/// A folder's changes since its link (Graph's delta): messages new or
+/// changed (their list fields), and the ids gone (deleted or moved away).
+/// `next`: more of this round; `done`: the link for the next round.
+#[derive(Default, Debug)]
+pub struct Changes {
+    pub changed: Vec<Value>,
+    pub gone: Vec<String>,
+    pub next: Option<String>,
+    pub done: Option<String>,
+}
+
+/// Where a folder's changes start (everything in it, the first time).
+pub fn changes_from(folder: &str) -> String {
+    format!("{GRAPH}/me/mailFolders/{folder}/messages/delta?$select={LIST}")
+}
+
+/// One page of a folder's changes, from `link` (`changes_from`, or a
+/// `next`/`done` of the last page).
+pub async fn changes(http: &Client, token: &str, link: &str) -> Result<Changes> {
+    let r = crate::graph::send(http.get(link).bearer_auth(token).header("Prefer", "odata.maxpagesize=100")).await?;
+    let status = r.status();
+    if !status.is_success() {
+        let body = r.text().await.unwrap_or_default();
+        return Err(anyhow!("reading a folder's changes: {status} {}", body.chars().take(300).collect::<String>()));
+    }
+    let v: Value = r.json().await?;
+    let mut out = Changes { next: v["@odata.nextLink"].as_str().map(str::to_string), done: v["@odata.deltaLink"].as_str().map(str::to_string), ..Default::default() };
+    for m in v["value"].as_array().into_iter().flatten() {
+        if m.get("@removed").is_some() {
+            if let Some(id) = m["id"].as_str() {
+                out.gone.push(id.to_string());
+            }
+        } else {
+            out.changed.push(m.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The newest messages of a folder as Graph sends them (for the cache).
+pub async fn newest_raw(http: &Client, token: &str, folder: &str, top: usize) -> Result<Vec<Value>> {
+    let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$orderby=receivedDateTime%20desc&$select={LIST}");
+    let v = get(http, token, &url, "reading the mail").await?;
+    Ok(v["value"].as_array().cloned().unwrap_or_default())
 }
 
 /// Messages with these words anywhere (sender, subject, text,

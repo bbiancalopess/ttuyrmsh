@@ -77,11 +77,95 @@ pub struct ThreadRow {
     folder: String,
 }
 
+/// A folder's threads, the newest first, from the disk cache (`mail_sync`
+/// keeps it): `top` of them from `skip`. Nothing asked of the network.
 #[tauri::command]
 pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip: Option<usize>) -> Result<Vec<ThreadRow>, String> {
-    let (b, t) = token(&h).await?;
-    let found = mail::messages(&b.http, &t, &folder, top.unwrap_or(80).min(200), skip.unwrap_or(0)).await.map_err(err)?;
-    Ok(rows(&found))
+    token(&h).await?; // your address, for whose lines are yours
+    let app = h.state::<App>();
+    let found: Vec<mail::Mail> = app.cache.mail_in(&folder).map_err(err)?.iter().filter_map(mail::Mail::from_graph).collect();
+    Ok(rows(&found).into_iter().skip(skip.unwrap_or(0)).take(top.unwrap_or(80)).collect())
+}
+
+/// What `mail_sync` did: whether the folder changed, and whether it is
+/// all read (false: call again for more).
+#[derive(Serialize)]
+pub struct Synced {
+    changed: bool,
+    done: bool,
+}
+
+/// Folders being read now: one reader a folder.
+static SYNCING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A folder's changes into the disk cache, a few pages at a time: the
+/// first time its newest messages first (to show at once), then all of it
+/// (Graph's delta); after that only what changed.
+#[tauri::command]
+pub async fn mail_sync(h: AppHandle, folder: String) -> Result<Synced, String> {
+    {
+        let mut on = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
+        if on.contains(&folder) {
+            return Ok(Synced { changed: false, done: true });
+        }
+        on.push(folder.clone());
+    }
+    let out = sync(&h, &folder).await;
+    SYNCING.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| f != &folder);
+    out
+}
+
+async fn sync(h: &AppHandle, folder: &str) -> Result<Synced, String> {
+    let (b, t) = token(h).await?;
+    let app = h.state::<App>();
+    let key = format!("mail_delta:{folder}");
+    let put = |raws: &[serde_json::Value]| {
+        let rows: Vec<(String, String, i64, serde_json::Value)> = raws
+            .iter()
+            .filter_map(|v| {
+                let id = v["id"].as_str()?.to_string();
+                let at = v["receivedDateTime"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map_or(0, |d| d.timestamp_millis());
+                Some((id, folder.to_string(), at, v.clone()))
+            })
+            .collect();
+        app.cache.put_mail(&rows).map_err(err)
+    };
+    let link = app.cache.meta(&key).ok().flatten();
+    let mut changed = false;
+    let mut link = match link {
+        Some(l) => l,
+        None => {
+            // the first time: what is newest, to show now; then the rest
+            app.cache.forget_mail(folder).map_err(err)?;
+            put(&mail::newest_raw(&b.http, &t, folder, 50).await.map_err(err)?)?;
+            changed = true;
+            mail::changes_from(folder)
+        }
+    };
+    for _ in 0..8 {
+        let page = match mail::changes(&b.http, &t, &link).await {
+            Ok(p) => p,
+            // an old link the server no longer knows: from nothing again
+            Err(e) if format!("{e:#}").contains("410") || format!("{e:#}").contains("SyncStateNotFound") || format!("{e:#}").contains("SyncStateInvalid") => {
+                let _ = app.cache.del_meta(&key);
+                return Err(err(e));
+            }
+            Err(e) => return Err(err(e)),
+        };
+        if !page.changed.is_empty() || !page.gone.is_empty() {
+            changed = true;
+        }
+        put(&page.changed)?;
+        app.cache.drop_mail(folder, &page.gone).map_err(err)?;
+        if let Some(done) = page.done {
+            app.cache.set_meta(&key, &done).map_err(err)?;
+            return Ok(Synced { changed, done: true });
+        }
+        let Some(next) = page.next else { break };
+        app.cache.set_meta(&key, &next).map_err(err)?;
+        link = next;
+    }
+    Ok(Synced { changed, done: false })
 }
 
 #[tauri::command]

@@ -21,7 +21,6 @@ const mailbox = {
   open: null, // {row, folder}
 };
 
-const MAIL_PAGE = 60;
 // rows a folder shows at first, and more each "Show more"
 const MAIL_SHOWN = 15;
 // Outlook's own folders, not where you file mail (with what is inside them)
@@ -93,14 +92,10 @@ function mailSection(f, name) {
       for (const r of rows.slice(0, n)) ul.appendChild(mailRow(r, f.id));
       const p = mailbox.paged.get(f.id);
       if (p && p.busy) ul.appendChild(el("li", "nothing", t("Loading…")));
-      else if (rows.length > n || (p && !p.done && rows.length)) {
+      else if (p && p.more) {
         const li = el("li", "more-rows");
         const b = el("button", "link", t("Show more"));
-        b.addEventListener("click", () => {
-          mailbox.shown.set(f.id, n + MAIL_SHOWN);
-          if (rows.length < n + MAIL_SHOWN) moreThreads(f.id);
-          else drawChats();
-        });
+        b.addEventListener("click", () => moreThreads(f.id));
         li.appendChild(b);
         ul.appendChild(li);
       }
@@ -203,7 +198,6 @@ async function mailDo(r, folder, act, to) {
     const dest = act === "move" ? to : act === "archive" ? (mailbox.folders || []).find((x) => x.well_known === "archive")?.id : null;
     if (dest) {
       mailbox.threads.delete(dest);
-      mailbox.paged.delete(dest);
       const d = mailbox.folders.find((x) => x.id === dest);
       if (d) d.unread += r.unread;
     }
@@ -212,10 +206,12 @@ async function mailDo(r, folder, act, to) {
   drawChats();
   try {
     await invoke("mail_act", { folder, conversation: r.conversation, act, to: to || null });
+    // the cache follows (what the list reads)
+    syncMail(folder);
     if (gone) toast(act === "delete" ? t("Deleted") : act === "archive" ? t("Archived") : t("Moved to {0}", [mailPlaces(null).find((p) => p.id === to)?.name || ""]));
   } catch (e) {
     toast(t("Couldn't save: {0}", { 0: e }));
-    loadThreads(folder, true);
+    syncMail(folder);
     loadFolders();
   }
 }
@@ -276,50 +272,68 @@ async function loadFolders() {
   drawChats();
 }
 
-// the newest page; on news, it takes the place of the newest rows and the
-// older pages read so far stay
-async function loadThreads(folder, fresh) {
-  if (mailbox.threads.get(folder) instanceof Promise && !fresh) return mailbox.threads.get(folder);
-  const p = invoke("mail_threads", { folder, top: MAIL_PAGE, skip: 0 })
-    .then((rows) => {
-      const had = mailbox.threads.get(folder);
-      const here = new Set(rows.map((r) => r.conversation));
-      mailbox.threads.set(folder, Array.isArray(had) ? rows.concat(had.filter((r) => !here.has(r.conversation))) : rows);
-      if (!mailbox.paged.has(folder)) mailbox.paged.set(folder, { skip: MAIL_PAGE, done: rows.length === 0, busy: false });
-      mailbox.errors.delete(folder);
-    })
+// A folder's threads: the page shown, from the disk cache at once (Rust's
+// mail_threads), then what changed in Outlook since (mail_sync), the page
+// read again from the cache when something did.
+async function readThreads(folder) {
+  const n = mailbox.shown.get(folder) || MAIL_SHOWN;
+  const rows = await invoke("mail_threads", { folder, top: n + 1, skip: 0 });
+  const p = mailbox.paged.get(folder) || { done: false, busy: false };
+  p.more = rows.length > n;
+  mailbox.paged.set(folder, p);
+  mailbox.threads.set(folder, rows.slice(0, n));
+  mailbox.errors.delete(folder);
+}
+
+function loadThreads(folder) {
+  if (mailbox.threads.get(folder) instanceof Promise) return mailbox.threads.get(folder);
+  const first = !Array.isArray(mailbox.threads.get(folder));
+  const p = readThreads(folder)
     .catch((e) => {
-      if (!Array.isArray(mailbox.threads.get(folder))) mailbox.threads.delete(folder);
+      if (first) mailbox.threads.delete(folder);
       mailbox.errors.set(folder, String(e));
     })
-    .then(() => drawChats());
-  if (!Array.isArray(mailbox.threads.get(folder))) mailbox.threads.set(folder, p);
+    .then(() => {
+      drawChats();
+      syncMail(folder);
+    });
+  if (first) mailbox.threads.set(folder, p);
   return p;
 }
 
-// the next page ("Show more")
-async function moreThreads(folder) {
-  const p = mailbox.paged.get(folder);
-  const rows = mailbox.threads.get(folder);
-  if (!p || p.done || p.busy || !Array.isArray(rows)) return;
-  p.busy = true;
+// what changed in Outlook into the cache, a few pages a call, till done
+const mailSyncing = new Set();
+async function syncMail(folder) {
+  if (!LIVE || mailSyncing.has(folder)) return;
+  mailSyncing.add(folder);
   try {
-    const got = await invoke("mail_threads", { folder, top: MAIL_PAGE, skip: p.skip });
-    p.skip += MAIL_PAGE;
-    p.done = got.length === 0;
-    // a thread across two pages: one row, its counts summed
-    const by = new Map(rows.map((r) => [r.conversation, r]));
-    for (const r of got) {
-      const was = by.get(r.conversation);
-      if (was) {
-        was.count += r.count;
-        was.unread += r.unread;
-      } else rows.push(r);
+    for (let i = 0; i < 200; i++) {
+      const s = await invoke("mail_sync", { folder });
+      if (s.changed) {
+        await readThreads(folder);
+        drawChats();
+      }
+      if (s.done) {
+        const p = mailbox.paged.get(folder);
+        if (p) p.done = true;
+        break;
+      }
     }
   } catch (e) {
-    toast(t("Could not read this folder: {0}", [String(e)]));
+    // nothing read yet: say why; otherwise the cache's page stays
+    if (!(mailbox.threads.get(folder) || []).length) {
+      mailbox.errors.set(folder, String(e));
+      drawChats();
+    } else console.warn("mail sync", folder, e);
+  } finally {
+    mailSyncing.delete(folder);
   }
-  p.busy = false;
+}
+
+// "Show more": the next page, from the cache
+async function moreThreads(folder) {
+  mailbox.shown.set(folder, (mailbox.shown.get(folder) || MAIL_SHOWN) + MAIL_SHOWN);
+  await readThreads(folder).catch((e) => toast(t("Could not read this folder: {0}", [String(e)])));
   drawChats();
 }
 
@@ -590,7 +604,7 @@ function mailNews(n) {
   mailTimer = setTimeout(() => {
     const folders = new Set(mailDue);
     mailDue.clear();
-    for (const f of folders) if (mailbox.threads.has(f)) loadThreads(f, true);
+    for (const f of folders) if (mailbox.threads.has(f)) syncMail(f);
     if (mailbox.open && n.conversation === mailbox.open.row.conversation) {
       reloadThread();
     }
@@ -601,7 +615,7 @@ function mailNews(n) {
 let mailPushed = false;
 setInterval(() => {
   if (!LIVE || mailPushed || !document.hasFocus()) return;
-  for (const s of mailSections()) if (isOpenSec(s.key, !!s.inbox)) loadThreads(s.key.slice(5), true);
+  for (const s of mailSections()) if (isOpenSec(s.key, !!s.inbox)) syncMail(s.key.slice(5));
 }, 60e3);
 
 if (LIVE) {
@@ -990,7 +1004,7 @@ async function sendMail() {
     toast(t("Sent"));
     // Outlook files it in a moment
     setTimeout(() => mailbox.open === o && reloadThread(), 2500);
-    setTimeout(() => loadThreads(o.folder, true), 2500);
+    setTimeout(() => syncMail(o.folder), 2500);
   } catch (e) {
     wrap.remove();
     if (mailbox.open === o) {
