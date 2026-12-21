@@ -396,6 +396,8 @@ DICT.pt = {
   "From": "De",
   "Open their card": "Abrir a ficha",
   "Show more": "Mostrar mais",
+  "Show the signature": "Mostrar a assinatura",
+  "Hide the signature": "Esconder a assinatura",
   "People": "Pessoas",
   "People ({0})": "Pessoas ({0})",
   "People · {0}": "Pessoas · {0}",

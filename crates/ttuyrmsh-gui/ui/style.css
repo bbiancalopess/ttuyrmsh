@@ -1642,3 +1642,7 @@ button.pc-org:hover { background: var(--hover); }
 #chats .more-rows { padding: 2px 0 4px 44px; }
 #chats .more-rows .link { background: none; border: 0; padding: 4px 0; color: var(--brand); cursor: pointer; font-size: 13px; }
 #chats .more-rows .link:hover { text-decoration: underline; }
+
+/* a mail's signature, folded under "•••" */
+#mail-msgs .sig-more { display: block; margin: 6px 0 2px; padding: 0 8px; height: 18px; line-height: 14px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--fg2); cursor: pointer; font-size: 12px; letter-spacing: 1px; }
+#mail-msgs .sig-more:hover { background: var(--hover); color: var(--fg); }

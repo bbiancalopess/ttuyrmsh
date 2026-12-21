@@ -563,6 +563,7 @@ function drawThread(got) {
       meta.appendChild(tag);
     }
     applyStyles(row.querySelector(".body"));
+    if (!m.designed) foldSignature(row.querySelector(".body"));
     // laid out by its sender: on paper, as sent (mail.rs `designed`)
     if (m.designed) {
       row.querySelector(".bubble")?.classList.add("paper");
@@ -817,6 +818,63 @@ function darkMail(root) {
     if (fg && fg[2] < 0.45) n.style.color = css([fg[0], fg[1], 1 - fg[2] * 0.9]);
     if (n.hasAttribute("bgcolor")) n.removeAttribute("bgcolor");
   }
+}
+
+// A signature folds under "•••" as Outlook's: the one its mail program
+// marked (Rust keeps the mark), else what follows the last closing words
+// ("Atenciosamente,", "Abs", "Regards"…) when it is short, name and
+// pictures included. Only the words stay in sight.
+const SIGN_OFF = /^(atenciosamente|att|att\.|atte|abs|abs\.|abraços?|um abraço|grande abraço|obrigad[oa]s?|muito obrigad[oa]|grat[oa]|cordialmente|saudações|best|best regards|regards|kind regards|thanks|many thanks|thank you|cheers|saludos|un saludo|gracias)[\s,.!]*$/i;
+function foldSignature(body) {
+  let part = null;
+  const marked = body.querySelector(".ttuyrmsh-sig");
+  if (marked) {
+    part = document.createDocumentFragment();
+    part.appendChild(marked.cloneNode(true));
+    marked.replaceWith(Object.assign(document.createElement("span"), { className: "sig-at" }));
+  } else {
+    let last = null;
+    const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) if (SIGN_OFF.test(n.data.trim())) last = n;
+    if (!last || !body.lastChild) return;
+    const range = document.createRange();
+    range.setStartAfter(last);
+    range.setEndAfter(body.lastChild);
+    const words = range.toString().trim();
+    const pictures = range.cloneContents().querySelectorAll("img").length;
+    // short, or it is more than a signature
+    if ((!words && !pictures) || words.length > 700) return;
+    part = range.extractContents();
+    range.insertNode(Object.assign(document.createElement("span"), { className: "sig-at" }));
+  }
+  const at = body.querySelector(".sig-at");
+  const sig = el("div", "sig");
+  sig.hidden = true;
+  sig.appendChild(part);
+  // the line break after the closing words is not the signature's
+  for (let n = sig.firstChild; n; ) {
+    if (n.nodeType === 3 && !n.data.trim()) {
+      const up = n.parentNode;
+      n.remove();
+      n = up.firstChild;
+    } else if (n.nodeName === "BR") {
+      n.remove();
+      break;
+    } else if (n.nodeType === 1 && n.firstChild) n = n.firstChild;
+    else break;
+  }
+  finishSig(at, sig);
+}
+
+function finishSig(at, sig) {
+  const more = el("button", "sig-more", "•••");
+  more.title = t("Show the signature");
+  more.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sig.hidden = !sig.hidden;
+    more.title = sig.hidden ? t("Show the signature") : t("Hide the signature");
+  });
+  at.replaceWith(more, sig);
 }
 
 // a new e-mail: the people's lines, then its subject

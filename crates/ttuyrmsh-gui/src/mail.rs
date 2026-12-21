@@ -486,8 +486,31 @@ const STYLE_PAINT: [&str; 14] = [
 /// An e-mail's HTML for a bubble: text, lists, tables, links and pictures,
 /// with what of its own CSS can stay (`STYLE_LAYOUT`, and `STYLE_PAINT`
 /// when it is `designed`); no scripts.
+/// The class a signature its mail program marked keeps here (the page
+/// folds it, mail.js).
+const SIGNATURE: &str = "ttuyrmsh-sig";
+
+/// Signatures as mail programs mark them (Outlook's id="Signature", also
+/// "x_Signature" when quoted; Gmail's class="gmail_signature"), as one
+/// class the cleaning keeps: ids and other classes go.
+fn marked_signature(src: &str) -> String {
+    let mut out = src.to_string();
+    for mark in [
+        "id=\"Signature\"",
+        "id=\"x_Signature\"",
+        "id=\"signature\"",
+        "id=\"ms-outlook-mobile-signature\"",
+        "class=\"gmail_signature\"",
+        "class=\"x_gmail_signature\"",
+    ] {
+        out = out.replace(mark, &format!("class=\"{SIGNATURE}\""));
+    }
+    out
+}
+
 pub(crate) fn mail_html(src: &str) -> String {
     let painted = designed(src);
+    let src = &marked_signature(src);
     let tags: HashSet<&str> = [
         "a", "b", "strong", "i", "em", "u", "s", "strike", "del", "p", "br", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3",
         "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "sub", "sup", "small", "img", "center", "font",
@@ -506,7 +529,11 @@ pub(crate) fn mail_html(src: &str) -> String {
         .add_tag_attributes("img", ["src", "alt", "width", "height"])
         .add_tag_attributes("table", ["width", "cellpadding", "cellspacing", "border"])
         .add_tag_attributes("td", ["width", "height", "valign", "colspan", "rowspan"])
-        .add_tag_attributes("th", ["width", "height", "valign", "colspan", "rowspan"]);
+        .add_tag_attributes("th", ["width", "height", "valign", "colspan", "rowspan"])
+        .add_allowed_classes("div", [SIGNATURE])
+        .add_allowed_classes("table", [SIGNATURE])
+        .add_allowed_classes("td", [SIGNATURE])
+        .add_allowed_classes("p", [SIGNATURE]);
     if painted {
         builder.add_tag_attributes("table", ["bgcolor"]).add_tag_attributes("td", ["bgcolor"]).add_tag_attributes("font", ["color", "size", "face"]);
     }
@@ -517,7 +544,7 @@ pub(crate) fn mail_html(src: &str) -> String {
         .clean(src)
         .to_string();
     // a style with nothing kept is no style
-    trim_blank(&without_empty(&clean.replace(" style=\"\"", "")))
+    trim_blank(&without_empty(&clean.replace(" style=\"\"", "").replace(" class=\"\"", "")))
 }
 
 /// The pictures of message `id` through the app's own scheme: one from
@@ -793,5 +820,12 @@ mod tests {
             html,
             format!(r#"<p>x</p><img src="{base}/mailcid/{}/{}" loading="lazy" alt="logo"><img src="{}" loading="lazy"><img src="data:x">"#, b64("M1"), b64("a@b"), crate::media_url("https://x/y?a=1&b=2"))
         );
+    }
+
+    #[test]
+    fn a_marked_signature_keeps_its_mark() {
+        let html = mail_html(r#"<div><p>Oi</p><div id="Signature"><p>Ana</p></div><div class="gmail_signature" dir="ltr">Bia</div><div id="x"></div></div>"#);
+        assert_eq!(html.matches("class=\"ttuyrmsh-sig\"").count(), 2, "{html}");
+        assert!(!html.contains("id="));
     }
 }
