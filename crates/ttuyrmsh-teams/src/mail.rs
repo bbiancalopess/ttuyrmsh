@@ -455,6 +455,8 @@ pub enum Compose {
     ReplyAll(String),
     Reply(String),
     Forward(String),
+    /// a new message, with this subject
+    New(String),
 }
 
 /// A file sent with a message; `inline`: a picture in the text
@@ -485,13 +487,14 @@ fn above(ours: &str, draft: &str) -> String {
 /// and files, then sent. A draft that could not go is taken away.
 pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[Address], cc: &[Address], bcc: &[Address], parts: Vec<Part>) -> Result<()> {
     use base64::Engine;
-    let (id, action) = match how {
-        Compose::ReplyAll(id) => (id, "createReplyAll"),
-        Compose::Reply(id) => (id, "createReply"),
-        Compose::Forward(id) => (id, "createForward"),
-    };
     let post = |url: String, body: Value| http.post(url).bearer_auth(token).header("Prefer", IMMUTABLE).json(&body).send();
-    let resp = post(format!("{GRAPH}/me/messages/{}/{action}", urlencode(id)), json!({})).await.context("writing the e-mail")?;
+    let start = match how {
+        Compose::ReplyAll(id) => post(format!("{GRAPH}/me/messages/{}/createReplyAll", urlencode(id)), json!({})),
+        Compose::Reply(id) => post(format!("{GRAPH}/me/messages/{}/createReply", urlencode(id)), json!({})),
+        Compose::Forward(id) => post(format!("{GRAPH}/me/messages/{}/createForward", urlencode(id)), json!({})),
+        Compose::New(subject) => post(format!("{GRAPH}/me/messages"), json!({ "subject": subject })),
+    };
+    let resp = start.await.context("writing the e-mail")?;
     let status = resp.status();
     let draft: Value = resp.json().await.context("writing the e-mail")?;
     if !status.is_success() {

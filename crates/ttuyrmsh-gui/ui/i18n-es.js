@@ -688,4 +688,8 @@ DICT.es = {
   "Who is it to?": "\u00bfPara qui\u00e9n es?",
   "Wait for the e-mail to load": "Espera a que cargue el correo",
   "Couldn't send: {0}": "No se pudo enviar: {0}",
+  "Subject": "Asunto",
+  "New e-mail": "Nuevo correo",
+  "A new e-mail": "Un correo nuevo",
+  "Who it goes to and the subject below, then your words.": "Para quién va y el asunto aquí abajo, luego tu texto.",
 };

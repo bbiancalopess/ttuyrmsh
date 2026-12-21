@@ -1578,3 +1578,5 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .people-row .person .avatar { width: 40px; height: 40px; font-size: 14px; }
 .people-row .person span { width: 100%; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .res-mail ul.chats { list-style: none; margin: 0; padding: 0; overflow: visible; }
+.mail-subject { border-top: 1px solid var(--line); margin-top: 2px; }
+.mail-subject input { font-weight: 600; }

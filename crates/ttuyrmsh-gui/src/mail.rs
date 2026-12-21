@@ -219,9 +219,11 @@ pub struct MailFile {
 }
 
 /// Answers message `id` ("all", "one") or forwards it ("forward"): your
-/// words on top of Outlook's draft (the history below), then sent.
+/// words on top of Outlook's draft (the history below), then sent; "new":
+/// a message of its own, with `subject`.
 #[tauri::command]
-pub async fn mail_send(h: AppHandle, id: String, how: String, html: String, to: Vec<Person>, cc: Vec<Person>, bcc: Vec<Person>, files: Vec<MailFile>) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn mail_send(h: AppHandle, id: String, how: String, html: String, to: Vec<Person>, cc: Vec<Person>, bcc: Vec<Person>, files: Vec<MailFile>, subject: Option<String>) -> Result<(), String> {
     if to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err("no one to send it to".into());
     }
@@ -229,6 +231,7 @@ pub async fn mail_send(h: AppHandle, id: String, how: String, html: String, to: 
         "all" => mail::Compose::ReplyAll(id),
         "one" => mail::Compose::Reply(id),
         "forward" => mail::Compose::Forward(id),
+        "new" => mail::Compose::New(subject.unwrap_or_default()),
         other => return Err(format!("unknown: {other}")),
     };
     let mut html = html;

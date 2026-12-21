@@ -580,6 +580,7 @@ function mailPeopleFor(how, m) {
 function stashMail() {
   const o = mailbox.open;
   if (!o || !mailTo) return;
+  if (o.fresh && isEmpty() && !attachments.length && !mailTo.to.length && !(mailTo.subject || "").trim()) return void mailDrafts.delete(o.row.conversation);
   mailDrafts.set(o.row.conversation, { html: compose.innerHTML, attachments, ...mailTo });
 }
 
@@ -611,6 +612,7 @@ function drawMailTo() {
     box.id = "mail-to";
     document.querySelector(".composer .box").prepend(box);
   }
+  if (mailTo.how === "new") return drawNewTo(box);
   const how = el("button", "mail-how");
   how.append(icon(MAIL_HOW[mailTo.how][0]), el("span", null, t(MAIL_HOW[mailTo.how][1])), icon("caret-down"));
   how.addEventListener("click", () => showMenu(Object.entries(MAIL_HOW).map(([k, [ic, label]]) => ({
@@ -637,6 +639,82 @@ function drawMailTo() {
   }
   lines[0].appendChild(more);
   box.replaceChildren(how, ...lines);
+}
+
+// a new e-mail: the people's lines, then its subject
+function drawNewTo(box) {
+  const lines = [mailLineOf("to", t("To"))];
+  for (const k of ["cc", "bcc"]) if (mailTo[k].length || mailTo.shown.has(k)) lines.push(mailLineOf(k, k === "cc" ? "Cc" : t("Bcc")));
+  const more = el("span", "mail-more");
+  for (const k of ["cc", "bcc"]) {
+    if (mailTo[k].length || mailTo.shown.has(k)) continue;
+    const b = el("button", "mail-add", k === "cc" ? "Cc" : t("Bcc"));
+    b.addEventListener("click", () => {
+      mailTo.shown.add(k);
+      drawMailTo();
+      $("mail-to").querySelector(`[data-k="${k}"] input`).focus();
+    });
+    more.appendChild(b);
+  }
+  lines[0].appendChild(more);
+  const subject = el("div", "mail-line mail-subject");
+  const input = el("input");
+  input.placeholder = t("Subject");
+  input.value = mailTo.subject || "";
+  input.addEventListener("input", () => {
+    mailTo.subject = input.value;
+    $("mail-title").textContent = input.value.trim() || t("New e-mail");
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      compose.focus();
+    }
+  });
+  subject.appendChild(input);
+  box.replaceChildren(...lines, subject);
+}
+
+// an e-mail of its own, from the new-chat menu
+function newMail() {
+  if (!LIVE) return toast(t("Offline: showing the cache"));
+  closeResults();
+  closePanel();
+  closeSide();
+  if (current) {
+    if (schedAt) clearSched();
+    stashDraft(current);
+    current = null;
+    for (const li of $("chats").querySelectorAll(".chat.on")) li.classList.remove("on");
+  }
+  if (mailbox.open) stashMail();
+  const key = "new:mail";
+  mailbox.open = { row: { conversation: key, subject: "", people: [], emails: [] }, folder: null, got: [], fresh: true };
+  markMailRows();
+  composerToMail(true);
+  $("conv").hidden = true;
+  $("empty").hidden = true;
+  $("mailconv").hidden = false;
+  const d = mailDrafts.get(key);
+  $("mail-title").textContent = (d && d.subject && d.subject.trim()) || t("New e-mail");
+  $("mail-avatar").replaceWith(Object.assign(el("div", "avatar"), { id: "mail-avatar" }));
+  $("mail-avatar").appendChild(icon("envelope-simple"));
+  const empty = el("div", "fresh-empty");
+  empty.append(el("b", null, t("A new e-mail")), el("p", null, t("Who it goes to and the subject below, then your words.")));
+  $("mail-msgs").replaceChildren(empty);
+  if (d) {
+    mailTo = { how: "new", to: d.to, cc: d.cc, bcc: d.bcc, shown: d.shown, subject: d.subject };
+    setEditor(d.html);
+    attachments = d.attachments;
+  } else {
+    mailTo = { how: "new", to: [], cc: [], bcc: [], shown: new Set(), subject: "" };
+    setEditor("");
+    attachments = [];
+  }
+  drawAttachments();
+  drawMailTo();
+  tellViewing();
+  setTimeout(() => $("mail-to").querySelector("input").focus(), 0);
 }
 
 // a line of people: their chips, then a box to add one
@@ -708,7 +786,7 @@ function mailLineOf(k, label) {
 async function sendMail() {
   const o = mailbox.open;
   if (!o || (isEmpty() && !attachments.length)) return;
-  const target = mailTarget(o.got);
+  const target = o.fresh ? { id: "" } : mailTarget(o.got);
   if (!target) return toast(t("Wait for the e-mail to load"));
   const d = mailTo;
   if (!d.to.length && !d.cc.length && !d.bcc.length) {
@@ -730,8 +808,17 @@ async function sendMail() {
   const scroller = $("mail-msgs").closest(".messages");
   scroller.scrollTop = scroller.scrollHeight;
   try {
-    await invoke("mail_send", { id: target.id, how: d.how, html, to: d.to, cc: d.cc, bcc: d.bcc, files });
+    await invoke("mail_send", { id: target.id, how: d.how, html, to: d.to, cc: d.cc, bcc: d.bcc, files, subject: d.subject || "" });
     mailDrafts.delete(o.row.conversation);
+    if (o.fresh) {
+      // sent: it shows in your Sent Items; the place is free again
+      toast(t("Sent"));
+      if (mailbox.open === o) {
+        mailTo = null;
+        closeMail();
+      }
+      return;
+    }
     if (mailbox.open === o) {
       mailTo = { how: "all", ...mailPeopleFor("all", target), bcc: [], shown: new Set() };
       drawMailTo();

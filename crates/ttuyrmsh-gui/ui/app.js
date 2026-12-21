@@ -2736,6 +2736,7 @@ $("new-chat").addEventListener("click", (e) => {
     return showMenu([
       { icon: "chat-circle-text", label: t("New chat"), hint: "Ctrl+N", act: newChat },
       { icon: "calendar-blank", label: t("New meeting"), act: () => newMeeting() },
+      { icon: "envelope-simple", label: t("New e-mail"), act: () => newMail() },
       "-",
       { icon: "plus", label: t("New section"), act: () => newSection() },
     ], e.currentTarget);

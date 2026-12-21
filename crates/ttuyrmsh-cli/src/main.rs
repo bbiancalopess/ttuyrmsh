@@ -169,6 +169,13 @@ enum Cmd {
         /// List the threads with these words, in any folder, instead
         #[arg(long)]
         search: Option<String>,
+        /// Write a new e-mail to this address instead (with --subject and --text)
+        #[arg(long, requires = "subject")]
+        new: Option<String>,
+        #[arg(long)]
+        subject: Option<String>,
+        #[arg(long)]
+        text: Option<String>,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -288,7 +295,12 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open, act, reply, forward, search } => mail(&http, &folder, top, watch, open, act, reply, forward, search).await,
+        Cmd::Mail { folder, top, watch, open, act, reply, forward, search, new, subject, text } => {
+            if let Some(to) = new {
+                return mail_new(&http, &to, &subject.unwrap_or_default(), &text.unwrap_or_default()).await;
+            }
+            mail(&http, &folder, top, watch, open, act, reply, forward, search).await
+        }
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
         Cmd::Search { limit, server, words } => search(&http, &words.join(" "), limit, server).await,
@@ -720,6 +732,19 @@ async fn saved(http: &Client, only_due: bool, json: bool) -> Result<()> {
     } else if refs.is_empty() {
         println!("{}", if only_due { "no saved message has a due date (set one in the TUI: Saved, t)" } else { "nothing saved" });
     }
+    Ok(())
+}
+
+/// `mail --new ADDRESS --subject … --text …`
+async fn mail_new(http: &Client, to: &str, subject: &str, text: &str) -> Result<()> {
+    use ttuyrmsh_core::mail;
+    let mut session = Session::load()?;
+    session.ensure_fresh(http).await?;
+    let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+    let html = text.lines().map(|l| format!("<div>{}</div>", html::escape(l))).collect::<String>();
+    let to = [mail::Address { name: to.to_string(), email: to.to_string() }];
+    mail::send(http, &token, &mail::Compose::New(subject.to_string()), &html, &to, &[], &[], Vec::new()).await?;
+    println!("sent to {}", to[0].email);
     Ok(())
 }
 
