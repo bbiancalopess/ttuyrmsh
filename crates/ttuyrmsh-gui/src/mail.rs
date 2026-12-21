@@ -76,9 +76,9 @@ pub struct ThreadRow {
 }
 
 #[tauri::command]
-pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>) -> Result<Vec<ThreadRow>, String> {
+pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip: Option<usize>) -> Result<Vec<ThreadRow>, String> {
     let (b, t) = token(&h).await?;
-    let found = mail::messages(&b.http, &t, &folder, top.unwrap_or(80).min(200)).await.map_err(err)?;
+    let found = mail::messages(&b.http, &t, &folder, top.unwrap_or(80).min(200), skip.unwrap_or(0)).await.map_err(err)?;
     Ok(mail::threads(&found, me())
         .into_iter()
         .map(|th| {

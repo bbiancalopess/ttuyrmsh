@@ -676,4 +676,5 @@ DICT.pt = {
   "E-mail": "E-mail",
   "{0} came into the e-mail": "{0} entrou no e-mail",
   "{0} left the e-mail": "{0} saiu do e-mail",
+  "E-mails": "E-mails",
 };

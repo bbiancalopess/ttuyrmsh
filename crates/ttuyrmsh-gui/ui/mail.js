@@ -1,71 +1,91 @@
-// E-mail in the chat list: each folder a section (an envelope beside its
-// name), in the same accordion as the chats' (app.js, drawChats): the
-// inbox, the folders inside it, your own; not Sent, Drafts, Deleted or
-// Junk (your replies show in their threads). A thread opens as a
-// conversation, each message a line with only what it added. Read only for
-// now: opening a thread marks it read, as Outlook. New mail comes from
-// Outlook web's channel ("mail", from mail.rs).
+// E-mail in the chat list, as the chats' sections are: each of your mail
+// folders is a section by its own name (no emoji, as the chats' sections
+// show none), and the rest of the inbox is "E-mails", as the chats in no
+// section are "Chats". Not Sent, Drafts, Deleted, Junk, Archive or
+// Scheduled: your replies show in their threads. A section's rows come 60
+// messages at a time as you scroll. A thread opens as a conversation, each
+// message a line with only what it added. Read only for now: opening a
+// thread marks it read, as Outlook. New mail comes from Outlook web's
+// channel ("mail", from mail.rs).
 
 "use strict";
 
 const mailbox = {
   folders: null, // [{id, name, well_known, unread, total, depth}]
   threads: new Map(), // folder id → rows, or a promise while read
+  paged: new Map(), // folder id → {skip, done, busy}
   errors: new Map(), // folder id → what went wrong
   open: null, // {row, folder}
 };
 
-const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "junkemail"]);
+const MAIL_PAGE = 60;
+// Outlook's own folders, not where you file mail (with what is inside them)
+const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "junkemail", "archive", "scheduled"]);
+const MAIL_SKIP_NAMES = new Set(["Adiado", "Scheduled", "Anotações", "Notes", "Notas", "Pastas de Pesquisa", "Search Folders", "Carpetas de búsqueda"]);
 
-// the folders as sections, for drawChats: {key, draw(frag, open)}
+// "⏰ Acompanhar" → "Acompanhar"
+const plainName = (n) => n.replace(/^[^\p{L}\p{N}]+/u, "").trim() || n;
+
+// the folders as sections, for drawChats: {key, head(open), rows(ul), more()}
 function mailSections() {
-  if (!LIVE) return [];
-  if (!mailbox.folders) {
-    const e = mailbox.errors.get("folders");
-    return e ? [{ key: "mail:", draw: (frag) => frag.appendChild(el("li", "nothing", t("Could not read your e-mail: {0}", [e]))) }] : [];
-  }
-  // a folder inside a skipped one goes too (Deleted Items' own)
+  if (!LIVE || !mailbox.folders) return [];
   const out = [];
   let skipDepth = null;
+  let inbox = null;
   for (const f of mailbox.folders) {
     if (skipDepth !== null && f.depth > skipDepth) continue;
-    skipDepth = MAIL_SKIP.has(f.well_known) ? f.depth : null;
+    skipDepth = MAIL_SKIP.has(f.well_known) || (!f.well_known && MAIL_SKIP_NAMES.has(plainName(f.name))) ? f.depth : null;
     if (skipDepth !== null) continue;
-    out.push({ key: "mail:" + f.id, draw: (frag, open) => drawFolder(frag, f, open) });
+    if (f.well_known === "inbox") inbox = f;
+    else out.push(mailSection(f, plainName(f.name)));
   }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  // the rest, as the chats': last
+  if (inbox) out.push(mailSection(inbox, t("E-mails")));
   return out;
 }
 
-function drawFolder(frag, f, open) {
-  const rows = mailbox.threads.get(f.id);
-  const unread = f.unread;
-  const head = el("li", "sec mail" + (open ? "" : " shut") + (unread && !open ? " unread" : ""));
-  head.dataset.sec = "mail:" + f.id;
-  head.appendChild(icon("caret-down"));
-  head.appendChild(Object.assign(icon("envelope-simple"), { classList: "ico kind" }));
-  // a folder inside another: its parent's name before, dim
-  const parent = f.depth ? parentOf(f) : null;
-  if (parent) head.appendChild(el("span", "up", parent.name + " ›"));
-  head.appendChild(el("span", "t", f.name));
-  if (unread && !open) head.appendChild(el("span", "count", unread > 99 ? "99+" : String(unread)));
-  frag.appendChild(head);
-  if (!open) return;
-  if (!Array.isArray(rows)) {
-    const e = mailbox.errors.get(f.id);
-    frag.appendChild(el("li", "nothing", e ? t("Could not read this folder: {0}", [e]) : t("Loading…")));
-    if (!(rows instanceof Promise) && !e) loadThreads(f.id);
-  } else {
-    if (!rows.length) frag.appendChild(el("li", "nothing", t("Nothing here")));
-    for (const r of rows) frag.appendChild(mailRow(r, f.id));
-  }
-  frag.appendChild(el("li", "fill"));
+function mailSection(f, name) {
+  const key = "mail:" + f.id;
+  return {
+    key,
+    name,
+    head: (open) => {
+      const unread = f.unread;
+      const head = el("li", "sec" + (open ? "" : " shut") + (unread && !open ? " unread" : ""));
+      head.dataset.sec = key;
+      head.appendChild(icon("caret-down"));
+      if (icons[key]) head.appendChild(Object.assign(icon(icons[key]), { classList: "ico own" }));
+      head.appendChild(el("span", "t", name));
+      if (LIVE) {
+        const more = el("button", "icon-btn more");
+        more.title = t("More options");
+        more.appendChild(icon("dots-three"));
+        head.appendChild(more);
+      }
+      if (unread && !open) head.appendChild(el("span", "count", unread > 99 ? "99+" : String(unread)));
+      return head;
+    },
+    rows: (ul) => {
+      const rows = mailbox.threads.get(f.id);
+      if (!Array.isArray(rows)) {
+        const e = mailbox.errors.get(f.id);
+        ul.appendChild(el("li", "nothing", e ? t("Could not read this folder: {0}", [e]) : t("Loading…")));
+        if (!(rows instanceof Promise) && !e) loadThreads(f.id);
+        return;
+      }
+      if (!rows.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
+      for (const r of rows) ul.appendChild(mailRow(r, f.id));
+      const p = mailbox.paged.get(f.id);
+      if (p && p.busy) ul.appendChild(el("li", "nothing", t("Loading…")));
+    },
+    more: () => moreThreads(f.id),
+  };
 }
 
-function parentOf(f) {
-  const all = mailbox.folders;
-  const i = all.indexOf(f);
-  for (let j = i - 1; j >= 0; j--) if (all[j].depth < f.depth) return all[j];
-  return null;
+// a mail section's menu: its icon (only here)
+function mailSectionMenu(key, anchor) {
+  showMenu([{ icon: icons[key] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(key) }], anchor);
 }
 
 async function loadFolders() {
@@ -74,15 +94,21 @@ async function loadFolders() {
     mailbox.errors.delete("folders");
   } catch (e) {
     mailbox.errors.set("folders", String(e));
+    console.warn("mail folders", e);
   }
   drawChats();
 }
 
+// the newest page; on news, it takes the place of the newest rows and the
+// older pages read so far stay
 async function loadThreads(folder, fresh) {
   if (mailbox.threads.get(folder) instanceof Promise && !fresh) return mailbox.threads.get(folder);
-  const p = invoke("mail_threads", { folder, top: 80 })
+  const p = invoke("mail_threads", { folder, top: MAIL_PAGE, skip: 0 })
     .then((rows) => {
-      mailbox.threads.set(folder, rows);
+      const had = mailbox.threads.get(folder);
+      const here = new Set(rows.map((r) => r.conversation));
+      mailbox.threads.set(folder, Array.isArray(had) ? rows.concat(had.filter((r) => !here.has(r.conversation))) : rows);
+      if (!mailbox.paged.has(folder)) mailbox.paged.set(folder, { skip: MAIL_PAGE, done: rows.length === 0, busy: false });
       mailbox.errors.delete(folder);
     })
     .catch((e) => {
@@ -92,6 +118,32 @@ async function loadThreads(folder, fresh) {
     .then(() => drawChats());
   if (!Array.isArray(mailbox.threads.get(folder))) mailbox.threads.set(folder, p);
   return p;
+}
+
+// the next page, as you scroll near the end
+async function moreThreads(folder) {
+  const p = mailbox.paged.get(folder);
+  const rows = mailbox.threads.get(folder);
+  if (!p || p.done || p.busy || !Array.isArray(rows)) return;
+  p.busy = true;
+  try {
+    const got = await invoke("mail_threads", { folder, top: MAIL_PAGE, skip: p.skip });
+    p.skip += MAIL_PAGE;
+    p.done = got.length === 0;
+    // a thread across two pages: one row, its counts summed
+    const by = new Map(rows.map((r) => [r.conversation, r]));
+    for (const r of got) {
+      const was = by.get(r.conversation);
+      if (was) {
+        was.count += r.count;
+        was.unread += r.unread;
+      } else rows.push(r);
+    }
+  } catch (e) {
+    toast(t("Could not read this folder: {0}", [String(e)]));
+  }
+  p.busy = false;
+  drawChats();
 }
 
 function mailRow(r, folder) {

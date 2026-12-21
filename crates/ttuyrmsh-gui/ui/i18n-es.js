@@ -676,4 +676,5 @@ DICT.es = {
   "E-mail": "Correo",
   "{0} came into the e-mail": "{0} entró en el correo",
   "{0} left the e-mail": "{0} salió del correo",
+  "E-mails": "Correos",
 };

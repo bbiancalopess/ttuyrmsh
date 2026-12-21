@@ -303,7 +303,6 @@ function setOpenSec(id) {
   openSec = id;
   localStorage.setItem("openSection", id || "");
   drawChats();
-  $("chats").scrollTop = 0;
 }
 const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -415,6 +414,10 @@ function drawChats() {
   const ul = $("chats");
   const frag = document.createDocumentFragment();
   if (!chats.length && !listed) return ul.replaceChildren(el("li", "nothing", t("Loading…")));
+  // what the open section's rows were scrolled to, kept across redraws
+  // (read while the section still has its height)
+  const before = ul.querySelector(":scope > .secbody");
+  const kept = before ? before.firstChild.scrollTop : 0;
   ul.classList.remove("accordion");
   if (f || chip) {
     for (const c of chats) if (keeps(c, f)) frag.appendChild(chatRow(c));
@@ -423,62 +426,136 @@ function drawChats() {
     fillRows(ul);
     return;
   }
-  const lists = sectionLists();
-  const mails = typeof mailSections === "function" ? mailSections() : [];
-  const ids = lists.map((x) => x.sec.id).concat(mails.map((m) => m.key));
+  const items = sectionLists().map((x) => ({ key: x.sec.id, chat: x }));
+  if (typeof mailSections === "function") for (const m of mailSections()) items.push({ key: m.key, mail: m });
+  const ordered = inOrder(items);
   // the one open: the last chosen, or the first there is
-  const open = openSec === null ? null : ids.includes(openSec) ? openSec : ids[0];
+  const open = openSec === null ? null : ordered.some((x) => x.key === openSec) ? openSec : ordered.length ? ordered[0].key : null;
   ul.classList.add("accordion");
-  for (const { sec, list } of lists) {
-    const shut = sec.id !== open;
-    // folded with unread chats: bold, with how many, as Teams
-    const unread = shut ? list.filter((c) => c.unread).length : 0;
-    const head = el("li", "sec" + (shut ? " shut" : "") + (unread ? " unread" : ""));
-    head.dataset.sec = sec.id;
-    head.appendChild(icon("caret-down"));
-    head.appendChild(Object.assign(icon("chat-circle-text"), { classList: "ico kind" }));
-    if (icons[sec.id]) head.appendChild(Object.assign(icon(icons[sec.id]), { classList: "ico own" }));
-    head.appendChild(el("span", "t", secName(sec)));
-    if (sec.unread) {
-      const only = el("span", "only");
-      only.title = t("Unread only");
-      only.appendChild(icon("funnel-simple"));
-      head.appendChild(only);
-    }
-    if (LIVE) {
-      const more = el("button", "icon-btn more");
-      more.title = t("More options");
-      more.appendChild(icon("dots-three"));
-      head.appendChild(more);
-    }
-    if (unread) head.appendChild(el("span", "count", String(unread)));
+  for (const it of ordered) {
+    const isOpen = it.key === open;
+    const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
+    // where it comes from: Teams or Outlook, as a small tag after its name
+    const from = el("span", "from " + (it.chat ? "teams" : "outlook"), it.chat ? "teams" : "outlook");
+    head.querySelector(".t").after(from);
     frag.appendChild(head);
-    if (shut) continue;
-    const grips = LIVE && sec.sort === "custom" && sec.kind !== "recent" && list.length > 1;
-    for (const c of list) {
-      const row = chatRow(c);
-      row.grip = grips;
-      frag.appendChild(row);
-    }
-    if (!list.length) frag.appendChild(el("li", "nothing", t("No chats yet")));
-    frag.appendChild(el("li", "fill"));
+    if (!isOpen) continue;
+    // its rows scroll in the space the others leave
+    const body = el("li", "secbody");
+    body.dataset.sec = it.key;
+    const rows = el("ul", "rows");
+    rows.setAttribute("role", "group");
+    if (it.chat) {
+      const { sec, list } = it.chat;
+      const grips = LIVE && sec.sort === "custom" && sec.kind !== "recent" && list.length > 1;
+      for (const c of list) {
+        const row = chatRow(c);
+        row.grip = grips;
+        rows.appendChild(row);
+      }
+      if (!list.length) rows.appendChild(el("li", "nothing", t("No chats yet")));
+    } else it.mail.rows(rows);
+    rows.addEventListener("scroll", () => {
+      fillRows(rows);
+      if (it.mail && rows.scrollTop + rows.clientHeight > rows.scrollHeight - 300) it.mail.more();
+    }, { passive: true });
+    body.appendChild(rows);
+    frag.appendChild(body);
   }
-  for (const m of mails) m.draw(frag, m.key === open);
-  // the headers above the open section stick to the top, those below to
-  // the bottom, stacked: all of them in sight
-  const heads = [...frag.children].filter((n) => n.classList.contains("sec"));
-  const at = heads.findIndex((h) => h.dataset.sec === open);
-  heads.forEach((h, i) => {
-    if (at < 0 || i <= at) h.style.top = `${i * SEC_H}px`;
-    else h.style.bottom = `${(heads.length - 1 - i) * SEC_H}px`;
-  });
-  if (at < 0) frag.appendChild(el("li", "fill"));
   ul.replaceChildren(frag);
-  fillRows(ul);
+  const rows = ul.querySelector(".rows");
+  if (rows) {
+    if (open === (before && before.dataset.sec)) rows.scrollTop = kept;
+    fillRows(rows);
+  }
 }
-const SEC_H = 32; // a header's height in the accordion (style.css)
+
+// a chat section's header
+function chatSecHead(sec, list, shut) {
+  // folded with unread chats: bold, with how many, as Teams
+  const unread = shut ? list.filter((c) => c.unread).length : 0;
+  const head = el("li", "sec" + (shut ? " shut" : "") + (unread ? " unread" : ""));
+  head.dataset.sec = sec.id;
+  head.appendChild(icon("caret-down"));
+  if (icons[sec.id]) head.appendChild(Object.assign(icon(icons[sec.id]), { classList: "ico own" }));
+  head.appendChild(el("span", "t", secName(sec)));
+  if (sec.unread) {
+    const only = el("span", "only");
+    only.title = t("Unread only");
+    only.appendChild(icon("funnel-simple"));
+    head.appendChild(only);
+  }
+  if (LIVE) {
+    const more = el("button", "icon-btn more");
+    more.title = t("More options");
+    more.appendChild(icon("dots-three"));
+    head.appendChild(more);
+  }
+  if (unread) head.appendChild(el("span", "count", String(unread)));
+  return head;
+}
+
+// the sections in your order (kept here, chats' and e-mail's mixed); one
+// not placed yet stays where it would be without an order
+let secOrder = JSON.parse(localStorage.getItem("sectionOrder") || "[]");
+function inOrder(items) {
+  const at = new Map(secOrder.map((k, i) => [k, i]));
+  const out = items.filter((x) => at.has(x.key)).sort((a, b) => at.get(a.key) - at.get(b.key));
+  items.forEach((x, i) => at.has(x.key) || out.splice(Math.min(i, out.length), 0, x));
+  return out;
+}
+async function saveOrder(keys) {
+  secOrder = keys;
+  localStorage.setItem("sectionOrder", JSON.stringify(keys));
+  drawChats();
+  if (LIVE) invoke("set_section_order", { ids: keys }).catch((e) => toast(t("Couldn't save: {0}", { 0: e })));
+}
+if (LIVE) invoke("section_order").then((ids) => {
+  if (!ids.length || JSON.stringify(ids) === JSON.stringify(secOrder)) return;
+  secOrder = ids;
+  localStorage.setItem("sectionOrder", JSON.stringify(ids));
+  drawChats();
+}).catch(() => {});
+
+// -- a section dragged by its header to another place in the list
+let secDrag = null; // {head, y0, on, swallow}
+$("chats").addEventListener("pointerdown", (e) => {
+  const head = e.button === 0 && e.target.closest("#chats.accordion > .sec");
+  if (!head || e.target.closest(".more")) return;
+  secDrag = { head, y0: e.clientY, on: false };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!secDrag) return;
+  if (!secDrag.on) {
+    if (Math.abs(e.clientY - secDrag.y0) < 6) return;
+    secDrag.on = true;
+    secDrag.head.classList.add("lifted");
+    document.body.classList.add("sorting");
+  }
+  const heads = [...$("chats").querySelectorAll(":scope > .sec")];
+  for (const h of heads) h.classList.remove("drop-above", "drop-below");
+  const under = heads.find((h) => e.clientY < h.getBoundingClientRect().bottom) || heads[heads.length - 1];
+  if (under && under !== secDrag.head) under.classList.add(e.clientY < under.getBoundingClientRect().top + under.offsetHeight / 2 ? "drop-above" : "drop-below");
+  secDrag.under = under;
+});
+document.addEventListener("pointerup", () => {
+  if (!secDrag) return;
+  const { head, on, under } = secDrag;
+  secDrag = null;
+  if (!on) return;
+  document.body.classList.remove("sorting");
+  const heads = [...$("chats").querySelectorAll(":scope > .sec")];
+  const below = under && under.classList.contains("drop-below");
+  heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
+  // the click that ends a drag does not open it
+  addEventListener("click", (e) => e.stopPropagation(), { capture: true, once: true });
+  if (!under || under === head) return;
+  const keys = heads.map((h) => h.dataset.sec).filter((k) => k !== head.dataset.sec);
+  keys.splice(keys.indexOf(under.dataset.sec) + (below ? 1 : 0), 0, head.dataset.sec);
+  saveOrder(keys);
+});
 $("chats").addEventListener("scroll", () => fillRows($("chats")), { passive: true });
-window.addEventListener("resize", () => fillRows($("chats")));
+window.addEventListener("resize", () => fillRows($("chats").querySelector(".rows") || $("chats")));
 
 // -- a section in your own order: its chats are dragged by their dots. With
 // pointer events: Tauri keeps the page's own drag and drop for files.
@@ -496,7 +573,7 @@ function sortStart(e) {
   document.body.classList.add("sorting");
   // near the list's edges it scrolls
   sorting.timer = setInterval(() => {
-    const ul = $("chats"), r = ul.getBoundingClientRect();
+    const ul = sorting.row.parentElement, r = ul.getBoundingClientRect();
     const by = sorting.y < r.top + 24 ? -8 : sorting.y > r.bottom - 24 ? 8 : 0;
     if (!by) return;
     ul.scrollTop += by;
@@ -589,9 +666,10 @@ $("chats").addEventListener("click", (e) => {
   if (sec) {
     const id = sec.dataset.sec;
     const more = e.target.closest(".more");
-    if (more) return sectionMenu(sections.find((x) => x.id === id), more);
+    if (more) return id.startsWith("mail:") ? mailSectionMenu(id, more) : sectionMenu(sections.find((x) => x.id === id), more);
     // the open one folds back; another opens in its place
     setOpenSec(sec.classList.contains("shut") ? id : null);
+    return;
   }
 });
 function chatContext(e) {
@@ -603,8 +681,9 @@ function chatContext(e) {
 $("chats").addEventListener("contextmenu", chatContext);
 $("chats").addEventListener("contextmenu", (e) => {
   const sec = e.target.closest(".sec");
-  if (!sec || sec.dataset.sec.startsWith("mail:")) return;
+  if (!sec) return;
   e.preventDefault();
+  if (sec.dataset.sec.startsWith("mail:")) return mailSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
   if (LIVE) sectionMenu(sections.find((x) => x.id === sec.dataset.sec), { x: e.clientX, y: e.clientY });
 });
 
@@ -914,7 +993,7 @@ async function openChat(id) {
   atNewest = true;
   if (sections.some((x) => x.unread)) drawChats(); // the one left, now read, goes
   else {
-    for (const li of $("chats").children) li.classList.toggle("on", li.dataset.id === id);
+    for (const li of $("chats").querySelectorAll(".chat")) li.classList.toggle("on", li.dataset.id === id);
     drawStrip();
   }
   $("empty").hidden = true;

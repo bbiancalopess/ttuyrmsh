@@ -714,7 +714,7 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
     session.ensure_fresh(http).await?;
     let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
     let me = mail::address(&token).unwrap_or_default();
-    let found = mail::messages(http, &token, folder, top).await?;
+    let found = mail::messages(http, &token, folder, top, 0).await?;
     let threads = mail::threads(&found, &me);
     if let Some(n) = open {
         let t = threads.get(n.saturating_sub(1)).context("no such thread")?;

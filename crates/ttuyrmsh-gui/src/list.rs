@@ -180,6 +180,18 @@ pub fn icons(h: AppHandle) -> Result<std::collections::HashMap<String, String>, 
     Ok(h.state::<App>().cache.own("icon").map_err(err)?.into_iter().collect())
 }
 
+/// The order of the list's sections, chats' and e-mail's mixed (only here:
+/// Teams does not know your mail folders).
+#[tauri::command]
+pub fn section_order(h: AppHandle) -> Result<Vec<String>, String> {
+    Ok(h.state::<App>().cache.own("order").map_err(err)?.into_iter().find(|(k, _)| k == "sections").map(|(_, v)| v.split('\n').filter(|s| !s.is_empty()).map(str::to_string).collect()).unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn set_section_order(h: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    h.state::<App>().cache.set_own("order", "sections", &[ids.join("\n")]).map_err(err)
+}
+
 /// A section's or a group's icon (one of the page's); empty takes it away.
 #[tauri::command]
 pub fn set_icon(h: AppHandle, key: String, icon: String) -> Result<(), String> {

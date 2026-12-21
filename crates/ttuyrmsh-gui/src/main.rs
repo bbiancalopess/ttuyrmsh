@@ -882,6 +882,8 @@ fn main() {
             list::set_tags,
             list::icons,
             list::set_icon,
+            list::section_order,
+            list::set_section_order,
             live::pick_files,
             paste::paste_image,
             paste::paste_files,

@@ -24,7 +24,7 @@ const OWA: &str = "https://outlook.office.com/owa";
 /// What a thread's list reads of a message.
 const LIST: &str = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,bodyPreview,inferenceClassification,parentFolderId,isDraft,importance,flag,categories";
 /// Folders in the order Outlook lists them, by their well-known names.
-pub const WELL_KNOWN: [&str; 6] = ["inbox", "drafts", "sentitems", "archive", "deleteditems", "junkemail"];
+pub const WELL_KNOWN: [&str; 7] = ["inbox", "drafts", "sentitems", "archive", "deleteditems", "junkemail", "scheduled"];
 /// Ids as Outlook web's channel gives them (and stable when a message moves).
 const IMMUTABLE: &str = "IdType=\"ImmutableId\"";
 
@@ -317,9 +317,10 @@ pub async fn folders(http: &Client, token: &str) -> Result<Vec<Folder>> {
     Ok(out)
 }
 
-/// The newest `top` messages of a folder (without their bodies).
-pub async fn messages(http: &Client, token: &str, folder: &str, top: usize) -> Result<Vec<Mail>> {
-    let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$orderby=receivedDateTime%20desc&$select={LIST}");
+/// A folder's messages, newest first: `top` of them after the `skip` newest
+/// (without their bodies).
+pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip: usize) -> Result<Vec<Mail>> {
+    let url = format!("{GRAPH}/me/mailFolders/{folder}/messages?$top={top}&$skip={skip}&$orderby=receivedDateTime%20desc&$select={LIST}");
     let v = get(http, token, &url, "reading the mail").await?;
     Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).collect())
 }

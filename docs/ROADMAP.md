@@ -52,14 +52,17 @@ screen lives in memory.
   changed, within seconds; without it, delta every 30–60 s. EWS is
   retiring. Mapped in [`api/mail.md`](api/mail.md). In the GUI, chats
   and e-mail are one list (the user, 2026-12-21): an accordion with one
-  section open at a time, filling the height, the others' headers stuck
-  above and below; a section says chat or e-mail by its icon. Mail
-  folders are sections (the inbox, the folders inside it, yours; not
-  Sent, Drafts, Deleted, Junk: replies show in their threads); a thread is
-  a conversation, each message a line with only what it added
-  (`uniqueBody`). Outlook's categories wait: tags will be one thing for
-  chats and mail. Read only so far. Live tests send mail only between the
-  user's own two addresses.
+  section open at a time, its rows scrolling (and paging, for mail) in
+  the height the others' headers leave; a small "teams" or "outlook" tag
+  says where a section comes from, and you drag the headers to any order
+  (kept here, both kinds mixed). Mail sections are your own folders by
+  name, as the chats' (no emoji, no "Inbox ›"); the rest of the inbox is
+  "E-mails", as the rest of the chats is "Chats". Outlook's own folders
+  (Sent, Drafts, Deleted, Junk, Archive, Scheduled) are not sections: your
+  replies show in their threads. A thread is a conversation, each message
+  a line with only what it added (`uniqueBody`). Outlook's categories
+  wait: tags will be one thing for chats and mail. Read only so far. Live
+  tests send mail only between the user's own two addresses.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs
