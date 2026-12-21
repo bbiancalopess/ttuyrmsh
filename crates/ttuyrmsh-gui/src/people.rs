@@ -115,6 +115,15 @@ pub struct Card {
     presence: Option<PresenceRow>,
 }
 
+/// More of someone's card, read after it (it takes a moment): where they
+/// work, phones, working hours and zone, who they report to, how many
+/// report to them. `email`: theirs, for their hours.
+#[tauri::command]
+pub async fn profile_more(h: AppHandle, mri: String, email: Option<String>) -> Result<ttuyrmsh_core::directory::More, String> {
+    let (b, t) = crate::panels::graph_token(&h).await?;
+    ttuyrmsh_core::directory::more(&b.http, &t, &mri, email.as_deref()).await.map_err(err)
+}
+
 /// Someone's profile card: name, job, address, presence and status message.
 #[tauri::command]
 pub async fn profile(h: AppHandle, mri: String) -> Result<Card, String> {

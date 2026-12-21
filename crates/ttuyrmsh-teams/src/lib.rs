@@ -30,6 +30,7 @@ pub mod chatsvc;
 pub mod emoji;
 mod emoji_ids;
 pub mod code;
+pub mod directory;
 pub mod feed;
 pub mod graph;
 pub mod group_picture;

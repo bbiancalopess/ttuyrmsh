@@ -2415,37 +2415,141 @@ async function profileCard(mri) {
     if (p.email) act("copy", t("Copy the address"), () => copy(p.email));
     id.appendChild(acts);
     top.append(av, id);
+    // as Teams': Overview, Profile (all of it), Organization (who they
+    // report to); the directory's part (profile_more) fills in after
+    let more = null;
+    const tabs = el("div", "pc-tabs");
     const body = el("div", "pc-body");
-    if (p.presence) {
-      const avail = el("div", "pc-avail");
-      const line = el("div", "pc-pres");
-      line.append(dot(p.presence), el("b", null, availOf(p.presence)[0] + (p.presence.out_of_office ? t(" · Out of office") : "")));
-      avail.appendChild(line);
-      if (p.presence.note) avail.appendChild(el("div", "pc-note", p.presence.note.replace(/<[^>]*>/g, "")));
-      body.appendChild(avail);
-    }
-    body.appendChild(el("h4", null, t("Contact information")));
-    const grid = el("div", "pc-grid");
-    for (const [ico, label, v, link] of [["envelope-simple", t("Email"), p.email, true], ["chat-circle-text", t("Chat"), p.email, true], ["buildings", t("Company"), p.company], ["identification-card", t("Job"), p.job], ["users-three", t("Department"), p.department]]) {
-      if (!v) continue;
-      const cell = el("div", "pc-cell");
-      const txt = el("div");
-      txt.append(el("div", "k", label));
-      const val = el(link ? "a" : "div", "v", v);
-      if (link) {
-        val.href = "#";
-        val.title = label === t("Chat") ? t("Your chat with them") : t("Copy the address");
-        val.addEventListener("click", (e) => {
-          e.preventDefault();
-          label === t("Chat") ? chat() : copy(v);
-        });
+    let tab = "overview";
+    const tabBtn = (k, label) => {
+      const b = el("button", "pc-tab", label);
+      b.dataset.k = k;
+      b.addEventListener("click", () => show(k));
+      tabs.appendChild(b);
+    };
+    tabBtn("overview", t("Overview"));
+    tabBtn("profile", t("Profile"));
+    tabBtn("org", t("Organization"));
+    const avail = () => {
+      const box = el("div", "pc-avail");
+      if (p.presence) {
+        const line = el("div", "pc-pres");
+        line.append(dot(p.presence), el("b", null, availOf(p.presence)[0] + (p.presence.out_of_office ? t(" · Out of office") : "")));
+        box.appendChild(line);
+        if (p.presence.note) box.appendChild(el("div", "pc-note", p.presence.note.replace(/<[^>]*>/g, "")));
       }
-      txt.appendChild(val);
-      cell.append(icon(ico), txt);
-      grid.appendChild(cell);
-    }
-    body.appendChild(grid);
-    card.replaceChildren(x, top, body);
+      const h = more && more.hours;
+      if (h) {
+        if (box.childElementCount) box.lastChild.appendChild(el("div", "pc-hours", t("Working hours: {0} - {1}", { 0: h.start, 1: h.end })));
+        else box.appendChild(el("div", "pc-hours", t("Working hours: {0} - {1}", { 0: h.start, 1: h.end })));
+        const when = el("div", "pc-time");
+        when.appendChild(icon("clock"));
+        let theirs = "", same = true;
+        try {
+          const fmt = (tz) => new Date().toLocaleString("en-US", { timeZone: tz, hour12: false });
+          theirs = dateText(new Date(), { hour: HOUR, minute: "2-digit", timeZone: h.zone });
+          same = fmt(h.zone) === fmt(Intl.DateTimeFormat().resolvedOptions().timeZone);
+        } catch {
+          theirs = "";
+        }
+        if (theirs) {
+          when.appendChild(el("span", null, theirs + " - " + (same ? t("The same time zone as yours") : h.zone.replace(/_/g, " "))));
+          box.appendChild(when);
+        }
+      }
+      return box.childElementCount ? box : null;
+    };
+    const cells = (all) => {
+      const grid = el("div", "pc-grid");
+      const rows = [
+        ["envelope-simple", t("Email"), p.email, "copy"],
+        ["chat-circle-text", t("Chat"), p.email, "chat"],
+        ["map-pin", t("Work location"), more && more.office],
+        ["buildings", t("Company"), p.company],
+        ["identification-card", t("Job"), p.job],
+        ["users-three", t("Department"), p.department],
+      ];
+      if (all) {
+        rows.push(["map-pin", t("Business address"), more && more.city]);
+        for (const ph of (more && more.phones) || []) rows.push(["phone", t("Work phone"), ph, "copy"]);
+        if (more && more.mobile) rows.push(["device-mobile", t("Mobile"), more.mobile, "copy"]);
+      }
+      for (const [ico, label, v, link] of rows) {
+        if (!v) continue;
+        const cell = el("div", "pc-cell");
+        const txt = el("div");
+        txt.append(el("div", "k", label));
+        const val = el(link ? "a" : "div", "v", v);
+        if (link) {
+          val.href = "#";
+          val.title = link === "chat" ? t("Your chat with them") : t("Copy");
+          val.addEventListener("click", (e) => {
+            e.preventDefault();
+            link === "chat" ? chat() : copy(v);
+          });
+        }
+        txt.appendChild(val);
+        cell.append(icon(ico), txt);
+        grid.appendChild(cell);
+      }
+      return grid;
+    };
+    // one person of the chain: photo, name, job, department, their team
+    const orgCard = (mri2, name, job, dept, reports, me) => {
+      const c = el(me ? "div" : "button", "pc-org" + (me ? " me" : ""));
+      c.appendChild(avatar(name, "one", null, mri2));
+      const txt = el("div", "pc-org-t");
+      txt.append(el("b", null, name));
+      if (job) txt.appendChild(el("div", null, job));
+      if (dept) txt.appendChild(el("div", null, dept));
+      c.appendChild(txt);
+      if (reports) {
+        const n = el("span", "pc-org-n");
+        n.title = t("{0} report to them", { 0: reports });
+        n.append(icon("users"), String(reports));
+        c.appendChild(n);
+      }
+      if (!me) c.addEventListener("click", () => {
+        close();
+        profileCard(mri2);
+      });
+      return c;
+    };
+    const show = (k) => {
+      tab = k;
+      for (const b of tabs.children) b.classList.toggle("on", b.dataset.k === k);
+      const parts = [];
+      if (k === "org") {
+        const chain = (more && more.chain) || [];
+        const org = el("div", "pc-orgs");
+        for (const boss of chain) org.appendChild(orgCard(boss.mri, boss.name, boss.job, boss.department, boss.reports));
+        org.appendChild(orgCard(mri, p.name, p.job, p.department, more && more.reports, true));
+        if (!more) org.appendChild(el("p", "hint", t("Loading…")));
+        else if (!chain.length && !more.reports) org.appendChild(el("p", "hint", t("No one above or below them in the directory.")));
+        parts.push(org);
+      } else {
+        const a = avail();
+        if (a) parts.push(a);
+        parts.push(el("h4", null, t("Contact information")), cells(k === "profile"));
+        if (k === "overview") {
+          const all = el("button", "link pc-more", t("Show more contact information"));
+          all.addEventListener("click", () => show("profile"));
+          parts.push(all);
+        }
+      }
+      body.replaceChildren(...parts);
+    };
+    show("overview");
+    card.replaceChildren(x, top, tabs, body);
+    invoke("profile_more", { mri, email: p.email || null })
+      .then((m) => {
+        more = m;
+        if (card.isConnected) show(tab);
+      })
+      .catch(() => {
+        more = { chain: [], phones: [] };
+        if (card.isConnected) show(tab);
+      });
   });
 }
 

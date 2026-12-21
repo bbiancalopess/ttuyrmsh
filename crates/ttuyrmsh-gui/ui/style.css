@@ -1611,3 +1611,24 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .pc-ext { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 4px; padding: 2px 6px; border-radius: 4px; background: var(--chip-bg); color: var(--fg2); font-size: 12px; width: fit-content; }
 .pc-ext .ico { width: 14px; height: 14px; }
 #mail-msgs .msg:has(.bubble.paper) .col { max-width: 100%; }
+
+/* a person's card: Teams' tabs, working hours, the organization */
+.pc-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin: 4px 0 12px; }
+.pc-tab { padding: 8px 2px; border-bottom: 2px solid transparent; color: var(--fg2); }
+.pc-tab.on { color: var(--fg); border-bottom-color: var(--brand); font-weight: 600; }
+.pc-hours { font-size: 12px; color: var(--fg2); margin-top: 2px; }
+.pc-time { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; font-size: 12px; }
+.pc-time .ico { width: 16px; height: 16px; }
+.pc-more { margin-top: 12px; color: var(--brand); background: none; border: 0; padding: 0; cursor: pointer; }
+.pc-orgs { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0 8px; }
+.pc-org { display: flex; align-items: center; gap: 12px; width: min(100%, 440px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; text-align: left; position: relative; }
+button.pc-org:hover { background: var(--hover); }
+.pc-org .avatar { width: 40px; height: 40px; flex: none; }
+.pc-org-t { flex: 1; min-width: 0; font-size: 13px; color: var(--fg2); }
+.pc-org-t b { color: var(--fg); display: block; }
+.pc-org.me { border-color: var(--brand); }
+.pc-org-n { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fg2); align-self: flex-end; }
+.pc-org-n .ico { width: 14px; height: 14px; }
+.pc-orgs > .pc-org + .pc-org::before { content: ""; position: absolute; top: -13px; left: 50%; height: 12px; border-left: 1px solid var(--line); }
+.pc-tabs + .pc-body { border-top: 0; padding-top: 4px; min-height: 300px; }
+.pc-top:has(+ .pc-tabs) { margin-bottom: 12px; }

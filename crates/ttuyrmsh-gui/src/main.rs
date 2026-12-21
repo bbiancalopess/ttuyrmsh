@@ -842,6 +842,7 @@ fn main() {
             people::people_search,
             people::presence,
             people::profile,
+            people::profile_more,
             people::create_group,
             people::rename,
             people::group_picture_choices,
