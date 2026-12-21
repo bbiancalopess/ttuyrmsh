@@ -204,6 +204,16 @@ function drawStrip() {
     b.addEventListener("click", () => openFly(b));
     all.push(b);
   }
+  const mails = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
+  if (mails.length) all.push(el("span", "strip-line"));
+  for (const { key, mail } of mails) {
+    const b = stripButton("", icons[key] ? icon(icons[key]) : document.createTextNode(secLetters(mail.name)), mail.unread());
+    b.setAttribute("aria-label", mail.name);
+    b.dataset.fly = "mail:" + key.slice(5);
+    b.classList.toggle("on", !!mailbox.open && mailbox.open.folder === key.slice(5));
+    b.addEventListener("click", () => openFly(b));
+    all.push(b);
+  }
   $("strip").replaceChildren(...all);
 }
 
@@ -294,11 +304,11 @@ document.addEventListener("keydown", (e) => {
 
 let sections = [];          // from the server, in Teams' order
 let chip = null;            // "unread" | "chats" | "meetings"
-// One section open at a time, filling the list's height; the others stay
-// as their headers, above and below it. Chats' and e-mail's ("mail:…",
-// mail.js) in one list. null: all folded.
-let openSec = localStorage.getItem("openSection");
-if (openSec === "") openSec = null;
+// One section open, always, filling the list's height; the others stay as
+// their headers, above and below it. Chats' (Teams) and e-mail's
+// ("mail:…", mail.js, Outlook) in one list, a line between them. null:
+// the first.
+let openSec = localStorage.getItem("openSection") || null;
 function setOpenSec(id) {
   openSec = id;
   localStorage.setItem("openSection", id || "");
@@ -426,18 +436,17 @@ function drawChats() {
     fillRows(ul);
     return;
   }
-  const items = sectionLists().map((x) => ({ key: x.sec.id, chat: x }));
-  if (typeof mailSections === "function") for (const m of mailSections()) items.push({ key: m.key, mail: m });
-  const ordered = inOrder(items);
+  // Teams' sections, a line, Outlook's: each in your order
+  const chatItems = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
+  const mailItems = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
+  const ordered = [...chatItems, ...mailItems];
   // the one open: the last chosen, or the first there is
-  const open = openSec === null ? null : ordered.some((x) => x.key === openSec) ? openSec : ordered.length ? ordered[0].key : null;
+  const open = ordered.some((x) => x.key === openSec) ? openSec : ordered.length ? ordered[0].key : null;
   ul.classList.add("accordion");
   for (const it of ordered) {
     const isOpen = it.key === open;
+    if (it === mailItems[0] && chatItems.length) frag.appendChild(el("li", "sec-line"));
     const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
-    // where it comes from: Teams or Outlook, as a small tag after its name
-    const from = el("span", "from " + (it.chat ? "teams" : "outlook"), it.chat ? "teams" : "outlook");
-    head.querySelector(".t").after(from);
     frag.appendChild(head);
     if (!isOpen) continue;
     // its rows scroll in the space the others leave
@@ -532,7 +541,9 @@ document.addEventListener("pointermove", (e) => {
     secDrag.head.classList.add("lifted");
     document.body.classList.add("sorting");
   }
-  const heads = [...$("chats").querySelectorAll(":scope > .sec")];
+  // among its own kind: Teams' or Outlook's
+  const mail = secDrag.head.dataset.sec.startsWith("mail:");
+  const heads = [...$("chats").querySelectorAll(":scope > .sec")].filter((h) => h.dataset.sec.startsWith("mail:") === mail);
   for (const h of heads) h.classList.remove("drop-above", "drop-below");
   const under = heads.find((h) => e.clientY < h.getBoundingClientRect().bottom) || heads[heads.length - 1];
   if (under && under !== secDrag.head) under.classList.add(e.clientY < under.getBoundingClientRect().top + under.offsetHeight / 2 ? "drop-above" : "drop-below");
@@ -546,6 +557,7 @@ document.addEventListener("pointerup", () => {
   document.body.classList.remove("sorting");
   const heads = [...$("chats").querySelectorAll(":scope > .sec")];
   const below = under && under.classList.contains("drop-below");
+  if (under && under.dataset.sec.startsWith("mail:") !== head.dataset.sec.startsWith("mail:")) return heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
   heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
   // the click that ends a drag does not open it
   addEventListener("click", (e) => e.stopPropagation(), { capture: true, once: true });
@@ -667,8 +679,8 @@ $("chats").addEventListener("click", (e) => {
     const id = sec.dataset.sec;
     const more = e.target.closest(".more");
     if (more) return id.startsWith("mail:") ? mailSectionMenu(id, more) : sectionMenu(sections.find((x) => x.id === id), more);
-    // the open one folds back; another opens in its place
-    setOpenSec(sec.classList.contains("shut") ? id : null);
+    // another opens in the open one's place (one is always open)
+    if (sec.classList.contains("shut")) setOpenSec(id);
     return;
   }
 });
@@ -2838,12 +2850,8 @@ function pausedUntil() {
 function markAllRead() {
   for (const c of chats.filter((c) => c.unread)) chatAct(c, () => { c.unread = false; }, "mark_read", { conv: c.id });
 }
-function foldAll() {
-  setOpenSec(null);
-}
 $("list-more").addEventListener("click", (e) => showMenu([
   { icon: "eyeglasses", label: t("Mark all as read"), hint: "Shift+Esc", act: markAllRead },
-  { icon: "arrows-in-line-vertical", label: t("Collapse all sections"), hint: "Alt+Q", act: foldAll },
   "-",
   { icon: "gear-six", label: t("Settings"), hint: "Ctrl+,", act: () => openSettings() },
 ], e.currentTarget));
@@ -2851,9 +2859,6 @@ document.addEventListener("keydown", (e) => {
   if (e.shiftKey && e.key === "Escape" && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     markAllRead();
-  } else if (e.altKey && !e.ctrlKey && (e.key === "q" || e.key === "Q")) {
-    e.preventDefault();
-    foldAll();
   }
 });
 

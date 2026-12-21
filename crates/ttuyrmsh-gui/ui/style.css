@@ -1525,10 +1525,10 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 #chats.accordion > .secbody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0 -16px 0 -16px; }
 #chats .rows { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 16px 8px; }
 .gtk #chats .rows { overflow-y: scroll; padding-right: 8px; }
-/* where a section comes from: a small tag, Teams' purple or Outlook's blue */
-.sec .from { flex: none; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 15px; text-transform: lowercase; }
-.sec .from.teams { color: #7f85f5; background: rgba(91, 95, 199, .16); }
-.sec .from.outlook { color: #479ef5; background: rgba(15, 108, 189, .16); }
+/* Teams' sections above, Outlook's below */
+#chats.accordion > .sec-line { flex: none; height: 1px; margin: 6px 0; background: var(--line); }
+/* folded to a strip: the strip shows, not the list */
+body.list-shut #chats.accordion { display: none; }
 .sec.lifted { opacity: .5; }
 .sec.drop-above { box-shadow: inset 0 2px 0 var(--brand); }
 .sec.drop-below { box-shadow: inset 0 -2px 0 var(--brand); }

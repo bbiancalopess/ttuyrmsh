@@ -23,7 +23,12 @@ const MAIL_PAGE = 60;
 const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "scheduled"]);
 // these show only while they have something
 const MAIL_IF_ANY = new Set(["archive", "junkemail"]);
-const MAIL_SKIP_NAMES = new Set(["Adiado", "Scheduled", "Anotações", "Notes", "Notas", "Pastas de Pesquisa", "Search Folders", "Carpetas de búsqueda"]);
+// and by name, for one of those made again elsewhere ("Itens Enviados" in the inbox)
+const MAIL_SKIP_NAMES = new Set([
+  "Adiado", "Scheduled", "Anotações", "Notes", "Notas", "Pastas de Pesquisa", "Search Folders", "Carpetas de búsqueda",
+  "Itens Enviados", "Sent Items", "Elementos enviados", "Rascunhos", "Drafts", "Borradores", "Itens Excluídos", "Deleted Items",
+  "Elementos eliminados", "Caixa de Saída", "Outbox", "Bandeja de salida",
+]);
 
 // "⏰ Acompanhar" → "Acompanhar"
 const plainName = (n) => n.replace(/^[^\p{L}\p{N}]+/u, "").trim() || n;
@@ -83,8 +88,33 @@ function mailSection(f, name) {
       if (p && p.busy) ul.appendChild(el("li", "nothing", t("Loading…")));
     },
     more: () => moreThreads(f.id),
+    unread: () => f.unread,
   };
 }
+
+// the list folded to a strip: a folder's threads come out of its button
+FLY.mail = (id) => {
+  const f = (mailbox.folders || []).find((x) => x.id === id);
+  if (!f) return null;
+  const rows = mailbox.threads.get(id);
+  const ul = el("ul", "fly-chats");
+  if (Array.isArray(rows)) ul.append(...rows.map((r) => mailRow(r, id)));
+  else {
+    ul.appendChild(el("li", "nothing", t("Loading…")));
+    loadThreads(id).then(() => flyKey === "mail:" + id && fillFly());
+  }
+  ul.addEventListener("click", (e) => {
+    if (e.target.closest(".chat")) closeFly();
+    chatClick(e);
+  });
+  ul.addEventListener("contextmenu", (e) => {
+    const li = e.target.closest(".chat.mail");
+    if (!li) return;
+    e.preventDefault();
+    mailMenu(li, { x: e.clientX, y: e.clientY });
+  });
+  return [el("h3", null, mailSections().find((m) => m.key === "mail:" + id)?.name || plainName(f.name)), ul];
+};
 
 // a mail section's menu: all read, its icon (only here)
 function mailSectionMenu(key, anchor) {
