@@ -248,7 +248,7 @@ pub fn threads(mails: &[Mail], me: &str) -> Vec<Thread> {
 }
 
 async fn get(http: &Client, token: &str, url: &str, what: &str) -> Result<Value> {
-    let resp = http.get(url).bearer_auth(token).header("Prefer", IMMUTABLE).send().await.with_context(|| what.to_string())?;
+    let resp = crate::graph::send(http.get(url).bearer_auth(token).header("Prefer", IMMUTABLE)).await.with_context(|| what.to_string())?;
     let status = resp.status();
     let v: Value = resp.json().await.with_context(|| what.to_string())?;
     if !status.is_success() {
@@ -497,7 +497,7 @@ fn above(ours: &str, draft: &str) -> String {
 /// and files, then sent. A draft that could not go is taken away.
 pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[Address], cc: &[Address], bcc: &[Address], parts: Vec<Part>) -> Result<()> {
     use base64::Engine;
-    let post = |url: String, body: Value| http.post(url).bearer_auth(token).header("Prefer", IMMUTABLE).json(&body).send();
+    let post = |url: String, body: Value| crate::graph::send(http.post(url).bearer_auth(token).header("Prefer", IMMUTABLE).json(&body));
     let start = match how {
         Compose::ReplyAll(id) => post(format!("{GRAPH}/me/messages/{}/createReplyAll", urlencode(id)), json!({})),
         Compose::Reply(id) => post(format!("{GRAPH}/me/messages/{}/createReply", urlencode(id)), json!({})),
@@ -514,13 +514,13 @@ pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[A
     let at = format!("{GRAPH}/me/messages/{}", urlencode(&draft_id));
     let done = async {
         let body = above(html, draft["body"]["content"].as_str().unwrap_or(""));
-        let resp = http
-            .patch(&at)
-            .bearer_auth(token)
-            .header("Prefer", IMMUTABLE)
-            .json(&json!({ "toRecipients": recipients(to), "ccRecipients": recipients(cc), "bccRecipients": recipients(bcc), "body": { "contentType": "HTML", "content": body } }))
-            .send()
-            .await?;
+        let resp = crate::graph::send(
+            http.patch(&at)
+                .bearer_auth(token)
+                .header("Prefer", IMMUTABLE)
+                .json(&json!({ "toRecipients": recipients(to), "ccRecipients": recipients(cc), "bccRecipients": recipients(bcc), "body": { "contentType": "HTML", "content": body } })),
+        )
+        .await?;
         if !resp.status().is_success() {
             bail!("writing the e-mail: {}", resp.status());
         }
@@ -543,7 +543,7 @@ pub async fn send(http: &Client, token: &str, how: &Compose, html: &str, to: &[A
     }
     .await;
     if done.is_err() {
-        let _ = http.delete(&at).bearer_auth(token).send().await;
+        let _ = crate::graph::send(http.delete(&at).bearer_auth(token)).await;
     }
     done
 }
@@ -589,7 +589,7 @@ pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Resu
                 r
             })
             .collect();
-        let resp = http.post(format!("{GRAPH}/$batch")).bearer_auth(token).json(&json!({ "requests": requests })).send().await.context("changing mail")?;
+        let resp = crate::graph::send(http.post(format!("{GRAPH}/$batch")).bearer_auth(token).json(&json!({ "requests": requests }))).await.context("changing mail")?;
         let status = resp.status();
         let v: Value = resp.json().await.context("changing mail")?;
         if !status.is_success() {

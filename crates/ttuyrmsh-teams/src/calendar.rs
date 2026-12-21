@@ -184,11 +184,7 @@ pub async fn events(http: &Client, token: &str, from: DateTime<Utc>, to: DateTim
     );
     let mut out = Vec::new();
     for _ in 0..20 {
-        let resp = http
-            .get(&url)
-            .bearer_auth(token)
-            .header("Prefer", "outlook.timezone=\"UTC\"")
-            .send()
+        let resp = crate::graph::send(http.get(&url).bearer_auth(token).header("Prefer", "outlook.timezone=\"UTC\""))
             .await
             .context("reading the calendar")?;
         let status = resp.status();
@@ -234,7 +230,7 @@ fn respond_body(comment: Option<&str>) -> Value {
 /// Accepts, tentatively accepts or declines an invitation; the organizer
 /// is told (with the comment, when there is one).
 pub async fn respond(http: &Client, token: &str, id: &str, r: Response, comment: Option<&str>) -> Result<()> {
-    let resp = http.post(respond_path(id, r)?).bearer_auth(token).json(&respond_body(comment)).send().await.context("answering")?;
+    let resp = crate::graph::send(http.post(respond_path(id, r)?).bearer_auth(token).json(&respond_body(comment))).await.context("answering")?;
     if !resp.status().is_success() {
         let status = resp.status();
         let v: Value = resp.json().await.unwrap_or_default();
@@ -259,12 +255,7 @@ fn meeting_body(subject: &str, start: DateTime<Utc>, minutes: i64, attendees: &[
 /// Makes a Teams meeting in your calendar; the attendees (e-mail
 /// addresses) get the invitation.
 pub async fn create_meeting(http: &Client, token: &str, subject: &str, start: DateTime<Utc>, minutes: i64, attendees: &[String]) -> Result<(Event, Value)> {
-    let resp = http
-        .post(format!("{GRAPH}/me/events"))
-        .bearer_auth(token)
-        .header("Prefer", "outlook.timezone=\"UTC\"")
-        .json(&meeting_body(subject, start, minutes, attendees))
-        .send()
+    let resp = crate::graph::send(http.post(format!("{GRAPH}/me/events")).bearer_auth(token).header("Prefer", "outlook.timezone=\"UTC\"").json(&meeting_body(subject, start, minutes, attendees)))
         .await
         .context("making the meeting")?;
     let status = resp.status();
@@ -279,7 +270,7 @@ pub async fn create_meeting(http: &Client, token: &str, subject: &str, start: Da
 /// Deletes an event of yours (a meeting you organize is cancelled for
 /// everyone in it).
 pub async fn delete(http: &Client, token: &str, id: &str) -> Result<()> {
-    let resp = http.delete(format!("{GRAPH}/me/events/{}", enc(id))).bearer_auth(token).send().await.context("deleting")?;
+    let resp = crate::graph::send(http.delete(format!("{GRAPH}/me/events/{}", enc(id))).bearer_auth(token)).await.context("deleting")?;
     if !resp.status().is_success() {
         bail!("deleting the event: {}", resp.status());
     }
