@@ -114,6 +114,7 @@ MOCK = """
         { id: "F-err", name: "🪲 Erros", well_known: null, unread: 15, total: 80, depth: 1 },
         { id: "F-sent", name: "Itens Enviados", well_known: "sentitems", unread: 0, total: 40, depth: 0 },
         { id: "F-arch", name: "Arquivo Morto", well_known: "archive", unread: 0, total: 120, depth: 0 },
+        { id: "F-junk", name: "Lixo Eletrônico", well_known: "junkemail", unread: 0, total: 0, depth: 0 },
         { id: "F-del", name: "Itens Excluídos", well_known: "deleteditems", unread: 8, total: 30, depth: 0 },
         { id: "F-proj", name: "Projetos", well_known: null, unread: 0, total: 12, depth: 0 }];
       case "mail_threads": {

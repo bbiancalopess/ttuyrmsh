@@ -1,10 +1,10 @@
 // E-mail in the chat list, as the chats' sections are: each of your mail
 // folders is a section by its own name (no emoji, as the chats' sections
 // show none), and the rest of the inbox is "E-mails", as the chats in no
-// section are "Chats". Not Sent, Drafts, Deleted, Junk, Archive or
-// Scheduled: your replies show in their threads. A section's rows come 60
-// messages at a time as you scroll. A thread opens as a conversation, each
-// message a line with only what it added. Read only for now: opening a
+// section are "Chats". Not Sent, Drafts, Deleted or Scheduled (your
+// replies show in their threads); Archive and Junk only when not empty.
+// A section's rows come 60 messages at a time as you scroll. A thread
+// opens as a conversation, each message a line with only what it added. Read only for now: opening a
 // thread marks it read, as Outlook. New mail comes from Outlook web's
 // channel ("mail", from mail.rs).
 
@@ -20,7 +20,9 @@ const mailbox = {
 
 const MAIL_PAGE = 60;
 // Outlook's own folders, not where you file mail (with what is inside them)
-const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "junkemail", "archive", "scheduled"]);
+const MAIL_SKIP = new Set(["sentitems", "drafts", "deleteditems", "scheduled"]);
+// these show only while they have something
+const MAIL_IF_ANY = new Set(["archive", "junkemail"]);
 const MAIL_SKIP_NAMES = new Set(["Adiado", "Scheduled", "Anotações", "Notes", "Notas", "Pastas de Pesquisa", "Search Folders", "Carpetas de búsqueda"]);
 
 // "⏰ Acompanhar" → "Acompanhar"
@@ -34,7 +36,8 @@ function mailSections() {
   let inbox = null;
   for (const f of mailbox.folders) {
     if (skipDepth !== null && f.depth > skipDepth) continue;
-    skipDepth = MAIL_SKIP.has(f.well_known) || (!f.well_known && MAIL_SKIP_NAMES.has(plainName(f.name))) ? f.depth : null;
+    const skip = MAIL_SKIP.has(f.well_known) || (MAIL_IF_ANY.has(f.well_known) && !f.total) || (!f.well_known && MAIL_SKIP_NAMES.has(plainName(f.name)));
+    skipDepth = skip ? f.depth : null;
     if (skipDepth !== null) continue;
     if (f.well_known === "inbox") inbox = f;
     else out.push(mailSection(f, plainName(f.name)));

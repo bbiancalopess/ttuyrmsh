@@ -58,8 +58,8 @@ screen lives in memory.
   (kept here, both kinds mixed). Mail sections are your own folders by
   name, as the chats' (no emoji, no "Inbox ›"); the rest of the inbox is
   "E-mails", as the rest of the chats is "Chats". Outlook's own folders
-  (Sent, Drafts, Deleted, Junk, Archive, Scheduled) are not sections: your
-  replies show in their threads. A thread is a conversation, each message
+  (Sent, Drafts, Deleted, Scheduled) are not sections: your replies show
+  in their threads; Archive and Junk are, while they hold something. A thread is a conversation, each message
   a line with only what it added (`uniqueBody`). Outlook's categories
   wait: tags will be one thing for chats and mail. Read only so far. Live
   tests send mail only between the user's own two addresses.
