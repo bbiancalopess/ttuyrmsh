@@ -793,6 +793,16 @@ impl App {
             let at = |(x0, x1): (usize, usize)| Rect::new(head.x + x0 as u16, head.y, (x1 - x0) as u16, 1);
             self.people_button = buttons.people.map(at);
             self.join_button = buttons.join.map(at);
+        } else if let Some((subject, to)) = self.mail_head(&id) {
+            // an e-mail thread: its subject, and who an answer goes to
+            let w = head.width as usize;
+            f.render_widget(
+                Paragraph::new(vec![
+                    Line::styled(fit(&subject, w).trim_end().to_string(), Style::new().add_modifier(Modifier::BOLD)),
+                    Line::styled(fit(&to, w).trim_end().to_string(), Style::new().fg(Color::DarkGray)),
+                ]),
+                head,
+            );
         }
         f.render_widget(
             Paragraph::new("─".repeat(rule.width as usize)).style(Style::new().fg(Color::Rgb(60, 60, 60))),

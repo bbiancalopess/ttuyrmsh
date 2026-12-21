@@ -1256,6 +1256,10 @@ pub(super) struct BoxLayout {
 // sending, drafts, "typing…" and mentions
 impl App {
     pub(super) fn send(&mut self) {
+        // an e-mail thread: the words answer it, to all (mail.rs)
+        if let Some(conv) = self.open.clone().filter(|c| c.starts_with(mail::MAIL_PREFIX)) {
+            return self.send_mail(conv);
+        }
         let text = self.compose.plain().trim().to_string();
         let blank = self.compose.d.is_blank();
         let Some(conv) = self.open.clone().filter(|c| !is_panel(c)) else { return };

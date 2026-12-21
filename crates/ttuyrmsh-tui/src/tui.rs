@@ -36,6 +36,7 @@ mod people;
 mod search;
 mod saved;
 mod own;
+mod mail;
 use msgbox::{Popup, Tool};
 use ttuyrmsh_core::profiles::Names;
 use ttuyrmsh_core::reqwest::Client;
@@ -97,8 +98,9 @@ struct HeaderButtons {
 }
 
 /// Saved or Reminders: panels, not chats (nothing to send, no header).
+/// Not a Teams chat: a panel, or an e-mail thread ("mail:…", mail.rs).
 fn is_panel(id: &str) -> bool {
-    id == SAVED_ID || id == REMINDERS_ID || id == calls::CALLS_ID
+    id == SAVED_ID || id == REMINDERS_ID || id == calls::CALLS_ID || id.starts_with(mail::MAIL_PREFIX)
 }
 
 struct Backend {
@@ -148,6 +150,13 @@ impl Backend {
 
 enum Msg {
     Input(CtEvent),
+    /// e-mail (mail.rs): your address and folders, a folder's newest, a
+    /// thread, an answer sent, a thread to read again
+    MailFolders(Result<(String, Vec<ttuyrmsh_core::mail::Folder>)>),
+    MailThreads(String, Result<Vec<ttuyrmsh_core::mail::Mail>>),
+    MailThread(String, Result<Vec<ttuyrmsh_core::mail::Mail>>),
+    MailSent(String, Result<()>),
+    MailReload(String),
     /// every `CLOCK`: reminders, scheduled messages, the agenda
     Clock,
     /// someone is calling us
@@ -265,6 +274,12 @@ enum ListRow {
     Header(usize),
     /// a chat (index into `App::convs`)
     Conv(usize),
+    /// a mail folder's header (index into the shown folders, mail.rs)
+    MailHeader(usize),
+    /// a mail thread: (folder, thread)
+    Mail(usize, usize),
+    /// an open mail folder with nothing in it
+    MailNothing,
 }
 
 /// A section of the chat list, from the user's Teams chat folders.
@@ -379,6 +394,8 @@ struct Fresh {
 }
 
 struct App {
+    /// your mailbox, as the list shows it (mail.rs)
+    mail: mail::MailState,
     backend: Arc<Backend>,
     tx: Tx,
     me: String,
@@ -847,6 +864,7 @@ pub async fn run(http: Client, notify: bool, mouse: bool, stats: bool, backfill:
     }
 
     let mut app = App {
+        mail: mail::MailState::default(),
         backend,
         tx,
         me,
@@ -1215,6 +1233,7 @@ impl App {
     fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Input(ev) => self.on_input(ev),
+            m @ (Msg::MailFolders(_) | Msg::MailThreads(..) | Msg::MailThread(..) | Msg::MailSent(..) | Msg::MailReload(_)) => self.on_mail(m),
             Msg::Convs(Ok(list)) => {
                 let keep = self.selected_id();
                 self.convs = list.into_iter().filter(Conversation::is_chat).collect();
@@ -1424,6 +1443,7 @@ impl App {
             }
             Msg::Ring(call) => self.on_ring(call),
             Msg::Clock => {
+                self.mail_tick();
                 self.agenda_tick();
                 self.talkback_tick();
                 self.scheduled_tick();

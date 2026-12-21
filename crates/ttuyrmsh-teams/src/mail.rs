@@ -297,8 +297,18 @@ async fn children(http: &Client, token: &str, parent: &str, depth: u32) -> Vec<F
 /// Your folders: the well-known ones in Outlook's order, then yours by
 /// name; each followed by the folders inside it (Inbox › Alerts…).
 pub async fn folders(http: &Client, token: &str) -> Result<Vec<Folder>> {
+    // asked together, Graph now and then turns some away (too many at
+    // once): asked again, or the inbox would pass for a folder of yours
     let known = futures_util::future::join_all(WELL_KNOWN.iter().map(|w| async move {
-        get(http, token, &format!("{GRAPH}/me/mailFolders/{w}"), "reading a mail folder").await.ok().map(|v| (folder_of(&v, Some(w)), v["childFolderCount"].as_u64().unwrap_or(0)))
+        for attempt in 0..4u64 {
+            match get(http, token, &format!("{GRAPH}/me/mailFolders/{w}"), "reading a mail folder").await {
+                Ok(v) => return Some((folder_of(&v, Some(w)), v["childFolderCount"].as_u64().unwrap_or(0))),
+                // a folder this mailbox has not (404) stays out
+                Err(e) if e.to_string().contains(" 404 ") => return None,
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(300 * (attempt + 1))).await,
+            }
+        }
+        None
     }))
     .await;
     let all = get(http, token, &format!("{GRAPH}/me/mailFolders?$top=100"), "reading the mail folders").await?;
