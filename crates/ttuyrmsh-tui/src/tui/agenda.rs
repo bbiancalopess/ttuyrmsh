@@ -98,7 +98,7 @@ impl App {
                 let token = {
                     let mut s = b.session.lock().await;
                     s.ensure_fresh(&b.http).await?;
-                    s.token_for(&b.http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?
+                    s.token_for(&b.http, calendar::RESOURCE).await?
                 };
                 let found = calendar::events(&b.http, &token, day_utc(from), day_utc(to)).await?;
                 if let Some(cache) = &b.cache {
@@ -418,7 +418,7 @@ impl App {
         let range = self.agenda.range;
         tokio::spawn(async move {
             let res = async {
-                let token = b.session.lock().await.token_for(&b.http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+                let token = b.session.lock().await.token_for(&b.http, calendar::RESOURCE).await?;
                 calendar::respond(&b.http, &token, &id, r, comment.as_deref()).await
             }
             .await;
@@ -438,7 +438,7 @@ impl App {
         let range = self.agenda.range;
         tokio::spawn(async move {
             let res = async {
-                let token = b.session.lock().await.token_for(&b.http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+                let token = b.session.lock().await.token_for(&b.http, calendar::RESOURCE).await?;
                 calendar::delete(&b.http, &token, &id).await
             }
             .await;

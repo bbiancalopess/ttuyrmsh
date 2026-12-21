@@ -143,7 +143,7 @@ pub async fn meetings(h: AppHandle) {
                 let token = {
                     let mut s = b.session.lock().await;
                     match s.ensure_fresh(&b.http).await {
-                        Ok(_) => s.token_for(&b.http, ttuyrmsh_core::share::GRAPH_RESOURCE).await.ok(),
+                        Ok(_) => s.token_for(&b.http, calendar::RESOURCE).await.ok(),
                         Err(_) => None,
                     }
                 };

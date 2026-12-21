@@ -309,12 +309,17 @@ fn response_name(r: Response) -> &'static str {
 }
 
 pub(crate) async fn graph_token(h: &AppHandle) -> Result<(std::sync::Arc<crate::live::Backend>, String), String> {
+    token_of(h, share::GRAPH_RESOURCE).await
+}
+
+/// A token for `resource`, minted by the login's refresh token.
+async fn token_of(h: &AppHandle, resource: &str) -> Result<(std::sync::Arc<crate::live::Backend>, String), String> {
     let app = h.state::<App>();
     let b = live(&app)?;
     let token = {
         let mut s = b.session.lock().await;
         s.ensure_fresh(&b.http).await.map_err(err)?;
-        s.token_for(&b.http, share::GRAPH_RESOURCE).await.map_err(err)?
+        s.token_for(&b.http, resource).await.map_err(err)?
     };
     Ok((b, token))
 }
@@ -324,7 +329,7 @@ pub(crate) async fn graph_token(h: &AppHandle) -> Result<(std::sync::Arc<crate::
 pub async fn agenda(h: AppHandle, from_ms: i64, to_ms: i64) -> Result<Vec<EventRow>, String> {
     let app = h.state::<App>();
     let ts = |ms| DateTime::<Utc>::from_timestamp_millis(ms).ok_or("a bad time");
-    let found = match graph_token(&h).await {
+    let found = match token_of(&h, calendar::RESOURCE).await {
         Ok((b, token)) => {
             let found = calendar::events(&b.http, &token, ts(from_ms)?, ts(to_ms)?).await.map_err(err)?;
             let rows: Vec<_> =
@@ -369,7 +374,7 @@ pub async fn respond(h: AppHandle, id: String, answer: String, comment: Option<S
         "declined" => Response::Declined,
         _ => return Err("accepted, tentative or declined".into()),
     };
-    let (b, token) = graph_token(&h).await?;
+    let (b, token) = token_of(&h, calendar::RESOURCE).await?;
     calendar::respond(&b.http, &token, &id, r, comment.as_deref().filter(|c| !c.trim().is_empty())).await.map_err(err)
 }
 
@@ -391,6 +396,6 @@ pub async fn create_meeting(h: AppHandle, subject: String, start_ms: i64, minute
 /// Deletes an event (yours: Outlook tells the attendees).
 #[tauri::command]
 pub async fn delete_event(h: AppHandle, id: String) -> Result<(), String> {
-    let (b, token) = graph_token(&h).await?;
+    let (b, token) = token_of(&h, calendar::RESOURCE).await?;
     calendar::delete(&b.http, &token, &id).await.map_err(err)
 }

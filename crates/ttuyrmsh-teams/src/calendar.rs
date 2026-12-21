@@ -1,15 +1,21 @@
-//! Your calendar, through Microsoft Graph (the token Teams' own login
-//! gives has `Calendars.ReadWrite`): the events of a range, answering an
-//! invitation, and new Teams meetings.
+//! Your calendar: the events of a range, answering an invitation and
+//! deleting through Outlook web's own API (owa.rs, the Outlook token), as
+//! mail; a new Teams meeting through Microsoft Graph (it makes the
+//! meeting's Teams link). Events keep Graph's JSON shape in the cache:
+//! Outlook web's are written in it (`graph_shape`).
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use reqwest::Client;
 use serde_json::{json, Value};
 
+use crate::owa;
+
+/// The resource of the token for reading, answering and deleting events
+/// (a new meeting wants Graph's).
+pub const RESOURCE: &str = crate::mail::OUTLOOK_RESOURCE;
+
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
-/// What the agenda reads of an event.
-const SELECT: &str = "id,subject,start,end,isAllDay,isCancelled,showAs,responseStatus,organizer,isOrganizer,location,onlineMeeting,isOnlineMeeting,isReminderOn,reminderMinutesBeforeStart,webLink,type,seriesMasterId,attendees,responseRequested,bodyPreview";
 
 /// Your answer to an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,69 +179,168 @@ pub fn meeting_chat(join_url: &str) -> Option<String> {
     id.starts_with("19:").then_some(id)
 }
 
-/// The events of `[from, to)`, each with Graph's JSON (to keep in the
-/// cache), by start. Recurring meetings come as their occurrences.
+/// The events of `[from, to)`, each with its JSON in Graph's shape (to
+/// keep in the cache), by start. Recurring meetings come as their
+/// occurrences. Outlook web's calendar view, then each event's people and
+/// Teams link (from the invitation), fifty at a time.
 pub async fn events(http: &Client, token: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<(Event, Value)>> {
     let fmt = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let mut url = format!(
-        "{GRAPH}/me/calendarView?startDateTime={}&endDateTime={}&$select={SELECT}&$orderby=start/dateTime&$top=100",
-        fmt(from),
-        fmt(to)
-    );
-    let mut out = Vec::new();
-    for _ in 0..20 {
-        let resp = crate::graph::send(http.get(&url).bearer_auth(token).header("Prefer", "outlook.timezone=\"UTC\""))
-            .await
-            .context("reading the calendar")?;
-        let status = resp.status();
-        let v: Value = resp.json().await.context("reading the calendar")?;
-        if !status.is_success() {
-            bail!("calendar: {status} {}", v["error"]["message"].as_str().unwrap_or(""));
-        }
-        for raw in v["value"].as_array().into_iter().flatten() {
-            if let Some(e) = Event::from_graph(raw) {
-                out.push((e, raw.clone()));
+    let body = owa::call(
+        http,
+        token,
+        "GetCalendarView",
+        json!({
+            "__type": "GetCalendarViewRequest:#Exchange",
+            "CalendarId": owa::target("calendar"),
+            "RangeStart": fmt(from),
+            "RangeEnd": fmt(to),
+        }),
+    )
+    .await
+    .context("reading the calendar")?;
+    let items = owa::first(&body, "reading the calendar")?["Items"].as_array().cloned().unwrap_or_default();
+    // each one's people and Teams link
+    let mut more: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
+    for chunk in items.chunks(50) {
+        let ids: Vec<Value> = chunk.iter().filter_map(|i| i["ItemId"]["Id"].as_str()).map(|id| json!({ "__type": "ItemId:#Exchange", "Id": id })).collect();
+        let shape = json!({
+            "__type": "ItemResponseShape:#Exchange", "BaseShape": "IdOnly", "BodyType": "HTML",
+            "AdditionalProperties": [owa::prop("RequiredAttendees"), owa::prop("OptionalAttendees"), owa::prop("Body")],
+        });
+        let body = owa::call(http, token, "GetItem", json!({ "__type": "GetItemRequest:#Exchange", "ItemShape": shape, "ItemIds": ids })).await.context("reading the calendar")?;
+        for a in body["ResponseMessages"]["Items"].as_array().into_iter().flatten() {
+            if let Some(it) = a["Items"].get(0) {
+                if let Some(id) = it["ItemId"]["Id"].as_str() {
+                    more.insert(id.to_string(), it.clone());
+                }
             }
         }
-        match v["@odata.nextLink"].as_str() {
-            Some(next) if next.starts_with(GRAPH) => url = next.to_string(),
-            _ => break,
-        }
     }
+    let mut out: Vec<(Event, Value)> = items
+        .iter()
+        .filter_map(|i| {
+            let g = graph_shape(i, more.get(i["ItemId"]["Id"].as_str().unwrap_or("")).unwrap_or(&Value::Null));
+            Event::from_graph(&g).map(|e| (e, g))
+        })
+        .collect();
+    out.sort_by_key(|(e, _)| e.start);
     Ok(out)
+}
+
+/// The Teams link in an invitation (its HTML: the "join" link's address;
+/// the new short `…/meet/` link only when there is no other).
+fn join_link(html: &str) -> Option<String> {
+    let at = html.find("https://teams.microsoft.com/l/meetup-join/").or_else(|| html.find("https://teams.microsoft.com/meet/"))?;
+    let end = html[at..].find(|c: char| c.is_whitespace() || matches!(c, '>' | '<' | '"' | '\'' | ']')).map_or(html.len(), |n| at + n);
+    Some(html[at..end].replace("&amp;", "&"))
+}
+
+/// An event of Outlook web (`item`, and `more`: its people and text) in
+/// Graph's shape, as the agenda and the cache read events.
+fn graph_shape(item: &Value, more: &Value) -> Value {
+    let s = |k: &str| item[k].as_str().unwrap_or("");
+    let all_day = item["IsAllDayEvent"].as_bool().unwrap_or(false);
+    // in UTC without an offset, as Graph with outlook.timezone="UTC"; a
+    // whole day keeps its own date
+    let time = |k: &str| {
+        let t = s(k);
+        if all_day {
+            return json!({ "dateTime": format!("{}T00:00:00", t.get(..10).unwrap_or("")), "timeZone": "UTC" });
+        }
+        let utc = DateTime::parse_from_rfc3339(t).map(|d| d.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default();
+        json!({ "dateTime": utc, "timeZone": "UTC" })
+    };
+    let response = match s("ResponseType") {
+        "Organizer" => "organizer",
+        "Accept" => "accepted",
+        "Tentative" => "tentativelyAccepted",
+        "Decline" => "declined",
+        _ => "none",
+    };
+    let show_as = match s("FreeBusyType") {
+        "Free" => "free",
+        "Tentative" => "tentative",
+        "OOF" => "oof",
+        "WorkingElsewhere" => "workingElsewhere",
+        _ => "busy",
+    };
+    let kind = match s("CalendarItemType") {
+        "Occurrence" => "occurrence",
+        "Exception" => "exception",
+        "RecurringMaster" => "seriesMaster",
+        _ => "singleInstance",
+    };
+    let person = |m: &Value| json!({ "name": m["Name"].as_str().unwrap_or(""), "address": m["EmailAddress"].as_str().unwrap_or("") });
+    let answer = |r: &str| match r {
+        "Accept" => "accepted",
+        "Tentative" => "tentativelyAccepted",
+        "Decline" => "declined",
+        "Organizer" => "organizer",
+        _ => "none",
+    };
+    let attendees: Vec<Value> = [("RequiredAttendees", "required"), ("OptionalAttendees", "optional")]
+        .iter()
+        .flat_map(|(k, kind)| {
+            more[*k].as_array().cloned().unwrap_or_default().into_iter().map(move |a| json!({ "emailAddress": person(&a["Mailbox"]), "status": { "response": answer(a["ResponseType"].as_str().unwrap_or("")) }, "type": kind }))
+        })
+        .collect();
+    let join = more["Body"]["Value"].as_str().and_then(join_link);
+    let online = join.is_some();
+    let id = crate::mail::graph_id(s_id(item));
+    json!({
+        "id": id,
+        "subject": s("Subject"),
+        "start": time("Start"),
+        "end": time("End"),
+        "isAllDay": all_day,
+        "isCancelled": item["IsCancelled"].as_bool().unwrap_or(false),
+        "showAs": show_as,
+        "responseStatus": { "response": response },
+        "organizer": { "emailAddress": person(&item["Organizer"]["Mailbox"]) },
+        "isOrganizer": item["IsOrganizer"].as_bool().unwrap_or(response == "organizer"),
+        "location": { "displayName": item["Location"]["DisplayName"].as_str().unwrap_or("") },
+        "onlineMeeting": join.map(|u| json!({ "joinUrl": u })),
+        "isOnlineMeeting": online,
+        "isReminderOn": item["ReminderIsSet"].as_bool().unwrap_or(false),
+        "reminderMinutesBeforeStart": item["ReminderMinutesBeforeStart"].as_i64().unwrap_or(15),
+        "webLink": format!("https://outlook.office.com/calendar/item/{}", enc(s_id(item))),
+        "type": kind,
+        "seriesMasterId": item["SeriesMasterItemId"]["Id"].as_str().map(crate::mail::graph_id),
+        "attendees": attendees,
+        "responseRequested": item["IsResponseRequested"].as_bool().unwrap_or(false),
+        "bodyPreview": s("Preview"),
+    })
+}
+
+fn s_id(item: &Value) -> &str {
+    item["ItemId"]["Id"].as_str().unwrap_or("")
 }
 
 fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-/// Graph's path for an answer.
-fn respond_path(id: &str, r: Response) -> Result<String> {
-    let verb = match r {
-        Response::Accepted => "accept",
-        Response::Tentative => "tentativelyAccept",
-        Response::Declined => "decline",
-        _ => bail!("not an answer"),
-    };
-    Ok(format!("{GRAPH}/me/events/{}/{verb}", enc(id)))
-}
-
-fn respond_body(comment: Option<&str>) -> Value {
-    match comment.map(str::trim).filter(|c| !c.is_empty()) {
-        Some(c) => json!({ "comment": c, "sendResponse": true }),
-        None => json!({ "sendResponse": true }),
-    }
-}
-
 /// Accepts, tentatively accepts or declines an invitation; the organizer
 /// is told (with the comment, when there is one).
 pub async fn respond(http: &Client, token: &str, id: &str, r: Response, comment: Option<&str>) -> Result<()> {
-    let resp = crate::graph::send(http.post(respond_path(id, r)?).bearer_auth(token).json(&respond_body(comment))).await.context("answering")?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let v: Value = resp.json().await.unwrap_or_default();
-        bail!("answering: {status} {}", v["error"]["message"].as_str().unwrap_or(""));
+    let kind = match r {
+        Response::Accepted => "AcceptItem",
+        Response::Tentative => "TentativelyAcceptItem",
+        Response::Declined => "DeclineItem",
+        _ => bail!("not an answer"),
+    };
+    // an answer names the event with its current version (ChangeKey)
+    let body = owa::call(http, token, "GetItem", json!({ "__type": "GetItemRequest:#Exchange", "ItemShape": { "__type": "ItemResponseShape:#Exchange", "BaseShape": "IdOnly" }, "ItemIds": [owa::item_ref(id)] }))
+        .await
+        .context("answering")?;
+    let mut reference = owa::first(&body, "answering")?["Items"][0]["ItemId"].clone();
+    reference["__type"] = json!("ItemId:#Exchange");
+    let mut item = json!({ "__type": format!("{kind}:#Exchange"), "ReferenceItemId": reference });
+    if let Some(c) = comment.map(str::trim).filter(|c| !c.is_empty()) {
+        item["Body"] = json!({ "__type": "BodyContentType:#Exchange", "BodyType": "Text", "Value": c });
     }
+    let body = owa::call(http, token, "CreateItem", json!({ "__type": "CreateItemRequest:#Exchange", "Items": [item], "MessageDisposition": "SendAndSaveCopy" })).await.context("answering")?;
+    owa::first(&body, "answering")?;
     Ok(())
 }
 
@@ -270,10 +375,21 @@ pub async fn create_meeting(http: &Client, token: &str, subject: &str, start: Da
 /// Deletes an event of yours (a meeting you organize is cancelled for
 /// everyone in it).
 pub async fn delete(http: &Client, token: &str, id: &str) -> Result<()> {
-    let resp = crate::graph::send(http.delete(format!("{GRAPH}/me/events/{}", enc(id))).bearer_auth(token)).await.context("deleting")?;
-    if !resp.status().is_success() {
-        bail!("deleting the event: {}", resp.status());
-    }
+    let body = owa::call(
+        http,
+        token,
+        "DeleteItem",
+        json!({
+            "__type": "DeleteItemRequest:#Exchange",
+            "ItemIds": [owa::item_ref(id)],
+            "DeleteType": "MoveToDeletedItems",
+            "SendMeetingCancellations": "SendToAllAndSaveCopy",
+            "AffectedTaskOccurrences": "SpecifiedOccurrenceOnly",
+        }),
+    )
+    .await
+    .context("deleting the event")?;
+    owa::first(&body, "deleting the event")?;
     Ok(())
 }
 
@@ -315,15 +431,33 @@ mod tests {
     }
 
     #[test]
-    fn answers_and_new_meetings_as_graph_wants_them() {
-        assert_eq!(respond_path("A/B=", Response::Tentative).unwrap(), "https://graph.microsoft.com/v1.0/me/events/A%2FB%3D/tentativelyAccept");
-        assert!(respond_path("x", Response::None).is_err());
-        assert_eq!(respond_body(Some(" vou atrasar ")), json!({ "comment": "vou atrasar", "sendResponse": true }));
-        assert_eq!(respond_body(Some("")), json!({ "sendResponse": true }));
+    fn new_meetings_as_graph_wants_them() {
         let start = DateTime::parse_from_rfc3339("2026-12-15T13:00:00Z").unwrap().with_timezone(&Utc);
         let b = meeting_body("Review", start, 30, &["bia@example.com".into()]);
         assert_eq!(b["end"], json!({ "dateTime": "2026-12-15T13:30:00", "timeZone": "UTC" }));
         assert_eq!(b["attendees"][0]["emailAddress"]["address"], "bia@example.com");
         assert_eq!((b["isOnlineMeeting"].as_bool(), b["onlineMeetingProvider"].as_str()), (Some(true), Some("teamsForBusiness")));
+    }
+
+    #[test]
+    fn an_outlook_web_event_in_graphs_shape() {
+        let item = json!({
+            "ItemId": { "Id": "AA+b/=" }, "Subject": "Daily", "Start": "2026-12-15T10:00:00-03:00", "End": "2026-12-15T10:15:00-03:00",
+            "IsAllDayEvent": false, "ResponseType": "Tentative", "FreeBusyType": "Busy", "CalendarItemType": "Occurrence",
+            "Organizer": { "Mailbox": { "Name": "Ana", "EmailAddress": "ana@example.com" } }, "ReminderIsSet": true, "ReminderMinutesBeforeStart": 5,
+        });
+        let more = json!({
+            "RequiredAttendees": [{ "Mailbox": { "Name": "Bia", "EmailAddress": "bia@example.com" }, "ResponseType": "Accept" }],
+            "Body": { "Value": "<a href=\"https://teams.microsoft.com/meet/123?p=x\">x</a> <a href=\"https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%7d&amp;x=1\">Ingressar</a>" },
+        });
+        let e = Event::from_graph(&graph_shape(&item, &more)).unwrap();
+        assert_eq!(e.start.to_rfc3339(), "2026-12-15T13:00:00+00:00");
+        assert_eq!((e.id.as_str(), e.response, e.reminder, e.recurring), ("AA-b_=", Response::Tentative, Some(5), true));
+        assert_eq!(e.chat.as_deref(), Some("19:meeting_abc@thread.v2"));
+        assert!(e.join_url.as_deref().unwrap().ends_with("%7d&x=1"));
+        assert_eq!((e.guests[0].email.as_str(), e.guests[0].response.as_str()), ("bia@example.com", "accepted"));
+        let day = json!({ "ItemId": { "Id": "x" }, "Subject": "Férias", "Start": "2026-12-23T00:00:00-03:00", "End": "2026-12-24T00:00:00-03:00", "IsAllDayEvent": true });
+        let e = Event::from_graph(&graph_shape(&day, &Value::Null)).unwrap();
+        assert_eq!(e.day().to_string(), "2026-12-23");
     }
 }

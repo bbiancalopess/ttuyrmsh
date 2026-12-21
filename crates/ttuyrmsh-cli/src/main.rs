@@ -875,7 +875,7 @@ async fn agenda(http: &Client, days: i64, json: bool) -> Result<()> {
     use ttuyrmsh_core::calendar;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
-    let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
+    let token = session.token_for(http, calendar::RESOURCE).await?;
     let today = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).unwrap().and_local_timezone(chrono::Local).unwrap().with_timezone(&chrono::Utc);
     let (from, to) = (today, today + chrono::Duration::days(days.max(1)));
     let found = calendar::events(http, &token, from, to).await?;

@@ -113,7 +113,7 @@ pub fn prop(uri: &str) -> Value {
 
 /// A folder by id (Graph's form) or by Outlook's name for it ("inbox").
 pub fn folder_ref(id: &str) -> Value {
-    if crate::mail::WELL_KNOWN.contains(&id) || id == "msgfolderroot" {
+    if crate::mail::WELL_KNOWN.contains(&id) || matches!(id, "msgfolderroot" | "calendar") {
         json!({ "__type": "DistinguishedFolderId:#Exchange", "Id": id })
     } else {
         json!({ "__type": "FolderId:#Exchange", "Id": crate::mail::owa_id(id) })

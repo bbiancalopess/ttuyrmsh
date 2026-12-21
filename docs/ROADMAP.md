@@ -77,10 +77,13 @@ screen lives in memory.
   e-mail" in the new-chat menu; the signature (Outlook's own, if it can be
   read); then 3's filters, 7, 8. All done that day; mail left Activity
   again (the user), the signature is Outlook's (OutlookCloudSettings).
-  Open: the user leans to doing all of mail and calendar on Outlook
-  web's own API (outlook.office.com/owa/service.svc, as Outlook web
-  does), without Graph, as chats go through Teams' own; Graph's
-  MailboxConcurrency 429 (now gated, three at once) was the push.
+  Then (the user, 2026-12-21: "migrar tudo do graph pra api
+  extra-oficial"): mail and the calendar go through Outlook web's own
+  API (outlook.office.com/owa/service.svc, `owa.rs`), without Graph, as
+  chats go through Teams' own; Graph's MailboxConcurrency 429 was the
+  push. Still on Graph, as nothing in Outlook web makes them: a new
+  Teams meeting (Graph makes its Teams link), OneDrive uploads and
+  sharing, photos, and the person card's manager, reports and hours.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs
@@ -99,10 +102,11 @@ screen lives in memory.
   when there is one: kitty, WezTerm or Ghostty (kitty protocol), foot or
   Konsole (sixel); inside tmux, with `set -g allow-passthrough on`.
 - **Answering an invitation and joining a meeting (the user).** The
-  agenda's `a`/`t`/`d` (and `A`/`T`/`D` with a message) call Graph's
-  documented `accept`/`tentativelyAccept`/`decline` with `sendResponse`,
-  and `j` opens the join link; both are seen by others, so neither was
-  tried here. The keys were hard to find (the user, 2026-12-15): the
+  agenda's `a`/`t`/`d` (and `A`/`T`/`D` with a message) send Outlook
+  web's `AcceptItem`/`TentativelyAcceptItem`/`DeclineItem` (checked on a
+  test invitation from the user's own Gmail, 2026-12-21: the answer
+  and its message reached the organizer), and `j` opens the join link
+  (not tried: others see you join). The keys were hard to find (the user, 2026-12-15): the
   selected event now has buttons under it (a✓ t? d✗, j join, m⋯) and a
   menu (right-click or `m`: join, its chat, the answers, with a message,
   Outlook, cancel yours). Try them on a real invitation.
