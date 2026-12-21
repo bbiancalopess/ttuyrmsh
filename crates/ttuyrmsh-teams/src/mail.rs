@@ -364,6 +364,60 @@ pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Ve
     Ok(out)
 }
 
+/// The sensitivity label Outlook writes at the top of a message's words
+/// ("USO INTERNO", "Confidencial"): a short line in Calibri 10pt with a
+/// 5pt margin, the first thing (or after a mail server's warning banner).
+/// Its text, and the message without it, to show it as a label instead.
+pub fn sensitivity(html: &str) -> Option<(String, String)> {
+    let low = html.to_ascii_lowercase();
+    let body = low.find("<body").unwrap_or(0);
+    let mut from = body;
+    while let Some(i) = low[from..].find("pt").map(|i| i + from) {
+        let found = (|| {
+            // the start tag holding this "5pt"/"5.0pt" margin
+            let open = low[..i].rfind('<')?;
+            let close = open + low[open..].find('>')?;
+            if close < i {
+                return None;
+            }
+            let tag = &low[open..=close];
+            if !(tag.contains("margin:5pt") || tag.contains("margin:5.0pt") || tag.contains("margin-left:5pt") || tag.contains("margin: 5pt") || tag.contains("margin-left: 5pt")) {
+                return None;
+            }
+            let name: String = tag[1..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            if name != "p" && name != "div" {
+                return None;
+            }
+            let end_tag = format!("</{name}>");
+            let end = close + low[close..].find(&end_tag)? + end_tag.len();
+            let text = crate::html::to_plain(&html[open..end]).trim().to_string();
+            // little before it: at most a warning banner
+            let before = crate::html::to_plain(&html[body..open]);
+            if text.is_empty() || text.chars().count() > 40 || text.contains('\n') || before.trim().chars().count() > 600 {
+                return None;
+            }
+            let mut rest_at = end;
+            let after = &low[end..];
+            let trimmed = after.trim_start();
+            for br in ["<br>", "<br/>", "<br />"] {
+                if trimmed.starts_with(br) {
+                    rest_at = end + (after.len() - trimmed.len()) + br.len();
+                    break;
+                }
+            }
+            Some((text, format!("{}{}", &html[..open], &html[rest_at..])))
+        })();
+        if found.is_some() {
+            return found;
+        }
+        from = i + 2;
+        if from - body > 20_000 {
+            return None;
+        }
+    }
+    None
+}
+
 /// A message's pictures shown in its body (`cid:` in it): content id
 /// (without its <>), type and bytes.
 pub async fn inline_parts(http: &Client, token: &str, id: &str) -> Result<Vec<(String, String, Vec<u8>)>> {
@@ -1127,5 +1181,18 @@ mod tests {
     fn ids_go_both_ways() {
         assert_eq!(owa_id("AA-b_c="), "AA+b/c=");
         assert_eq!(graph_id(&owa_id("AA-b_c=")), "AA-b_c=");
+    }
+
+    #[test]
+    fn a_sensitivity_label_comes_out_of_the_words() {
+        let a = r#"<html><head><style>p{margin:0}</style></head><body lang="PT-BR"><p align="Left" style="font-family:Calibri; font-size:10pt; color:#000000; margin:5pt">USO INTERNO<br></p><br><div><p>Bom dia, Ana</p></div></body></html>"#;
+        let (label, rest) = sensitivity(a).unwrap();
+        assert_eq!(label, "USO INTERNO");
+        assert!(rest.contains("Bom dia") && !rest.contains("INTERNO") && rest.contains("<body lang=\"PT-BR\"><div>"));
+        let b = r#"<body dir="ltr"><div><div style="font-family:Calibri; text-align:left; color:rgb(0,0,0); margin-left:5pt; font-size:10pt">Confidencial</div><br></div><p>Oi</p></body>"#;
+        assert_eq!(sensitivity(b).unwrap().0, "Confidencial");
+        // a 5pt margin around words is not a label
+        assert!(sensitivity(r#"<body><p style="margin:5pt">Bom dia, Ana. Segue a planilha com os números de março e abril.</p></body>"#).is_none());
+        assert!(sensitivity("<body><p>Oi</p></body>").is_none());
     }
 }

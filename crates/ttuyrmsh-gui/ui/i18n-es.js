@@ -391,6 +391,8 @@ DICT.es = {
   "{0} report to them": "{0} personas le reportan",
   "No one above or below them in the directory.": "Nadie por encima o por debajo en el directorio.",
   "Show more contact information": "Mostrar más información de contacto",
+  "Important": "Importante",
+  "Sensitivity label": "Etiqueta de confidencialidad",
   "People": "Personas",
   "People ({0})": "Personas ({0})",
   "People · {0}": "Personas · {0}",

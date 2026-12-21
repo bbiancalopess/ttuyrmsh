@@ -449,6 +449,19 @@ function drawThread(got) {
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
     const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
     row.classList.add("mail");
+    // beside its time: its sensitivity label and its importance, as tags
+    const meta = row.querySelector(".meta");
+    if (meta && m.important) {
+      const tag = el("span", "mail-tag important", t("Important"));
+      tag.prepend(icon("warning-circle"));
+      meta.appendChild(tag);
+    }
+    if (meta && m.label) {
+      const tag = el("span", "mail-tag", m.label);
+      tag.prepend(icon("shield-check"));
+      tag.title = t("Sensitivity label");
+      meta.appendChild(tag);
+    }
     applyStyles(row.querySelector(".body"));
     // laid out by its sender: on paper, as sent (mail.rs `designed`)
     if (m.designed) {

@@ -1633,3 +1633,8 @@ button.pc-org:hover { background: var(--hover); }
 .pc-orgs > .pc-org + .pc-org::before { content: ""; position: absolute; top: -13px; left: 50%; height: 12px; border-left: 1px solid var(--line); }
 .pc-tabs + .pc-body { border-top: 0; padding-top: 4px; min-height: 300px; }
 .pc-top:has(+ .pc-tabs) { margin-bottom: 12px; }
+
+/* an e-mail's sensitivity label and importance, beside its time */
+.meta .mail-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; line-height: 18px; color: var(--fg2); text-transform: none; }
+.meta .mail-tag .ico { width: 12px; height: 12px; }
+.meta .mail-tag.important { color: #e5484d; border-color: color-mix(in srgb, #e5484d 50%, transparent); }

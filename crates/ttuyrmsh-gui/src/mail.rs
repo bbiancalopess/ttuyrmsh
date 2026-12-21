@@ -152,6 +152,9 @@ pub struct MailRow {
     /// laid out by its sender: shown on paper, as sent (`designed`)
     designed: bool,
     quoted: bool,
+    /// its sensitivity label ("USO INTERNO"), out of its words
+    label: Option<String>,
+    important: bool,
     /// who it went to, with their addresses: to answer it
     to_addr: Vec<Person>,
     cc_addr: Vec<Person>,
@@ -306,23 +309,31 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
     let names = |a: &[mail::Address]| a.iter().map(|p| p.name.clone()).collect();
     Ok(mail::with_history(found)
         .into_iter()
-        .map(|m| MailRow {
-            mine: !m.from.email.is_empty() && m.from.email.eq_ignore_ascii_case(me()),
-            sender: m.from.name.clone(),
-            email: m.from.email.clone(),
-            ms: m.received.timestamp_millis(),
-            // a quoted one's pictures are among those of the one quoting it
-            html: with_pictures(&unwrapped(&mail_html(&m.html)), m.id.split('#').next().unwrap_or(&m.id)),
-            quoted: m.id.contains("#q"),
-            designed: designed(&m.html),
-            to_addr: m.to.iter().map(Person::from).collect(),
-            cc_addr: m.cc.iter().map(Person::from).collect(),
-            to: names(&m.to),
-            cc: names(&m.cc),
-            subject: m.subject,
-            attachments: m.attachments,
-            read: m.read,
-            id: m.id,
+        .map(|mut m| {
+            let label = mail::sensitivity(&m.html).map(|(label, rest)| {
+                m.html = rest;
+                label
+            });
+            MailRow {
+                label,
+                important: m.important,
+                mine: !m.from.email.is_empty() && m.from.email.eq_ignore_ascii_case(me()),
+                sender: m.from.name.clone(),
+                email: m.from.email.clone(),
+                ms: m.received.timestamp_millis(),
+                // a quoted one's pictures are among those of the one quoting it
+                html: with_pictures(&unwrapped(&mail_html(&m.html)), m.id.split('#').next().unwrap_or(&m.id)),
+                quoted: m.id.contains("#q"),
+                designed: designed(&m.html),
+                to_addr: m.to.iter().map(Person::from).collect(),
+                cc_addr: m.cc.iter().map(Person::from).collect(),
+                to: names(&m.to),
+                cc: names(&m.cc),
+                subject: m.subject,
+                attachments: m.attachments,
+                read: m.read,
+                id: m.id,
+            }
         })
         .collect())
 }
