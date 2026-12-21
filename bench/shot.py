@@ -437,13 +437,14 @@ SCENES = {
     "mentions": """
 (async () => { closeMention(); showSide("mentions"); await new Promise((r) => setTimeout(r, 150)); return true; })()
 """,
-    # the e-mail tab, with a thread open
+    # an e-mail folder open in the list, with a thread open
     "mail": """
 (async () => {
   closeMention();
-  $("mode-mail").click();
+  await new Promise((r) => setTimeout(r, 1800));
+  document.querySelector('[data-sec="mail:F-inbox"]').click();
   await new Promise((r) => setTimeout(r, 300));
-  document.querySelector("#mail-list .chat").click();
+  document.querySelector("#chats .chat.mail").click();
   await new Promise((r) => setTimeout(r, 300));
   return true;
 })()
