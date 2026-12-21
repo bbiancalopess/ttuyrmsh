@@ -23,6 +23,13 @@ pub struct Viewing {
     focused: bool,
 }
 
+impl Viewing {
+    /// The window has focus and shows `conv` (a chat, or "mail:<thread>").
+    pub fn focused_on(&self, conv: &str) -> bool {
+        self.focused && self.conv.as_deref() == Some(conv)
+    }
+}
+
 pub static VIEWING: Mutex<Viewing> = Mutex::new(Viewing { conv: None, focused: false });
 
 fn on() -> bool {
@@ -38,6 +45,14 @@ pub struct Prefs {
     preview: bool,
     /// your status is Do not disturb (or presenting): nothing but @ you
     dnd: bool,
+}
+
+impl Prefs {
+    /// New mail: (keep quiet, show its text). It follows the chats'
+    /// setting: off, or only @ you (mail never is), or Do not disturb.
+    pub fn quiet_for_mail(&self) -> (bool, bool) {
+        (self.chats == "off" || self.chats == "mentions" || self.dnd, self.preview)
+    }
 }
 
 pub static PREFS: Mutex<Prefs> = Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false });

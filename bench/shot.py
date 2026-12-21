@@ -89,6 +89,7 @@ MOCK = """
   window.__TTUYRMSH_EMOJI__ = "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/ID/default/50_f.png";
   const EMOJI = [["smile", "🙂", "Smile"], ["smileeyes", "😊", "Smiling eyes"], ["laugh", "😆", "Laugh"], ["rofl", "🤣", "Rolling on the floor"], ["heart", "❤️", "Heart"], ["hearteyes", "😍", "Heart eyes"], ["cool", "😎", "Cool"], ["party", "🥳", "Party"], ["fire", "🔥", "Fire"], ["yes", "👍", "Thumbs up"], ["clap", "👏", "Clapping hands"], ["praying", "🙏", "Praying"], ["launch", "🚀", "Rocket"], ["target", "🎯", "Target"], ["think", "🤔", "Thinking"], ["sad", "😢", "Sad"], ["surprised", "😮", "Surprised"], ["angry", "😠", "Angry"]].map(([id, g, n]) => [id, g, n, id, ["yes", "clap", "praying"].includes(id)]);
   const handlers = {};
+  const DAY_MS = 864e5;
   window.__TTUYRMSH_CHATS__ = data.chats;
   window.__TTUYRMSH_LIVE__ = true;
   window.__TTUYRMSH_PERSON__ = "/photo/";
@@ -107,6 +108,32 @@ MOCK = """
   const invoke = async (cmd, a = {}) => {
     switch (cmd) {
       case "chats": return data.chats;
+      case "mail_folders": return [
+        { id: "F-inbox", name: "Caixa de Entrada", well_known: "inbox", unread: 2, total: 9 },
+        { id: "F-sent", name: "Itens Enviados", well_known: "sentitems", unread: 0, total: 40 },
+        { id: "F-arch", name: "Arquivo Morto", well_known: "archive", unread: 0, total: 120 },
+        { id: "F-del", name: "Itens Excluídos", well_known: "deleteditems", unread: 0, total: 3 },
+        { id: "F-proj", name: "Projetos", well_known: null, unread: 0, total: 12 }];
+      case "mail_threads": {
+        const n = Date.now(), r = (conversation, subject, people, ago, kw = {}) => Object.assign({ conversation, subject, people, ms: n - ago, count: 1, unread: 0, notice: false, preview: "", attachments: false, flagged: false, important: false, focused: true, mine: false }, kw);
+        if (a.folder !== "F-inbox") return [r("c9", "Cronograma do trimestre", ["Caio Lima"], 9 * DAY_MS, { count: 3, preview: "Segue a versão final." })];
+        return [
+          r("c1", "Orçamento 2027", ["Bia Rocha", "Ana Souza"], 20 * 60e3, { count: 4, unread: 1, preview: "Fechei os números de março, dá uma olhada na aba nova", attachments: true }),
+          r("c2", "Seu código de verificação", ["Portal de Compras"], 50 * 60e3, { notice: true, unread: 1, preview: "Use 482913 para entrar. O código expira em 10 minutos." }),
+          r("c3", "Visita técnica na quinta", ["Caio Lima"], 3 * 3600e3, { count: 2, preview: "Pode ser às 14h?", mine: true, flagged: true }),
+          r("c4", "Novidades de dezembro", ["Boletim Lume"], 26 * 3600e3, { notice: true, preview: "As melhores dicas para fechar o ano" }),
+          r("c5", "Acesso ao painel", ["Ana Souza"], 2 * DAY_MS, { preview: "Liberei seu usuário, testa e me avisa" }),
+        ];
+      }
+      case "mail_thread": {
+        const n = Date.now();
+        return [
+          { id: "m1", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 26 * 3600e3, html: "<p>Oi, pessoal! Segue a primeira versão do orçamento de 2027.</p><p>Revisem a parte de viagens, por favor.</p>", to: ["Ana Souza", "Mia Prado"], cc: [], subject: "Orçamento 2027", attachments: true, read: true },
+          { id: "m2", mine: true, sender: "Mia Prado", email: "mia@example.com", ms: n - 25 * 3600e3, html: "<p>Valeu, Bia! Viagens parece ok, mas o item de software subiu muito.</p>", to: ["Bia Rocha", "Ana Souza"], cc: [], subject: "RE: Orçamento 2027", attachments: false, read: true },
+          { id: "m3", mine: false, sender: "Ana Souza", email: "ana@example.com", ms: n - 3 * 3600e3, html: "<p>Concordo. Incluí o Caio em cópia, ele tem os contratos.</p>", to: ["Bia Rocha", "Mia Prado"], cc: ["Caio Lima"], subject: "RE: Orçamento 2027", attachments: false, read: true },
+          { id: "m4", mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - 20 * 60e3, html: "<p>Fechei os números de março, dá uma olhada na aba nova.</p><table><tr><th>Item</th><th>2026</th><th>2027</th></tr><tr><td>Software</td><td>120</td><td>95</td></tr><tr><td>Viagens</td><td>40</td><td>42</td></tr></table>", to: ["Ana Souza", "Mia Prado"], cc: ["Caio Lima"], subject: "RE: Orçamento 2027", attachments: false, read: false },
+        ];
+      }
       case "messages": {
         let all = data.messages[a.conv] || [];
         if (a.after != null) return all.filter((m) => m.id > a.after).slice(0, a.limit);
@@ -407,6 +434,17 @@ SCENES = {
 """,
     "mentions": """
 (async () => { closeMention(); showSide("mentions"); await new Promise((r) => setTimeout(r, 150)); return true; })()
+""",
+    # the e-mail tab, with a thread open
+    "mail": """
+(async () => {
+  closeMention();
+  $("mode-mail").click();
+  await new Promise((r) => setTimeout(r, 300));
+  document.querySelector("#mail-list .chat").click();
+  await new Promise((r) => setTimeout(r, 300));
+  return true;
+})()
 """,
     "activity": """
 (async () => { closeMention(); $("bell").click(); await new Promise((r) => setTimeout(r, 150)); return true; })()

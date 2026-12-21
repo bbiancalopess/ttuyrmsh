@@ -15,6 +15,7 @@
 <script src="agenda.js" defer></script>
 <script src="activity.js" defer></script>
 <script src="settings.js" defer></script>
+<script src="mail.js" defer></script>
 </head>
 <body>
 <div class="welcome" id="welcome" hidden>
@@ -52,7 +53,7 @@
 <section class="list" aria-label="Chats">
   <div class="list-head">
     <button class="icon-btn" id="list-fold" title="Hide the chats"><svg class="ico"><use href="icons.svg#sidebar-simple"/></svg></button>
-    <h1>Chat</h1>
+    <h1 class="modes"><button class="mode on" id="mode-chat">Chat</button><button class="mode" id="mode-mail" hidden>E-mail<b class="btn-n" id="mail-n" hidden></b></button></h1>
     <button class="icon-btn" id="list-more" title="More options"><svg class="ico"><use href="icons.svg#dots-three"/></svg></button>
     <button class="icon-btn" id="filter-btn" title="Filter by name or #tag"><svg class="ico"><use href="icons.svg#magnifying-glass"/></svg></button>
     <button class="icon-btn new-btn" id="new-chat" title="New chat (Ctrl+N)"><svg class="ico"><use href="icons.svg#note-pencil"/></svg><svg class="ico caret-i" id="new-caret"><use href="icons.svg#caret-down"/></svg></button>
@@ -67,6 +68,7 @@
     <li class="prow" id="row-reminders"><svg class="ico"><use href="icons.svg#clock"/></svg><span>Reminders</span><b class="n" id="n-reminders"></b></li>
   </ul>
   <ul id="chats" role="listbox"></ul>
+  <ul id="mail-list" class="mail-list" role="listbox" aria-label="E-mail"></ul>
 </section>
 <aside class="side" id="side" hidden aria-label="Saved"></aside>
 
@@ -112,6 +114,16 @@
   </div>
 </main>
 <main class="empty" id="empty"><p>Pick a chat</p></main>
+<main class="empty" id="mail-empty"><p>Pick an e-mail</p></main>
+<main class="conv" id="mailconv" hidden>
+  <div class="conv-head">
+    <div class="avatar" id="mail-avatar"></div>
+    <div class="conv-name"><h2 id="mail-title"></h2><span class="conv-sub" id="mail-sub"></span></div>
+    <div class="spacer"></div>
+  </div>
+  <div class="messages"><div id="mail-msgs"></div></div>
+  <div class="mail-foot">Read only for now: answer in Outlook</div>
+</main>
 <main class="results" id="results" hidden></main>
 <main class="results" id="panel" hidden></main>
 <aside class="agenda" id="agenda" aria-label="Calendar"></aside>

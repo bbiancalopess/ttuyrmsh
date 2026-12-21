@@ -50,9 +50,14 @@ screen lives in memory.
   gives `Mail.ReadWrite`/`Mail.Send`. Graph reads and writes; the SignalR
   channel `owa/notificationchannel` (takes our token) says when the inbox
   changed, within seconds; without it, delta every 30–60 s. EWS is
-  retiring. Mapped in [`api/mail.md`](api/mail.md). First: read only
-  (folders, inbox, open, new-mail notification), then send. Live tests
-  send mail only between the user's own two addresses.
+  retiring. Mapped in [`api/mail.md`](api/mail.md). Laid out as Teams'
+  chats (the user, 2026-12-21): folders as sections (the inbox split in
+  conversations and notices: one message from outside or from a machine),
+  a thread as a conversation, each message a line with only what it added
+  (`uniqueBody`). Built, read only: `ttuyrmsh mail`, and the GUI's
+  Chat | E-mail tab with new mail notified. Next: answer (reply all by
+  default, who it goes to shown), attachments, pictures on request, the
+  TUI. Live tests send mail only between the user's own two addresses.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs

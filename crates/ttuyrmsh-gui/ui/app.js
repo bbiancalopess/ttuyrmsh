@@ -1658,7 +1658,10 @@ function drawScheduled() {
 // what the window shows, for desktop notifications (none for the chat
 // you are looking at)
 function tellViewing() {
-  if (LIVE) invoke("viewing", { conv: current && !panel ? current.id : null, focused: document.hasFocus() }).catch(() => {});
+  // the e-mail tab: the open thread (mail.js), as "mail:<thread>"
+  const mail = typeof mailbox !== "undefined" && mailbox.on;
+  const conv = mail ? (mailbox.open ? "mail:" + mailbox.open.row.conversation : null) : current && !panel ? current.id : null;
+  if (LIVE) invoke("viewing", { conv, focused: document.hasFocus() }).catch(() => {});
 }
 window.addEventListener("focus", tellViewing);
 window.addEventListener("blur", tellViewing);
