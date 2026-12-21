@@ -451,7 +451,10 @@ function drawThread(got) {
     row.classList.add("mail");
     applyStyles(row.querySelector(".body"));
     // laid out by its sender: on paper, as sent (mail.rs `designed`)
-    if (m.designed) row.querySelector(".bubble")?.classList.add("paper");
+    if (m.designed) {
+      row.querySelector(".bubble")?.classList.add("paper");
+      if (document.documentElement.dataset.theme === "dark") requestAnimationFrame(() => darkMail(row.querySelector(".body")));
+    }
     // only in another's history (from before you were in it, or sent elsewhere)
     if (m.quoted) {
       row.classList.add("quoted");
@@ -677,6 +680,30 @@ async function drawSignature(isNew) {
 // CSSOM, which it allows. The app's own policy stays as strict.
 function applyStyles(root) {
   for (const n of root.querySelectorAll("[style]")) n.style.cssText = n.getAttribute("style");
+}
+
+// In the dark theme an e-mail laid out by its sender turns dark as
+// Outlook turns it: its light backgrounds go dark and its dark words go
+// light, each keeping its hue; colored ones (buttons, bands) and pictures
+// stay as they are.
+function darkMail(root) {
+  const hsl = (c) => {
+    const m = c.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+    if (!m || m[4] === "0") return null;
+    const [r, g, b] = [m[1], m[2], m[3]].map((v) => v / 255);
+    const hi = Math.max(r, g, b), lo = Math.min(r, g, b), l = (hi + lo) / 2, d = hi - lo;
+    const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+    const h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, s, l];
+  };
+  const css = ([h, s, l]) => `hsl(${h.toFixed(0)} ${(s * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)`;
+  const marked = root.querySelectorAll("[style], [bgcolor], font[color]");
+  const done = [...marked].map((n) => [n, getComputedStyle(n)]).map(([n, cs]) => [n, hsl(cs.backgroundColor), hsl(cs.color)]);
+  for (const [n, bg, fg] of done) {
+    if (bg && bg[2] > 0.6) n.style.backgroundColor = css([bg[0], bg[1] * 0.3, 0.1 + (1 - bg[2]) * 0.9]);
+    if (fg && fg[2] < 0.45) n.style.color = css([fg[0], fg[1], 1 - fg[2] * 0.9]);
+    if (n.hasAttribute("bgcolor")) n.removeAttribute("bgcolor");
+  }
 }
 
 // a new e-mail: the people's lines, then its subject

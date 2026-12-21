@@ -1548,9 +1548,10 @@ body.list-shut #chats.accordion { display: none; }
 #mail-msgs .bubble:not(.paper) .body td, #mail-msgs .bubble:not(.paper) .body th { padding: 2px 6px; vertical-align: top; }
 /* an e-mail laid out by its sender (a newsletter): on paper, as sent,
    its own colors, widths and hidden parts (mail.rs keeps them) */
-#mail-msgs .bubble.paper { background: #fff; color: #1f1f1f; max-width: 100%; }
-#mail-msgs .bubble.paper .body { color: #1f1f1f; }
-#mail-msgs .bubble.paper .body a { color: #0f6cbd; }
+#mail-msgs .bubble.paper { max-width: 100%; }
+[data-theme="light"] #mail-msgs .bubble.paper { background: #fff; color: #1f1f1f; }
+[data-theme="light"] #mail-msgs .bubble.paper .body { color: #1f1f1f; }
+[data-theme="light"] #mail-msgs .bubble.paper .body a { color: #0f6cbd; }
 .mail-att { margin-top: 6px; font-size: 12px; color: var(--fg2); }
 .conv-head #mail-avatar { width: 32px; height: 32px; margin-right: 8px; position: relative; }
 .sec.drop-on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--brand); border-radius: 4px; }
