@@ -326,7 +326,11 @@ impl App {
         tokio::spawn(async move {
             let res = async {
                 let t = Self::mail_token(&b).await?;
-                mail::send(&b.http, &t, &mail::Compose::ReplyAll(last.id.clone()), &html, &to, &cc, &[], Vec::new()).await
+                let how = mail::Compose::ReplyAll(last.id.clone());
+                let outlook = b.session.lock().await.token_for(&b.http, mail::OUTLOOK_RESOURCE).await?;
+                let mut parts = Vec::new();
+                let html = mail::sign_into(&b.http, &outlook, &html, &how, &mut parts).await;
+                mail::send(&b.http, &t, &how, &html, &to, &cc, &[], parts).await
             }
             .await;
             let _ = tx.send(Msg::MailSent(thread, res));

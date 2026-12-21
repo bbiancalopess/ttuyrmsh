@@ -176,10 +176,9 @@ enum Cmd {
         subject: Option<String>,
         #[arg(long)]
         text: Option<String>,
-        /// List the last week's e-mail that is for you (important, or written
-        /// to you), as Activity shows it
+        /// Print your Outlook signature (for new mail, and for answers)
         #[arg(long)]
-        for_you: bool,
+        signature: bool,
     },
     /// Your calendar from now on: what is next, with join links
     Agenda {
@@ -299,11 +298,11 @@ async fn main() -> Result<()> {
         Cmd::Backfill => backfill(&http).await,
         Cmd::Presence => presence(&http).await,
         Cmd::Agenda { days, json } => agenda(&http, days, json).await,
-        Cmd::Mail { folder, top, watch, open, act, reply, forward, search, new, subject, text, for_you } => {
+        Cmd::Mail { folder, top, watch, open, act, reply, forward, search, new, subject, text, signature } => {
             if let Some(to) = new {
                 return mail_new(&http, &to, &subject.unwrap_or_default(), &text.unwrap_or_default()).await;
             }
-            mail(&http, &folder, top, watch, open, act, reply, forward, search, for_you).await
+            mail(&http, &folder, top, watch, open, act, reply, forward, search, signature).await
         }
         Cmd::Saved { due, json } => saved(&http, due, json).await,
         Cmd::Mcp => ttuyrmsh_mcp::run(http).await,
@@ -747,20 +746,33 @@ async fn mail_new(http: &Client, to: &str, subject: &str, text: &str) -> Result<
     let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
     let html = text.lines().map(|l| format!("<div>{}</div>", html::escape(l))).collect::<String>();
     let to = [mail::Address { name: to.to_string(), email: to.to_string() }];
-    mail::send(http, &token, &mail::Compose::New(subject.to_string()), &html, &to, &[], &[], Vec::new()).await?;
+    let how = mail::Compose::New(subject.to_string());
+    let outlook = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;
+    let mut parts = Vec::new();
+    let html = mail::sign_into(http, &outlook, &html, &how, &mut parts).await;
+    mail::send(http, &token, &how, &html, &to, &[], &[], parts).await?;
     println!("sent to {}", to[0].email);
     Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>, search: Option<String>, for_you: bool) -> Result<()> {
+async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option<usize>, act: Option<String>, reply: Option<String>, forward: Option<String>, search: Option<String>, signature: bool) -> Result<()> {
     use ttuyrmsh_core::mail;
     let mut session = Session::load()?;
     session.ensure_fresh(http).await?;
     let token = session.token_for(http, ttuyrmsh_core::share::GRAPH_RESOURCE).await?;
     let me = mail::address(&token).unwrap_or_default();
+    if signature {
+        let outlook = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;
+        for (kind, what) in [(mail::Sign::New, "new mail"), (mail::Sign::Reply, "answers")] {
+            match mail::signature(http, &outlook, kind).await? {
+                Some(s) => println!("— for {what}: {}\n{}\n", s.name, s.html),
+                None => println!("— for {what}: none"),
+            }
+        }
+        return Ok(());
+    }
     let found = match &search {
-        _ if for_you => mail::for_you(http, &token, &me, 7).await?,
         Some(q) => mail::search(http, &token, q, top).await?,
         None => mail::messages(http, &token, folder, top, 0).await?,
     };
@@ -794,7 +806,10 @@ async fn mail(http: &Client, folder: &str, top: usize, watch: bool, open: Option
                     (mail::Compose::ReplyAll(last.id.clone()), to, cc)
                 }
             };
-            mail::send(http, &token, &how, &html, &to, &cc, &[], Vec::new()).await?;
+            let outlook = session.token_for(http, mail::OUTLOOK_RESOURCE).await?;
+            let mut parts = Vec::new();
+            let html = mail::sign_into(http, &outlook, &html, &how, &mut parts).await;
+            mail::send(http, &token, &how, &html, &to, &cc, &[], parts).await?;
             let names = |l: &[mail::Address]| l.iter().map(|a| a.email.as_str()).collect::<Vec<_>>().join(", ");
             println!("sent to {}{}", names(&to), if cc.is_empty() { String::new() } else { format!(" (cc {})", names(&cc)) });
             return Ok(());

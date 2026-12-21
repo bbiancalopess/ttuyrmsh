@@ -31,19 +31,10 @@ function feedRead(list) {
   localStorage.setItem("activityRead", JSON.stringify([...feed.read]));
 }
 
-// the e-mail that is for you, as lines of its own (mail.rs)
-async function mailFeed() {
-  const got = await invoke("mail_activity").catch(() => []);
-  return got.map((m) => ({
-    id: "mail:" + m.id, at_ms: m.at_ms, kind: "mail", sub: m.sub, name: m.name, mri: m.email, read: m.read,
-    preview: m.preview ? `${m.subject} · ${m.preview}` : m.subject, title: t("E-mail"), conv: m.conversation, folder: m.folder, subject: m.subject,
-  }));
-}
-
 async function loadFeed() {
   try {
-    const [got, mails] = await Promise.all([invoke("activity_list"), mailFeed()]);
-    feed.items = [...got.items, ...mails].sort((a, b) => b.at_ms - a.at_ms);
+    const got = await invoke("activity_list");
+    feed.items = got.items;
     feed.seen = Math.max(feed.seen, got.seen_ms);
     feed.error = null;
   } catch (e) {
@@ -69,7 +60,6 @@ function feedText(a) {
   }
   if (a.kind === "reaction") return t("reacted to your message");
   if (a.kind === "reply") return t("replied to you");
-  if (a.kind === "mail") return a.sub === "important" ? t("sent you an important e-mail") : t("wrote to you");
   if (a.kind === "meeting") return { privateMeetingCreated: t("invited you to a meeting"), privateMeetingCanceled: t("cancelled a meeting") }[a.sub] || t("changed a meeting");
   return "";
 }
@@ -78,7 +68,7 @@ function feedBadge(a) {
   const b = el("span", "act-badge " + a.kind);
   if (a.picture) b.appendChild(emojiImg("", a.emoji || "", a.picture));
   else if (a.emoji) b.textContent = a.emoji;
-  else b.appendChild(icon({ mention: a.sub === "person" ? "at" : "users-three", reply: "arrow-bend-up-left", meeting: "calendar-blank", mail: "envelope-simple" }[a.kind] || "bell"));
+  else b.appendChild(icon({ mention: a.sub === "person" ? "at" : "users-three", reply: "arrow-bend-up-left", meeting: "calendar-blank" }[a.kind] || "bell"));
   return b;
 }
 
@@ -152,7 +142,6 @@ async function openActivity(a) {
   showFeed(false);
   drawBell();
   if (a.kind === "meeting") return showEvent(a);
-  if (a.kind === "mail") return openThread({ conversation: a.conv, subject: a.subject, people: [a.name], emails: [a.mri], unread: a.read ? 0 : 1 }, a.folder);
   if (!a.conv) return;
   // a channel: not here, Teams web has it
   if (/@thread\.(tacv2|skype)$/.test(a.conv)) return invoke("open_url", { url: `https://teams.microsoft.com/l/message/${a.conv}/${a.msg || ""}` }).catch((e) => toast(String(e)));

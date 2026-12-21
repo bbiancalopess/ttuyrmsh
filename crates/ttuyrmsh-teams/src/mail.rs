@@ -352,28 +352,6 @@ pub async fn search(http: &Client, token: &str, q: &str, top: usize) -> Result<V
     Ok(v["value"].as_array().into_iter().flatten().filter_map(Mail::from_graph).filter(|m| !m.draft && !chat_copy(m)).collect())
 }
 
-/// The e-mail of the last `days` days that is for you, as Activity
-/// shows it: marked important, or written to you (you in To, with at most
-/// two others); not yours, nor lists' and notices' (Outlook's Other).
-pub async fn for_you(http: &Client, token: &str, me: &str, days: i64) -> Result<Vec<Mail>> {
-    let since = (Utc::now() - chrono::Duration::days(days)).format("%Y-%m-%dT%H:%M:%SZ");
-    let mut url = url::Url::parse(&format!("{GRAPH}/me/messages"))?;
-    url.query_pairs_mut()
-        .append_pair("$filter", &format!("receivedDateTime ge {since}"))
-        .append_pair("$orderby", "receivedDateTime desc")
-        .append_pair("$top", "100")
-        .append_pair("$select", LIST);
-    let v = get(http, token, url.as_str(), "reading your e-mail").await?;
-    let to_me = |m: &Mail| m.to.len() <= 3 && m.to.iter().any(|a| a.email.eq_ignore_ascii_case(me));
-    Ok(v["value"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Mail::from_graph)
-        .filter(|m| !m.draft && !m.from.email.eq_ignore_ascii_case(me) && !m.from.email.contains("@thread.") && (m.important || (m.focused && to_me(m))))
-        .collect())
-}
-
 /// A thread's messages in every folder, oldest first, each with only what
 /// it added to the one before.
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {
@@ -761,8 +739,136 @@ fn anchor(token: &str) -> Result<String> {
     }
 }
 
-/// One connection: negotiate, stream, subscribe to the inbox's rows and
-/// the folders' counts; sends what comes until it breaks.
+/// Which of your signatures: Outlook keeps one for new mail, one for answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    New,
+    Reply,
+}
+
+/// A signature of yours: its name in Outlook and its HTML.
+#[derive(Clone, Debug)]
+pub struct Signature {
+    pub name: String,
+    pub html: String,
+}
+
+const CLOUD_SETTINGS: [&str; 2] = ["https://outlook.cloud.microsoft/ows/v1/OutlookCloudSettings", "https://outlook.office.com/ows/v1/OutlookCloudSettings"];
+
+/// Your Outlook signature for new mail or for answers, as Outlook keeps it
+/// in the cloud (its "roaming" signatures): which one is the default, then
+/// its HTML. Not a public API (Graph has none for this): Outlook web's own
+/// settings service. `token`: Outlook's. None when you set none.
+pub async fn signature(http: &Client, token: &str, kind: Sign) -> Result<Option<Signature>> {
+    let anchor = anchor(token)?;
+    let ask = |base: &str, path: &str, name: &str, large: bool| {
+        let mut url = url::Url::parse(&format!("{base}{path}")).expect("a fixed url");
+        url.query_pairs_mut().append_pair("settingname", name);
+        let mut req = http.get(url).bearer_auth(token).header("X-AnchorMailbox", &anchor).header("Accept", "application/json");
+        if large {
+            req = req.header("x-islargesetting", "true");
+        }
+        req
+    };
+    let key = match kind {
+        Sign::New => "roaming_new_signature",
+        Sign::Reply => "roaming_reply_signature",
+    };
+    let find = |v: &Value, k: &str| {
+        v.as_array().into_iter().flatten().find(|s| s["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(k))).and_then(|s| s["value"].as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    };
+    let mut last = None;
+    for base in CLOUD_SETTINGS {
+        let resp = match ask(base, "/settings/", &format!("signaturehtml,{key}"), false).send().await {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                last = Some(anyhow::anyhow!("reading your signature: {} {}", r.status(), r.text().await.unwrap_or_default().chars().take(200).collect::<String>()));
+                continue;
+            }
+            Err(e) => {
+                last = Some(e.into());
+                continue;
+            }
+        };
+        let defaults: Value = resp.json().await?;
+        let Some(name) = find(&defaults, key) else {
+            // only the old, single one (OWA's own), if any
+            return Ok(find(&defaults, "signaturehtml").map(|html| Signature { name: String::new(), html }));
+        };
+        let all: Value = ask(base, "/settings/account", &name, true).send().await?.error_for_status()?.json().await?;
+        let html = all.as_array().into_iter().flatten().find(|s| s["secondaryKey"].as_str() == Some("htm")).and_then(|s| s["value"].as_str()).map(str::to_string);
+        return Ok(html.map(|html| Signature { name, html }));
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("reading your signature")))
+}
+
+/// Your signature, read once in a while (every answer would ask again).
+static SIGNATURES: std::sync::Mutex<Vec<(Sign, std::time::Instant, Option<Signature>)>> = std::sync::Mutex::new(Vec::new());
+
+/// `signature`, kept ten minutes.
+pub async fn signature_kept(http: &Client, token: &str, kind: Sign) -> Result<Option<Signature>> {
+    let fresh = |(k, at, _): &(Sign, std::time::Instant, Option<Signature>)| *k == kind && at.elapsed() < Duration::from_secs(600);
+    if let Some((_, _, s)) = SIGNATURES.lock().ok().and_then(|l| l.iter().find(|e| fresh(e)).cloned()) {
+        return Ok(s);
+    }
+    let s = signature(http, token, kind).await?;
+    if let Ok(mut l) = SIGNATURES.lock() {
+        l.retain(|(k, ..)| *k != kind);
+        l.push((kind, std::time::Instant::now(), s.clone()));
+    }
+    Ok(s)
+}
+
+/// Our words with your signature under them, as Outlook puts it (its
+/// "Signature" block, which Outlook knows again as yours). Its pictures,
+/// written into it (data:), go as the message's inline pictures, as
+/// Outlook sends them: mail readers (Gmail) show no data: pictures.
+pub fn signed(html: &str, sig: &Signature, parts: &mut Vec<Part>) -> String {
+    let mut body = String::new();
+    let mut rest = sig.html.as_str();
+    let mut n = 0;
+    while let Some(at) = rest.find("src=\"data:") {
+        body.push_str(&rest[..at]);
+        let after = &rest[at + 4..];
+        let end = after[1..].find('"').map(|e| e + 1).unwrap_or(after.len());
+        let uri = &after[1..end];
+        let picture = uri.split_once(";base64,").and_then(|(head, data)| {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()?;
+            Some((head.trim_start_matches("data:").to_string(), bytes))
+        });
+        match picture {
+            Some((content_type, bytes)) => {
+                n += 1;
+                let cid = format!("signature-{n}");
+                let ext = content_type.rsplit('/').next().unwrap_or("png");
+                parts.push(Part { name: format!("signature-{n}.{ext}"), content_type, bytes, inline: Some(cid.clone()) });
+                body.push_str(&format!("src=\"cid:{cid}\""));
+            }
+            None => body.push_str(&rest[at..at + 4 + end + 1]),
+        }
+        rest = &after[(end + 1).min(after.len())..];
+    }
+    body.push_str(rest);
+    let name = crate::html::escape(&sig.name);
+    format!("{html}<div id=\"Signature\" data-signature-name=\"{name}\"><div><br></div>{body}</div>")
+}
+
+/// Our words signed as Outlook would sign them: your signature for new
+/// mail, or for answers (forwards too, as Outlook does). Without one, or
+/// when it can't be read, the words alone (told on stderr). `outlook`:
+/// Outlook's token.
+pub async fn sign_into(http: &Client, outlook: &str, html: &str, how: &Compose, parts: &mut Vec<Part>) -> String {
+    let kind = if matches!(how, Compose::New(_)) { Sign::New } else { Sign::Reply };
+    match signature_kept(http, outlook, kind).await {
+        Ok(Some(sig)) => signed(html, &sig, parts),
+        Ok(None) => html.to_string(),
+        Err(e) => {
+            eprintln!("mail: no signature ({e:#})");
+            html.to_string()
+        }
+    }
+}
+
 /// The cookies Outlook sets on the way: they keep every request of a
 /// channel on the server that holds it (without them the channel is up
 /// and subscribed, and nothing ever comes).
@@ -915,6 +1021,17 @@ mod tests {
         assert_eq!(who, [("Caio", "B#q0"), ("Bia", "B"), ("Ana", "A")]);
         assert!(got[0].html.contains("Vamos?") && got[0].received == at(9, 0));
         assert_eq!(got[1].html, "<p>Topo.</p>");
+    }
+
+    #[test]
+    fn the_signature_goes_under_our_words_its_pictures_inline() {
+        let sig = Signature { name: "Mia & co".into(), html: r#"<p>Mia Prado</p><img src="data:image/png;base64,iVBORw0K" width="80"><img src="https://example.com/x.png">"#.into() };
+        let mut parts = Vec::new();
+        let out = signed("<p>Oi!</p>", &sig, &mut parts);
+        assert_eq!(out, r#"<p>Oi!</p><div id="Signature" data-signature-name="Mia &amp; co"><div><br></div><p>Mia Prado</p><img src="cid:signature-1" width="80"><img src="https://example.com/x.png"></div>"#);
+        assert_eq!(parts.len(), 1);
+        assert_eq!((parts[0].name.as_str(), parts[0].content_type.as_str(), parts[0].inline.as_deref()), ("signature-1.png", "image/png", Some("signature-1")));
+        assert_eq!(&parts[0].bytes[..4], b"\x89PNG");
     }
 
     #[test]

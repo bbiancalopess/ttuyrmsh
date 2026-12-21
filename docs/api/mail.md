@@ -167,3 +167,25 @@ left out; for your own message, those you wrote to. People to write to
 come from `GET /me/people?$search="…"` (those you write to most first,
 outside the company too). Checked live between the user's own two
 addresses: reply all and forward arrived with the history below.
+
+## Your signature
+
+Outlook keeps your signatures in the cloud ("roaming" signatures), and
+Graph has no API for them. Outlook web reads them from its own settings
+service, with Outlook's token and `X-AnchorMailbox`:
+
+1. `GET https://outlook.cloud.microsoft/ows/v1/OutlookCloudSettings/settings/?settingname=signaturehtml,roaming_new_signature,roaming_reply_signature`
+   gives which signature is the default for new mail and for answers (by
+   name; the names' case varies, so compare them ignoring it), and the old
+   single OWA one (`signaturehtml`).
+2. `GET …/settings/account?settingname=<that name>` with `x-islargesetting: true`
+   gives that signature: the item with `secondaryKey` `htm` is its HTML
+   (`txt`, its text).
+
+Its pictures come written into it (`data:` URIs). Outlook sends them as the
+message's inline attachments (`cid:`), and so do we (`mail::signed`): Gmail
+shows no `data:` pictures. The signature goes under our words, in
+Outlook's `<div id="Signature" data-signature-name="…">` block; answers and
+forwards take the one for answers. It is read at most every ten minutes;
+when it can't be read, the mail goes without it. `ttuyrmsh mail
+--signature` prints both.

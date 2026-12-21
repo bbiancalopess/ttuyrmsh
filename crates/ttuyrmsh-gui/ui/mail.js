@@ -492,8 +492,6 @@ function mailNews(n) {
   }, 1500);
 }
 
-let mailFeedTimer = null;
-
 // without Outlook's channel: the open folder again every minute
 let mailPushed = false;
 setInterval(() => {
@@ -503,12 +501,7 @@ setInterval(() => {
 
 if (LIVE) {
   listen("mail_push", ({ payload: up }) => (mailPushed = up));
-  listen("mail", ({ payload }) => {
-    mailNews(payload);
-    // new mail may be for you: Activity again, once it settles
-    clearTimeout(mailFeedTimer);
-    mailFeedTimer = setTimeout(() => typeof loadFeed === "function" && loadFeed(), 5000);
-  });
+  listen("mail", ({ payload }) => mailNews(payload));
   listen("mail_count", ({ payload: [folder, unread] }) => {
     const f = (mailbox.folders || []).find((x) => x.id === folder);
     if (!f || f.unread === unread) return;

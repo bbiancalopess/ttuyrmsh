@@ -692,6 +692,4 @@ DICT.es = {
   "New e-mail": "Nuevo correo",
   "A new e-mail": "Un correo nuevo",
   "Who it goes to and the subject below, then your words.": "Para quién va y el asunto aquí abajo, luego tu texto.",
-  "sent you an important e-mail": "te envi\u00f3 un correo importante",
-  "wrote to you": "te escribi\u00f3",
 };

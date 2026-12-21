@@ -259,7 +259,6 @@ MOCK = """
         { conversation: "S1", subject: "Orçamento 2027", people: ["Bia Rocha"], emails: ["bia@example.com"], ms: Date.now() - 3600e3, count: 4, unread: 0, notice: false, preview: "Fechei os números de março", attachments: true, flagged: false, important: false, focused: true, mine: false, categories: [], folder: "F-inbox" },
         { conversation: "S2", subject: "Visita técnica na quinta", people: ["Caio Lima"], emails: ["caio@example.com"], ms: Date.now() - 3 * 86400e3, count: 2, unread: 0, notice: false, preview: "Pode ser às 14h?", attachments: false, flagged: false, important: false, focused: true, mine: true, categories: [], folder: "F-follow" },
       ];
-      case "mail_activity": return [{ id: "A1", at_ms: Date.now() - 20 * 60e3, sub: "to_you", name: "Bia Rocha", email: "bia@example.com", subject: "Orçamento 2027", preview: "Fechei os números de março", read: false, conversation: "C1", folder: "F-inbox" }];
       case "mail_people": return [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Ana Lima", email: "analima@example.com" }];
       default: return null;
     }
