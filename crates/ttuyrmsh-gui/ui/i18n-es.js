@@ -377,6 +377,7 @@ DICT.es = {
   "Overdue · {0}": "Vencido · {0}",
   "Participants ({n})": "Participantes ({n})",
   "Pause notifications": "Pausar notificaciones",
+  "Your Outlook signature: it goes under your words": "Tu firma de Outlook: va debajo de tu texto",
   "People": "Personas",
   "People ({0})": "Personas ({0})",
   "People · {0}": "Personas · {0}",

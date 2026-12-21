@@ -377,6 +377,7 @@ DICT.pt = {
   "Overdue · {0}": "Atrasado · {0}",
   "Participants ({n})": "Participantes ({n})",
   "Pause notifications": "Pausar notificações",
+  "Your Outlook signature: it goes under your words": "Sua assinatura do Outlook: ela vai embaixo do seu texto",
   "People": "Pessoas",
   "People ({0})": "Pessoas ({0})",
   "People · {0}": "Pessoas · {0}",

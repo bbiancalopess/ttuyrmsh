@@ -259,6 +259,7 @@ MOCK = """
         { conversation: "S1", subject: "Orçamento 2027", people: ["Bia Rocha"], emails: ["bia@example.com"], ms: Date.now() - 3600e3, count: 4, unread: 0, notice: false, preview: "Fechei os números de março", attachments: true, flagged: false, important: false, focused: true, mine: false, categories: [], folder: "F-inbox" },
         { conversation: "S2", subject: "Visita técnica na quinta", people: ["Caio Lima"], emails: ["caio@example.com"], ms: Date.now() - 3 * 86400e3, count: 2, unread: 0, notice: false, preview: "Pode ser às 14h?", attachments: false, flagged: false, important: false, focused: true, mine: true, categories: [], folder: "F-follow" },
       ];
+      case "mail_signature": return { name: "Mia", html: '<div><b>Mia Prado</b></div><div>Design · Exemplo Ltda.</div><img src="data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="36"><rect width="160" height="36" rx="6" fill="#5b5fc7"/><text x="14" y="24" font-size="16" fill="#fff" font-family="sans-serif">exemplo</text></svg>') + '">' };
       case "mail_people": return [{ name: "Ana Souza", email: "ana@example.com" }, { name: "Ana Lima", email: "analima@example.com" }];
       default: return null;
     }

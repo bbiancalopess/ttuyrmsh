@@ -327,6 +327,40 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
 /// An e-mail's HTML for a bubble: text, lists, tables and links; no
 /// styles, no scripts, no pictures (remote ones tell the sender you read
 /// it; inline ones come apart, later).
+/// Your Outlook signature (for new mail, or for answers), to show under
+/// what you write: what `mail_send` puts there. Its pictures stay written
+/// into it (data:), for here only.
+#[derive(Serialize)]
+pub struct SignatureRow {
+    name: String,
+    html: String,
+}
+
+#[tauri::command]
+pub async fn mail_signature(h: AppHandle, new: bool) -> Result<Option<SignatureRow>, String> {
+    let (b, _) = token(&h).await?;
+    let outlook = {
+        let mut s = b.session.lock().await;
+        s.token_for(&b.http, mail::OUTLOOK_RESOURCE).await.map_err(err)?
+    };
+    let kind = if new { mail::Sign::New } else { mail::Sign::Reply };
+    let sig = mail::signature_kept(&b.http, &outlook, kind).await.map_err(err)?;
+    Ok(sig.map(|s| SignatureRow { name: s.name, html: signature_html(&s.html) }))
+}
+
+/// A signature, cleaned as mail is, its written-in pictures kept.
+fn signature_html(src: &str) -> String {
+    let tags: HashSet<&str> = ["a", "b", "strong", "i", "em", "u", "p", "br", "div", "span", "table", "tbody", "tr", "td", "img", "small", "hr"].into_iter().collect();
+    ammonia::Builder::default()
+        .tags(tags)
+        .add_tag_attributes("img", ["src", "alt", "width", "height"])
+        .clean_content_tags(["script", "style", "head", "title"].into_iter().collect())
+        .url_schemes(["http", "https", "mailto", "data"].into_iter().collect())
+        .link_rel(Some("noopener noreferrer"))
+        .clean(src)
+        .to_string()
+}
+
 pub(crate) fn mail_html(src: &str) -> String {
     let tags: HashSet<&str> = [
         "a", "b", "strong", "i", "em", "u", "s", "strike", "del", "p", "br", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3",
@@ -563,6 +597,12 @@ fn notify(m: &mail::Mail) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_signature_keeps_its_pictures_and_no_script() {
+        let out = signature_html(r#"<div style="x"><b>Mia</b><img src="data:image/png;base64,AAAA" width="80"><script>x()</script><a href="javascript:x()">y</a></div>"#);
+        assert_eq!(out, r#"<div><b>Mia</b><img src="data:image/png;base64,AAAA" width="80"><a rel="noopener noreferrer">y</a></div>"#);
+    }
+
     use super::*;
 
     #[test]

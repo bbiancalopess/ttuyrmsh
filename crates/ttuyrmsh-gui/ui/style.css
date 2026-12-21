@@ -1591,3 +1591,7 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .react-who .rw-row .avatar{width:24px;height:24px;min-width:24px;font-size:10px}
 .react-who .rw-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .react-who .rw-foot{border-top:1px solid var(--line);margin-top:4px;padding:6px 12px 0;color:var(--fg2);font-size:12px}
+
+/* your Outlook signature under the mail you write (drawSignature) */
+.mail-sign{padding:0 12px 8px;opacity:.75;pointer-events:none;font-size:13px;max-height:160px;overflow:hidden}
+.mail-sign img{max-width:min(100%,420px);height:auto}

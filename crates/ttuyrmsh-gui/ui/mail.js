@@ -554,6 +554,7 @@ function composerToMail(on) {
     $("conv").appendChild(box);
     document.body.classList.remove("mail-open");
     $("mail-to")?.remove();
+    $("mail-sign")?.remove();
     setEditor("");
     attachments = [];
     drawAttachments();
@@ -614,6 +615,7 @@ function drawMailTo() {
     box.id = "mail-to";
     document.querySelector(".composer .box").prepend(box);
   }
+  drawSignature(mailTo.how === "new");
   if (mailTo.how === "new") return drawNewTo(box);
   const how = el("button", "mail-how");
   how.append(icon(MAIL_HOW[mailTo.how][0]), el("span", null, t(MAIL_HOW[mailTo.how][1])), icon("caret-down"));
@@ -641,6 +643,25 @@ function drawMailTo() {
   }
   lines[0].appendChild(more);
   box.replaceChildren(how, ...lines);
+}
+
+// your Outlook signature under what you write, as Outlook shows it: what
+// sending puts there (mail_send). Shown, not edited here: Outlook's to change.
+const mailSigns = {};
+async function drawSignature(isNew) {
+  const key = isNew ? "new" : "reply";
+  if (!LIVE) return;
+  if (!(key in mailSigns)) mailSigns[key] = invoke("mail_signature", { new: isNew }).catch(() => null);
+  const sig = await mailSigns[key];
+  // the box may have moved on meanwhile (closed, another kind)
+  if (!document.querySelector("#mailconv .composer") || !mailTo || (mailTo.how === "new") !== isNew) return;
+  $("mail-sign")?.remove();
+  if (!sig || !sig.html) return;
+  const box = el("div", "mail-sign");
+  box.id = "mail-sign";
+  box.title = t("Your Outlook signature: it goes under your words");
+  box.innerHTML = sig.html; // cleaned in Rust (ammonia)
+  compose.closest(".row").after(box);
 }
 
 // a new e-mail: the people's lines, then its subject
