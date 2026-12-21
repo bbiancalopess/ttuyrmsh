@@ -323,8 +323,8 @@ body.previews .chat .prev { display: block; }
 .fwd-head .at { margin-left: 4px; }
 .body pre, .body code { font-family: monospace; font-size: 13px; }
 .body pre { margin: 4px 0; background: var(--code-bg); padding: 8px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap; }
-.body table { border-collapse: collapse; margin: 4px 0; }
-.body td, .body th { border: 1px solid var(--line); padding: 4px 8px; }
+.bubble:not(.paper) .body table { border-collapse: collapse; margin: 4px 0; }
+.bubble:not(.paper) .body td, .bubble:not(.paper) .body th { border: 1px solid var(--line); padding: 4px 8px; }
 .body .mention { color: var(--brand); }
 .body .imgph {
   display: inline-block; padding: 18px 28px; margin: 4px 0; border-radius: 4px;
@@ -1544,8 +1544,13 @@ body.list-shut #chats.accordion { display: none; }
 #mail-msgs .msg.mine .col { max-width: var(--bubble-w); }
 #mail-msgs .body { overflow-x: auto; }
 #mail-msgs .body > :last-child { margin-bottom: 0; }
-#mail-msgs .body table { border-collapse: collapse; }
-#mail-msgs .body td, #mail-msgs .body th { padding: 2px 6px; vertical-align: top; }
+#mail-msgs .bubble:not(.paper) .body table { border-collapse: collapse; }
+#mail-msgs .bubble:not(.paper) .body td, #mail-msgs .bubble:not(.paper) .body th { padding: 2px 6px; vertical-align: top; }
+/* an e-mail laid out by its sender (a newsletter): on paper, as sent,
+   its own colors, widths and hidden parts (mail.rs keeps them) */
+#mail-msgs .bubble.paper { background: #fff; color: #1f1f1f; max-width: 100%; }
+#mail-msgs .bubble.paper .body { color: #1f1f1f; }
+#mail-msgs .bubble.paper .body a { color: #0f6cbd; }
 .mail-att { margin-top: 6px; font-size: 12px; color: var(--fg2); }
 .conv-head #mail-avatar { width: 32px; height: 32px; margin-right: 8px; position: relative; }
 .sec.drop-on { background: var(--hover); box-shadow: inset 0 0 0 1px var(--brand); border-radius: 4px; }
@@ -1603,7 +1608,6 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .body .tscroll table { width: max-content; margin: 0; }
 .body .tscroll td, .body .tscroll th { padding: 8px 12px; max-width: 22em; vertical-align: top; text-align: left; overflow-wrap: normal; word-break: normal; }
 .body .tscroll tr:first-child > *, .body .tscroll th { white-space: nowrap; }
-.body .deleted-hist { font-size: 12px; color: var(--brand); background: none; border: 0; padding: 0; cursor: pointer; }
-.body .deleted-hist:hover { text-decoration: underline; }
 .pc-ext { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 4px; padding: 2px 6px; border-radius: 4px; background: var(--chip-bg); color: var(--fg2); font-size: 12px; width: fit-content; }
 .pc-ext .ico { width: 14px; height: 14px; }
+#mail-msgs .msg:has(.bubble.paper) .col { max-width: 100%; }

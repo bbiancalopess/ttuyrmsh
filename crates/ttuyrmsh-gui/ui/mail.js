@@ -449,6 +449,8 @@ function drawThread(got) {
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
     const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
     row.classList.add("mail");
+    // laid out by its sender: on paper, as sent (mail.rs `designed`)
+    if (m.designed) row.querySelector(".bubble")?.classList.add("paper");
     // only in another's history (from before you were in it, or sent elsewhere)
     if (m.quoted) {
       row.classList.add("quoted");

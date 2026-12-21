@@ -3457,15 +3457,7 @@ function drawMessage(m, first) {
   if (first || meta.querySelector(".ed, .fail")) col.appendChild(meta);
   b.title = dateText(new Date(m.ms), { weekday: "short", day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
   const body = el("div", "body");
-  if (m.deleted) {
-    body.appendChild(el("span", "deleted", t("This message has been deleted.")));
-    // what it said, from the cache: deleted ones have no hover bar to ask
-    if (LIVE && !m.event) {
-      const h = el("button", "link deleted-hist", t("Edit history"));
-      h.addEventListener("click", () => historyDialog(m));
-      body.append(" ", h);
-    }
-  }
+  if (m.deleted) body.appendChild(el("span", "deleted", t("This message has been deleted.")));
   else body.innerHTML = m.html; // sanitized in Rust (ammonia); CSP forbids inline script
   body.querySelectorAll("img.pic").forEach(reservePic);
   // a chat's table as Teams': as wide as it needs, scrolling sideways in
@@ -3514,7 +3506,8 @@ function drawMessage(m, first) {
     reacts = r;
   }
   // the hover bar is made on the first hover (see #msgs' mouseover)
-  if (LIVE && !m.pending && !m.failed && !m.deleted) b.dataset.acts = "1";
+  // a deleted one too: its ⋯ keeps its edit history within reach
+  if (LIVE && !m.pending && !m.failed && !(m.deleted && m.event)) b.dataset.acts = "1";
   col.appendChild(b);
   if (reacts) col.appendChild(reacts);
   row.appendChild(col);
@@ -3604,6 +3597,15 @@ document.getElementById("msgs").addEventListener("mouseover", (e) => {
 
 function actions(m) {
   const bar = el("div", "actions");
+  // deleted: only its ⋯ (its history), nothing to react to or answer
+  if (m.deleted) {
+    const more = el("button", "qr more");
+    more.title = t("More options");
+    more.appendChild(icon("dots-three"));
+    more.addEventListener("click", (e) => messageMenu(m, e.currentTarget));
+    bar.appendChild(more);
+    return bar;
+  }
   for (const [key, emoji] of QUICK.slice(0, 4)) {
     const btn = el("button", "qr");
     btn.appendChild(emojiImg(key, emoji, reactionUrl(key)));
@@ -3673,6 +3675,8 @@ const msgLink = (conv, id) =>
 // Teams' order, icons and keys (Q, F, S, Del, P, U); what Teams has and we
 // don't (Outlook, translation, report) is left out
 function messageMenu(m, anchor) {
+  // deleted: what it said, nothing else to do with it
+  if (m.deleted) return showMenu([{ icon: "clock", label: t("Edit history"), act: () => historyDialog(m) }], anchor);
   const id = String(m.id), conv = current.id;
   const saved = savedIds.has(id), pinned = info.pinned.has(id);
   const items = [

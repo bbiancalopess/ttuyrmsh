@@ -149,6 +149,8 @@ pub struct MailRow {
     attachments: bool,
     read: bool,
     /// only in another's history
+    /// laid out by its sender: shown on paper, as sent (`designed`)
+    designed: bool,
     quoted: bool,
     /// who it went to, with their addresses: to answer it
     to_addr: Vec<Person>,
@@ -312,6 +314,7 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
             // a quoted one's pictures are among those of the one quoting it
             html: with_pictures(&unwrapped(&mail_html(&m.html)), m.id.split('#').next().unwrap_or(&m.id)),
             quoted: m.id.contains("#q"),
+            designed: designed(&m.html),
             to_addr: m.to.iter().map(Person::from).collect(),
             cc_addr: m.cc.iter().map(Person::from).collect(),
             to: names(&m.to),
@@ -324,9 +327,6 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
         .collect())
 }
 
-/// An e-mail's HTML for a bubble: text, lists, tables and links; no
-/// styles, no scripts, no pictures (remote ones tell the sender you read
-/// it; inline ones come apart, later).
 /// Your Outlook signature (for new mail, or for answers), to show under
 /// what you write: what `mail_send` puts there. Its pictures stay written
 /// into it (data:), for here only.
@@ -361,22 +361,66 @@ fn signature_html(src: &str) -> String {
         .to_string()
 }
 
+/// Whether the sender laid the e-mail out (a newsletter): its tables
+/// painted (a <style> alone says nothing: Outlook writes one in every
+/// answer). Shown as sent, on paper, as Outlook does; the rest (answers,
+/// notes) in the app's own colors.
+pub(crate) fn designed(src: &str) -> bool {
+    let low = src.to_ascii_lowercase();
+    low.contains("<table") && (low.contains("bgcolor") || low.contains("background"))
+}
+
+/// What of an e-mail's own CSS stays: what lays it out and hides its
+/// hidden parts (preview text, the other theme's logo), never what could
+/// place it over the app (position) or fetch (url()s are not kept by
+/// these: background-image is not among them). A designed one keeps its
+/// colors and borders too; a plain one, written for white, does not.
+const STYLE_LAYOUT: [&str; 34] = [
+    "display", "visibility", "overflow", "max-height", "max-width", "min-width", "width", "height", "min-height", "text-align", "vertical-align",
+    "font-weight", "font-style", "text-decoration", "white-space", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "line-height", "letter-spacing", "font-size", "border-collapse",
+    "border-spacing", "table-layout", "word-break", "overflow-wrap", "text-transform",
+];
+const STYLE_PAINT: [&str; 14] = [
+    "color", "background-color", "border", "border-top", "border-right", "border-bottom", "border-left", "border-color", "border-width",
+    "border-style", "border-radius", "font-family", "opacity", "text-decoration-color",
+];
+
+/// An e-mail's HTML for a bubble: text, lists, tables, links and pictures,
+/// with what of its own CSS can stay (`STYLE_LAYOUT`, and `STYLE_PAINT`
+/// when it is `designed`); no scripts.
 pub(crate) fn mail_html(src: &str) -> String {
+    let painted = designed(src);
     let tags: HashSet<&str> = [
         "a", "b", "strong", "i", "em", "u", "s", "strike", "del", "p", "br", "div", "span", "ul", "ol", "li", "blockquote", "pre", "code", "h1", "h2", "h3",
-        "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "sub", "sup", "small", "img",
+        "h4", "h5", "h6", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "hr", "sub", "sup", "small", "img", "center", "font",
     ]
     .into_iter()
     .collect();
-    let clean = ammonia::Builder::default()
+    let mut props: HashSet<&str> = STYLE_LAYOUT.into_iter().collect();
+    if painted {
+        props.extend(STYLE_PAINT);
+    }
+    let mut builder = ammonia::Builder::default();
+    builder
         .tags(tags)
+        .add_generic_attributes(["style", "align"])
+        .filter_style_properties(props)
         .add_tag_attributes("img", ["src", "alt", "width", "height"])
+        .add_tag_attributes("table", ["width", "cellpadding", "cellspacing", "border"])
+        .add_tag_attributes("td", ["width", "height", "valign", "colspan", "rowspan"])
+        .add_tag_attributes("th", ["width", "height", "valign", "colspan", "rowspan"]);
+    if painted {
+        builder.add_tag_attributes("table", ["bgcolor"]).add_tag_attributes("td", ["bgcolor"]).add_tag_attributes("font", ["color", "size", "face"]);
+    }
+    let clean = builder
         .clean_content_tags(["script", "style", "head", "title"].into_iter().collect())
         .url_schemes(["http", "https", "mailto", "cid"].into_iter().collect())
         .link_rel(Some("noopener noreferrer"))
         .clean(src)
         .to_string();
-    trim_blank(&without_empty(&clean))
+    // a style with nothing kept is no style
+    trim_blank(&without_empty(&clean.replace(" style=\"\"", "")))
 }
 
 /// The pictures of message `id` through the app's own scheme: one from
@@ -437,7 +481,8 @@ fn unwrapped(html: &str) -> String {
     loop {
         let before = s.len();
         s = s.trim_end_matches("<hr>").trim_end_matches("<br>").trim_start_matches("<br>").trim();
-        if let Some(inner) = s.strip_prefix("<blockquote>").and_then(|r| r.strip_suffix("</blockquote>")) {
+        // its own style may stay on it now (<blockquote style="margin:0">)
+        if let Some(inner) = s.strip_prefix("<blockquote").filter(|r| r.starts_with('>') || r.starts_with(' ')).and_then(|r| r.split_once('>')).and_then(|(_, r)| r.strip_suffix("</blockquote>")) {
             s = inner.trim();
         }
         if s.len() == before {
@@ -597,6 +642,20 @@ fn notify(m: &mail::Mail) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_newsletter_keeps_its_layout_and_hidden_parts_and_nothing_over_the_app() {
+        let src = r##"<div style="display:none;max-height:0;overflow:hidden">preview</div><table width="600" bgcolor="#ffffff" style="position:fixed;top:0;background:url(https://t/x.png);background-color:#f0eee6;color:#111"><tr><td align="center" valign="top" style="padding:8px">Hi</td></tr></table><script>x()</script>"##;
+        assert!(designed(src));
+        let out = mail_html(src);
+        assert!(out.contains("display:none"), "{out}");
+        assert!(out.contains(r#"width="600""#) && out.contains(r##"bgcolor="#ffffff""##) && out.contains(r#"align="center""#), "{out}");
+        assert!(out.contains("background-color:#f0eee6") && out.contains("color:#111"), "{out}");
+        assert!(!out.contains("position") && !out.contains("url(") && !out.contains("script"), "{out}");
+        // a plain one (an answer): its colors go, written for white
+        let plain = mail_html(r#"<div style="color:rgb(0,0,0);font-weight:bold">Ok</div>"#);
+        assert!(!plain.contains("color") && plain.contains("font-weight"), "{plain}");
+    }
+
     #[test]
     fn a_signature_keeps_its_pictures_and_no_script() {
         let out = signature_html(r#"<div style="x"><b>Mia</b><img src="data:image/png;base64,AAAA" width="80"><script>x()</script><a href="javascript:x()">y</a></div>"#);
