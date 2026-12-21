@@ -75,7 +75,12 @@ screen lives in memory.
   Done (2026-12-21): 1, 4, 5, 2. Then (the user, same day): the search
   shows people first, in a row, as Teams' (then messages and mail); "New
   e-mail" in the new-chat menu; the signature (Outlook's own, if it can be
-  read); then 3's filters, 7, 8.
+  read); then 3's filters, 7, 8. All done that day; mail left Activity
+  again (the user), the signature is Outlook's (OutlookCloudSettings).
+  Open: the user leans to doing all of mail and calendar on Outlook
+  web's own API (outlook.office.com/owa/service.svc, as Outlook web
+  does), without Graph, as chats go through Teams' own; Graph's
+  MailboxConcurrency 429 (now gated, three at once) was the push.
 - **A GUI next to the TUI, over the same core** (the user, 2026-12-15).
   `crates/ttuyrmsh-gui`: a Teams-like window in the system webview
   (Tauri; WebKitGTK on Linux), plain HTML/CSS/JS, Phosphor icons. It costs
