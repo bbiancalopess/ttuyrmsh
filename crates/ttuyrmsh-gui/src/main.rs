@@ -205,6 +205,8 @@ pub(crate) struct ReactionRow {
     mine: bool,
     /// who reacted, by name
     who: Vec<String>,
+    /// and by mri, for their photos (same order)
+    mris: Vec<String>,
     /// its picture (media://), Teams' or the organization's own
     picture: Option<String>,
 }
@@ -369,6 +371,7 @@ pub(crate) fn row(app: &App, m: &Message) -> Option<MessageRow> {
                     .iter()
                     .map(|u| if *u == app.me { "You".to_string() } else { names.get(u).unwrap_or("Someone").to_string() })
                     .collect(),
+                mris: r.users.clone(),
                 emoji: reactions::emoji_for(&r.key),
                 picture: reactions::custom_picture(&r.key, app.live.get().and_then(|b| b.ams.as_deref())).map(|u| media_url(&u)).or_else(|| reaction_src(&r.key)),
                 n: r.users.len(),

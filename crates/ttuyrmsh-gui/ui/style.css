@@ -1580,3 +1580,14 @@ body.mail-open #apps-btn, body.mail-open #claude-btn { display: none; }
 .res-mail ul.chats { list-style: none; margin: 0; padding: 0; overflow: visible; }
 .mail-subject { border-top: 1px solid var(--line); margin-top: 2px; }
 .mail-subject input { font-weight: 600; }
+
+/* who reacted (reactWho), as Teams' card over the chip */
+.react-who{position:fixed;z-index:60;min-width:180px;max-width:260px;background:var(--card);color:var(--fg);border-radius:6px;box-shadow:0 0 2px rgba(0,0,0,calc(.12 * var(--shadow))),0 8px 16px rgba(0,0,0,calc(.14 * var(--shadow)));padding:8px 0 6px;font-size:13px}
+.react-who .rw-head{display:flex;align-items:center;gap:6px;padding:0 12px 6px;color:var(--fg2);font-size:16px}
+.react-who .rw-head span{font-size:13px}
+.react-who .rw-head img{width:20px;height:20px}
+.react-who .rw-list{max-height:260px;overflow-y:auto}
+.react-who .rw-row{display:flex;align-items:center;gap:10px;padding:5px 12px}
+.react-who .rw-row .avatar{width:24px;height:24px;min-width:24px;font-size:10px}
+.react-who .rw-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.react-who .rw-foot{border-top:1px solid var(--line);margin-top:4px;padding:6px 12px 0;color:var(--fg2);font-size:12px}

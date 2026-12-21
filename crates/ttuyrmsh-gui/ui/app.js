@@ -3474,7 +3474,8 @@ function drawMessage(m, first) {
     for (const x of m.reactions) {
       const chip = el("button", "react" + (x.mine ? " mine" : ""), x.n > 1 ? ` ${x.n}` : "");
       chip.prepend(x.picture ? emojiImg(x.key, x.emoji, x.picture) : x.emoji);
-      chip.title = (x.who && x.who.length ? x.who.map((w) => (x.mine && w === "You" ? t("You") : w)).join(", ") + "\n" : "") + (x.mine ? t("Click to remove yours") : t("Click to react"));
+      chip.addEventListener("mouseenter", () => reactWho(chip, x));
+      chip.addEventListener("mouseleave", () => reactWhoLater());
       chip.addEventListener("click", () => toggleReaction(m, x.key));
       r.appendChild(chip);
     }
@@ -3494,6 +3495,37 @@ function drawMessage(m, first) {
   if (reacts) col.appendChild(reacts);
   row.appendChild(col);
   return row;
+}
+
+// who reacted, as Teams' card over the chip: the emoji and how many, then
+// each person with their photo; what a click does, at the foot
+let reactWhoTimer = 0;
+function reactWho(chip, x) {
+  clearTimeout(reactWhoTimer);
+  $("react-who")?.remove();
+  const card = el("div", "react-who");
+  card.id = "react-who";
+  const head = el("div", "rw-head");
+  head.append(x.picture ? emojiImg(x.key, x.emoji, x.picture) : x.emoji, el("span", "", String(x.n)));
+  card.appendChild(head);
+  const list = el("div", "rw-list");
+  (x.who || []).forEach((w, i) => {
+    const name = x.mine && w === "You" ? t("You") : w;
+    const row = el("div", "rw-row");
+    row.append(avatar(name, "person", null, (x.mris || [])[i]), el("span", "rw-name", name));
+    list.appendChild(row);
+  });
+  card.append(list, el("div", "rw-foot", x.mine ? t("Click to remove yours") : t("Click to react")));
+  card.addEventListener("mouseenter", () => clearTimeout(reactWhoTimer));
+  card.addEventListener("mouseleave", () => reactWhoLater());
+  document.body.appendChild(card);
+  const r = chip.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
+  card.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  card.style.top = (r.top - h - 6 < 8 ? r.bottom + 6 : r.top - h - 6) + "px";
+}
+function reactWhoLater() {
+  clearTimeout(reactWhoTimer);
+  reactWhoTimer = setTimeout(() => $("react-who")?.remove(), 150);
 }
 
 // a reply's quote: the quoted message's date and time beside its author,
