@@ -57,6 +57,7 @@ function setAgenda(open) {
   agenda.open = open;
   localStorage.setItem("agenda", open ? "1" : "0");
   document.body.classList.toggle("agenda-shut", !open);
+  markRightFold();
   closeFly();
   if (!open) {
     // the strip is about what comes next
@@ -98,14 +99,13 @@ async function loadAgenda(force) {
   else drawAgenda();
 }
 
-// folds the calendar to a strip and back: the same button, same place
-function foldAgenda() {
-  const b = el("button", "icon-btn agenda-fold");
-  b.title = agenda.open ? t("Hide the calendar") : t("Show the calendar");
-  b.appendChild(icon("sidebar-simple"));
-  b.addEventListener("click", () => setAgenda(!agenda.open));
-  return b;
+// the right column (the calendar, and tasks under it) folds to a strip and
+// back by the top bar's last button
+function markRightFold() {
+  $("right-fold").title = agenda.open ? t("Hide the right column") : t("Show the right column");
+  $("right-fold").classList.toggle("on", !agenda.open);
 }
+$("right-fold").addEventListener("click", () => setAgenda(!agenda.open));
 
 // folded: the days from today with the times of their events, as many as
 // are scrolled to, and where now is; the event under the mouse shows its
@@ -231,7 +231,6 @@ FLY.ev = (key) => {
 function drawAgenda() {
   if (!agenda.open) {
     const head = el("div", "ag-head");
-    head.appendChild(foldAgenda());
     const list = agendaStrip();
     const back = el("button", "ag-today", "↑");
     back.id = "ag-today";
@@ -265,8 +264,6 @@ function drawAgenda() {
   const more = btn("dots-three", t("More options"), (e) => showMenu([
     { icon: "calendar-blank", label: t("Today"), act: () => goDay(new Date()) },
     { icon: "arrows-clockwise", label: t("Refresh"), act: () => loadAgenda() },
-    "-",
-    { icon: "sidebar-simple", label: t("Hide the calendar"), act: () => setAgenda(false) },
   ], e.currentTarget));
   const find = btn("magnifying-glass", t("Find in the calendar"), () => {
     agenda.find = agenda.find === null ? "" : null;
@@ -602,7 +599,7 @@ function drawDetail(ev) {
     agenda.detail = null;
     drawAgenda();
   });
-  head.append(back, el("h2", "ag-dtitle", ev.subject), foldAgenda());
+  head.append(back, el("h2", "ag-dtitle", ev.subject));
   const body = el("div", "ag-detail");
   body.appendChild(el("h3", null, ev.subject));
   const d = new Date(ev.start_ms);
@@ -739,6 +736,7 @@ function newMeeting(people = [], subject = "") {
 }
 
 document.body.classList.toggle("agenda-shut", !agenda.open);
+markRightFold();
 // a bench run without the calendar does not read it either
 const AGENDA_OFF = new URLSearchParams(location.search).get("agenda") === "0";
 if (AGENDA_OFF) drawAgenda();

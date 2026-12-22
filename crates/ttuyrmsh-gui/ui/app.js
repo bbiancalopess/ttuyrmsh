@@ -146,16 +146,18 @@ function report(what) {
 
 // ---- chat list ---------------------------------------------------------------
 
-// the column folds to a strip: Mentions, Saved, Reminders and a button per section,
-// whose chats come out beside it under the mouse
+// the left column folds to a strip: Mentions, Saved, Reminders and a button per
+// section, whose chats come out beside it under the mouse; its button is the
+// top bar's first, as the right column's is its last
 function foldList(shut) {
   localStorage.setItem("listShut", shut ? "1" : "0");
   document.body.classList.toggle("list-shut", shut);
-  $("list-fold").title = shut ? t("Show the chats") : t("Hide the chats");
+  $("left-fold").title = shut ? t("Show the left column") : t("Hide the left column");
+  $("left-fold").classList.toggle("on", shut);
   closeFly();
   drawStrip();
 }
-$("list-fold").addEventListener("click", () => foldList(!document.body.classList.contains("list-shut")));
+$("left-fold").addEventListener("click", () => foldList(!document.body.classList.contains("list-shut")));
 
 const secName = (sec) => (sec.kind === "user" ? sec.name : t(sec.name));
 

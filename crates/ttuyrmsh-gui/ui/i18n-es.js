@@ -828,4 +828,8 @@ DICT.es = {
   "No declined": "Sin rechazadas",
   "No cancelled": "Sin canceladas",
   "Only Teams": "Solo Teams",
+  "Show the left column": "Mostrar la columna izquierda",
+  "Hide the left column": "Ocultar la columna izquierda",
+  "Hide the right column": "Ocultar la columna derecha",
+  "Show the right column": "Mostrar la columna derecha",
 };

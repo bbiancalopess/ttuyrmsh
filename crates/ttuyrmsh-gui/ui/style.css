@@ -1014,9 +1014,13 @@ body.agenda-shut .ag-head { justify-content: flex-end; padding-left: 7px; }
 .agenda-fold .ico { transform: scaleX(-1); }
 /* its line meets the one under the conversation's header */
 .list > .chips { min-height: 61px; align-items: center; align-content: center; }
-body.list-shut .list > :not(.list-head, .strip), body:not(.list-shut) .list > .strip, body.list-shut .list > .list-head > :not(#list-fold) { display: none; }
+body.list-shut .list > :not(.list-head, .strip), body:not(.list-shut) .list > .strip, body.list-shut .list > .list-head > * { display: none; }
 body.list-shut .list > .list-head { padding: 8px 7px; }
-#list-fold { position: relative; flex: none; }
+/* the columns' buttons, at the top bar's ends; the right one mirrored */
+.col-fold { flex: none; color: var(--fg-icon); }
+.col-fold .ico { width: 20px; height: 20px; }
+.col-fold.right .ico { transform: scaleX(-1); }
+.top-left { align-items: center; gap: 8px; }
 .strip {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; min-height: 0; padding: 4px 0 12px;
   overflow-y: auto; scrollbar-width: none; -webkit-user-select: none; user-select: none;
