@@ -3886,7 +3886,7 @@ function copy(text) {
 
 function fileCard(f) {
   const card = el("button", "file");
-  card.title = f.url ? t("Download and open") : t("No link to this file");
+  card.title = f.url || f.open ? t("Download and open") + (f.size ? ` · ${fileSize(f.size)}` : "") : t("No link to this file");
   card.append(icon("paperclip"), el("span", "fname", f.name), el("span", "fkind", (f.kind || "").toUpperCase()));
   card.addEventListener("click", () => openFile(f));
   return card;
@@ -3913,7 +3913,14 @@ function filePic(f) {
   b.addEventListener("click", () => openFile(f));
   return b;
 }
+// 1.2 MB, 340 KB
+function fileSize(n) {
+  const k = 1024;
+  if (n < k * k) return `${Math.max(1, Math.round(n / k))} KB`;
+  return `${(n / k / k).toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: n < 10 * k * k ? 1 : 0 })} MB`;
+}
 function openFile(f) {
+  if (f.open) return f.open();
   if (!f.url) return toast(t("No link to this file"));
   toast(t("Downloading {0}…", { 0: f.name }));
   invoke("open_file", { url: f.url, name: f.name }).then(

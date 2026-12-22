@@ -219,15 +219,29 @@ pub async fn download(http: &Client, token: &str, url: &str, name: &str, dir: &s
         return Err(e.context(format!("writing {}", path.display())));
     }
     std::fs::rename(&partial, &path).with_context(|| format!("writing {}", path.display()))?;
-    // "from the internet", as browsers mark it: SmartScreen and Office's
-    // Protected View look at this
+    from_internet(&path);
+    Ok(path)
+}
+
+/// Keeps a file that came with a message in `dir`, as `name` ("name (2)"
+/// when taken).
+pub fn save(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<std::path::PathBuf> {
+    let path = free_path(dir, name);
+    std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    from_internet(&path);
+    Ok(path)
+}
+
+/// "From the internet", as browsers mark a download: SmartScreen and
+/// Office's Protected View look at this.
+fn from_internet(path: &std::path::Path) {
     #[cfg(windows)]
     {
-        let mut zone = path.clone().into_os_string();
+        let mut zone = path.to_path_buf().into_os_string();
         zone.push(":Zone.Identifier");
         let _ = std::fs::write(zone, "[ZoneTransfer]\r\nZoneId=3\r\n");
     }
-    Ok(path)
+    let _ = path;
 }
 
 /// The address of a picture of a file a message links to: the one Graph

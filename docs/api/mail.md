@@ -39,6 +39,7 @@ each with `ResponseClass` / `ResponseCode` / `MessageText`. Ids are EWS's
 | Its changes | `SyncFolderItems` (`SyncState`, 200 a page) | Create / Update (the item), Delete, ReadFlagChange; `IncludesLastItemInRange` |
 | A thread | `GetConversationItems` (`MaxItemsToReturn` ≤ 100) | `UniqueBody` and `Body` as HTML (`BodyType`), without Deleted Items and Drafts |
 | Pictures | `GetItem` (`Attachments`) then `GetAttachment` | `ContentId`, `Content` base64 |
+| Files | a thread's `Attachments` (name, size, type, `IsInline`, `ContentId`), then `GetAttachment` | `Content` base64; an attached e-mail (`ItemAttachment`) comes as fields, no `.eml` (`AttachmentShape` is refused) |
 | Search | `POST /search/api/v2/query` (Substrate) | `Scenario.Name` required (`owa.react`); results' `Source` has REST ids |
 | People | `FindPeople` (`QueryString`) | |
 | Read, flag | `UpdateItem` (`SetItemField`) | `SuppressReadReceipts` |

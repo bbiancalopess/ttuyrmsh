@@ -547,7 +547,7 @@ function drawThread(got) {
       continue;
     }
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
-    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: [], links: [] }, first);
+    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: mailFiles(m), links: [] }, first);
     row.classList.add("mail");
     // beside its time: its sensitivity label and its importance, as tags
     const meta = row.querySelector(".meta");
@@ -575,7 +575,6 @@ function drawThread(got) {
       row.querySelector(".meta")?.appendChild(el("span", "hist", t("from the history")));
     }
     row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
-    if (m.attachments) row.querySelector(".bubble").appendChild(el("div", "mail-att", t("📎 Has attachments (open it in Outlook for now)")));
     const wrap = el("div", "item");
     wrap.appendChild(row);
     frag.appendChild(wrap);
@@ -642,6 +641,20 @@ function reloadThread() {
       drawThread(got);
     })
     .catch(() => {});
+}
+
+// the files sent with a message, drawn as a chat's: a picture in place, a
+// card for the rest; a click saves it to Downloads and opens it (a cloud
+// file opens as a chat's)
+function mailFiles(m) {
+  return (m.files || []).map((f) => ({ ...f, open: f.id ? () => openMailFile(f) : null }));
+}
+function openMailFile(f) {
+  toast(t("Downloading {0}…", { 0: f.name }));
+  invoke("mail_file", { id: f.id }).then(
+    (path) => toast(t("Saved to {0}", { 0: path })),
+    (e) => toast(t("Couldn't open it: {0}", { 0: e })),
+  );
 }
 
 // ---- answering: our message box, with To, Cc and Bcc ----------------------

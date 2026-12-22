@@ -685,7 +685,6 @@ DICT.es = {
   "📝 transcript available": "📝 transcripción disponible",
   "Scan it with your phone and type the code": "Escanéalo con el móvil y escribe el código",
   "Sign in with a browser on this computer": "Iniciar sesión con un navegador en este equipo",
-  "📎 Has attachments (open it in Outlook for now)": "📎 Tiene adjuntos (por ahora, ábralo en Outlook)",
   "Cc: {0}": "CC: {0}",
   "Could not read this e-mail: {0}": "No se pudo leer este correo: {0}",
   "Could not read this folder: {0}": "No se pudo leer esta carpeta: {0}",

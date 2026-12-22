@@ -1493,6 +1493,10 @@ pub async fn media_response(h: &AppHandle, path: &str) -> tauri::http::Response<
         let Some(file) = crate::mail::inline_picture(h, &id, &cid).await else { return fail(404) };
         return kept_file(&file);
     }
+    if let Some(id) = path.strip_prefix("/mailfile/").and_then(|i| B64.decode(i).ok()).and_then(|v| String::from_utf8(v).ok()) {
+        let Some(file) = crate::mail::file_picture(h, &id).await else { return fail(404) };
+        return kept_file(&file);
+    }
     if let Some(file) = path.strip_prefix("/pasted/") {
         let Some(bytes) = crate::paste::kept(file) else { return fail(404) };
         let kind = ttuyrmsh_core::upload::image_kind(&bytes).unwrap_or("png");

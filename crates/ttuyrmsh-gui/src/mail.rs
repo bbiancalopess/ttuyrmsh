@@ -246,6 +246,74 @@ pub struct MailRow {
     to_addr: Vec<Person>,
     cc_addr: Vec<Person>,
     bcc_addr: Vec<Person>,
+    /// the files sent with it, as a chat's
+    files: Vec<FileRow>,
+}
+
+/// A file sent with a message, as the page draws a chat's.
+#[derive(Serialize)]
+pub struct FileRow {
+    /// the attachment's id (to open it); empty for a cloud file
+    id: String,
+    name: String,
+    /// its extension ("PDF")
+    kind: String,
+    size: u64,
+    /// a cloud file's address: opened as a chat's
+    url: Option<String>,
+    /// a picture's small copy: [address, size unknown]
+    preview: Option<(String, Option<(u32, u32)>)>,
+}
+
+/// Pictures up to this size show in place, as Teams'.
+const PREVIEWED: u64 = 15 << 20;
+
+fn file_rows(m: &mail::Mail) -> Vec<FileRow> {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+    m.shown_files()
+        .into_iter()
+        .map(|f| {
+            let kind = f.name.rsplit_once('.').map(|(_, e)| e.to_ascii_uppercase()).filter(|e| e.len() <= 5).unwrap_or_default();
+            let picture = f.link.is_none() && f.content_type.starts_with("image/") && f.size <= PREVIEWED;
+            FileRow {
+                id: if f.link.is_some() { String::new() } else { f.id.clone() },
+                name: f.name.clone(),
+                kind,
+                size: f.size,
+                url: f.link.clone(),
+                preview: picture.then(|| (format!("{}/mailfile/{}", crate::media_base(), b64(&f.id)), None)),
+            }
+        })
+        .collect()
+}
+
+/// A picture sent as a file (`media://localhost/mailfile/…`): read once,
+/// then kept with the other images.
+pub(crate) async fn file_picture(h: &AppHandle, id: &str) -> Option<std::path::PathBuf> {
+    use ttuyrmsh_core::media;
+    let key = format!("mailfile:{id}");
+    if let Some(p) = media::kept_image(&key) {
+        return Some(p);
+    }
+    let (b, t) = token(h).await.ok()?;
+    let (_, ty, bytes) = mail::attachment(&b.http, &t, id).await.map_err(|e| eprintln!("ttuyrmsh-gui: a mail's file: {e}")).ok()?;
+    media::keep_image(&key, &bytes, Some(&ty)).ok()
+}
+
+/// A file sent with a message: saved to the downloads folder, then opened
+/// (as a chat's). Gives where it went.
+#[tauri::command]
+pub async fn mail_file(h: AppHandle, id: String, open: Option<bool>) -> Result<String, String> {
+    use ttuyrmsh_core::{share, system};
+    let (b, t) = token(&h).await?;
+    let (name, _, bytes) = mail::attachment(&b.http, &t, &id).await.map_err(err)?;
+    let dir = share::downloads_dir().map_err(err)?;
+    let path = share::save(&dir, &name, &bytes).map_err(err)?;
+    if open != Some(false) {
+        system::open_file(&path).map_err(err)?;
+    }
+    Ok(path.to_string_lossy().into_owned())
 }
 
 #[derive(Serialize, serde::Deserialize, Clone)]
@@ -416,6 +484,7 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
                 to_addr: m.to.iter().map(Person::from).collect(),
                 cc_addr: m.cc.iter().map(Person::from).collect(),
                 bcc_addr: m.bcc.iter().map(Person::from).collect(),
+                files: file_rows(&m),
                 to: names(&m.to),
                 cc: names(&m.cc),
                 subject: m.subject,

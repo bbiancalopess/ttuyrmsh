@@ -99,6 +99,46 @@ pub struct Mail {
     pub html: String,
     /// all of it, with the history it quotes (`body`); empty in lists
     pub full: String,
+    /// the files sent with it (read with a thread)
+    pub files: Vec<MailFile>,
+}
+
+/// A file sent with a message.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MailFile {
+    /// Outlook web's id of the attachment (as it gives it)
+    pub id: String,
+    pub name: String,
+    pub content_type: String,
+    pub size: u64,
+    /// a picture in the text (`cid:`), not a file of its own
+    pub inline: bool,
+    pub cid: String,
+    /// an e-mail attached (kept as a .eml)
+    pub message: bool,
+    /// a cloud file's address (OneDrive / SharePoint) in place of its bytes
+    pub link: Option<String>,
+}
+
+impl MailFile {
+    fn from_owa(a: &Value) -> Option<MailFile> {
+        let kind = a["__type"].as_str().unwrap_or("");
+        let message = kind.starts_with("ItemAttachment");
+        let name = a["Name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(if message { "message" } else { "file" }).to_string();
+        Some(MailFile {
+            id: a["AttachmentId"]["Id"].as_str()?.to_string(),
+            name: if message && !name.to_ascii_lowercase().ends_with(".eml") { format!("{name}.eml") } else { name },
+            content_type: a["ContentType"].as_str().unwrap_or("").to_string(),
+            size: a["Size"].as_u64().unwrap_or(0),
+            inline: a["IsInline"].as_bool().unwrap_or(false),
+            cid: a["ContentId"].as_str().unwrap_or("").trim_matches(['<', '>']).to_string(),
+            message,
+            link: kind
+                .starts_with("ReferenceAttachment")
+                .then(|| a["AttachLongPathName"].as_str().or(a["WebUrl"].as_str()).filter(|u| u.starts_with("https://")).map(str::to_string))
+                .flatten(),
+        })
+    }
 }
 
 impl Mail {
@@ -141,7 +181,15 @@ impl Mail {
             categories: v["Categories"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             html: body("UniqueBody").or_else(|| body("Body")).unwrap_or_default(),
             full: body("Body").unwrap_or_default(),
+            files: v["Attachments"].as_array().into_iter().flatten().filter_map(MailFile::from_owa).collect(),
         })
+    }
+
+    /// The files to show as files: not the pictures its text shows (an
+    /// inline one its text does not name is a file, as Outlook has it).
+    pub fn shown_files(&self) -> Vec<&MailFile> {
+        let named = |cid: &str| !cid.is_empty() && (self.full.contains(&format!("cid:{cid}")) || self.html.contains(&format!("cid:{cid}")));
+        self.files.iter().filter(|f| !(f.inline && named(&f.cid))).collect()
     }
 
     #[cfg(test)]
@@ -168,6 +216,7 @@ impl Mail {
             categories: v["categories"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
             html: without_tip(v["uniqueBody"]["content"].as_str().or(v["body"]["content"].as_str()).unwrap_or("")),
             full: v["body"]["content"].as_str().map(without_tip).unwrap_or_default(),
+            files: Vec::new(),
         })
     }
 }
@@ -500,8 +549,8 @@ fn searched(v: &Value) -> Option<Mail> {
 }
 
 /// What a thread reads of each message.
-const THREAD: [&str; 19] = [
-    "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
+const THREAD: [&str; 20] = [
+    "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
     "Importance", "Flag", "Categories", "ConversationId", "UniqueBody", "Body", "InferenceClassification", "ItemClass",
 ];
 
@@ -619,6 +668,30 @@ pub async fn inline_parts(http: &Client, token: &str, id: &str) -> Result<Vec<(S
             Some((cid, a["ContentType"].as_str().unwrap_or("image/png").to_string(), bytes))
         })
         .collect())
+}
+
+/// A file sent with a message, by its id: its name, type and bytes.
+pub async fn attachment(http: &Client, token: &str, id: &str) -> Result<(String, String, Vec<u8>)> {
+    use base64::Engine;
+    let body = owa::call(
+        http,
+        token,
+        "GetAttachment",
+        json!({
+            "__type": "GetAttachmentRequest:#Exchange",
+            "AttachmentIds": [{ "__type": "AttachmentId:#Exchange", "Id": id }],
+        }),
+    )
+    .await?;
+    let a = &owa::first(&body, "reading the file")?["Attachments"][0];
+    // an attached e-mail comes as fields, not as a file: Outlook opens it
+    let Some(content) = a["Content"].as_str() else { bail!("an attached e-mail opens in Outlook for now") };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(content.trim()).context("reading the file")?;
+    let message = a["__type"].as_str().is_some_and(|t| t.starts_with("ItemAttachment"));
+    let name = a["Name"].as_str().unwrap_or("file").to_string();
+    let name = if message && !name.to_ascii_lowercase().ends_with(".eml") { format!("{name}.eml") } else { name };
+    let ty = if message { "message/rfc822".to_string() } else { a["ContentType"].as_str().unwrap_or("application/octet-stream").to_string() };
+    Ok((name, ty, bytes))
 }
 
 /// A thread with the history its messages quote: each one you hold, with
@@ -1314,7 +1387,12 @@ mod tests {
             "From": { "Mailbox": { "Name": "Ana", "EmailAddress": "ana@example.com" } },
             "DisplayTo": "Bia Rocha; Caio Lima", "DateTimeReceived": "2026-12-21T10:00:00Z", "IsRead": false,
             "InferenceClassification": "Other", "Importance": "High", "Flag": { "FlagStatus": "Flagged" },
-            "UniqueBody": { "BodyType": "HTML", "Value": "<p>Só isto</p>" }, "Body": { "BodyType": "HTML", "Value": "<p>Só isto</p><hr>De: Bia" },
+            "UniqueBody": { "BodyType": "HTML", "Value": "<p>Só isto</p>" }, "Body": { "BodyType": "HTML", "Value": "<p>Só isto</p><img src=\"cid:logo@x\"><hr>De: Bia" },
+            "Attachments": [
+                { "__type": "FileAttachment:#Exchange", "AttachmentId": { "Id": "A1" }, "Name": "logo.png", "ContentType": "image/png", "IsInline": true, "ContentId": "<logo@x>", "Size": 10 },
+                { "__type": "FileAttachment:#Exchange", "AttachmentId": { "Id": "A2" }, "Name": "plano.pdf", "ContentType": "application/pdf", "IsInline": false, "Size": 2048 },
+                { "__type": "ItemAttachment:#Exchange", "AttachmentId": { "Id": "A3" }, "Name": "Re: visita" },
+            ],
         });
         let m = Mail::from_owa(&v).unwrap();
         assert_eq!((m.id.as_str(), m.conversation.as_str()), ("AA-b_c=", "CC_d="));
@@ -1322,6 +1400,9 @@ mod tests {
         assert!(!m.read && !m.focused && m.important && m.flagged);
         assert_eq!(m.html, "<p>Só isto</p>");
         assert!(m.full.contains("De: Bia"));
+        let shown: Vec<_> = m.shown_files().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(shown, ["plano.pdf", "Re: visita.eml"]);
+        assert_eq!((m.files[0].cid.as_str(), m.files[1].size, m.files[2].message), ("logo@x", 2048, true));
     }
 
     fn mail(id: &str, conv: &str, from: &str, subject: &str, at: i64) -> Mail {

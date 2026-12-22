@@ -845,6 +845,7 @@ fn main() {
             people::profile_more,
             people::mris_by_email,
             mail::mail_sync,
+            mail::mail_file,
             people::create_group,
             people::rename,
             people::group_picture_choices,
