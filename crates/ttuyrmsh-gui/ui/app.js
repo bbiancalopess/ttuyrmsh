@@ -420,6 +420,10 @@ function sectionLists() {
 
 let listed = !LIVE; // the first start's list came (or none will)
 function drawChats() {
+  if (typeof quickRows === "function" && $("row-agents")) {
+    quickRows();
+    drawAgents();
+  }
   if (sorting) return void (sorting.stale = true); // drawn when the drag ends
   // your own chat, "Your Name (You)" from Rust: "(You)" in your language
   for (const c of chats) {
@@ -1460,7 +1464,7 @@ function closePanel() {
   else $("empty").hidden = false;
 }
 
-const TITLES = { mentions: t("Mentions"), saved: t("Saved"), reminders: t("Reminders") };
+const TITLES = { mentions: t("Mentions"), saved: t("Saved"), reminders: t("Reminders"), agents: t("Agents") };
 
 function panelHead(kind, ...extra) {
   const head = el("div", "res-head");
@@ -1586,7 +1590,7 @@ async function unsave(s, li) {
 
 // ---- the Saved and Mentions column, as Teams': between the list and the chat;
 // a chat opened from it keeps it, one picked anywhere else closes it
-let side = null; // "saved" | "mentions"
+let side = null; // "saved" | "mentions" | "agents"
 let sideOn = null, sideOpening = false;
 
 function showSide(kind) {
@@ -1602,6 +1606,7 @@ function showSide(kind) {
     if (!feed.items || feed.error) loadFeed(); // activity.js
     return drawMentions();
   }
+  if (kind === "agents") return drawAgents();
   drawSide("saved", null);
   loadSaved();
 }
@@ -1609,7 +1614,7 @@ function showSide(kind) {
 const toggleSide = (kind) => (side === kind ? closeSide() : showSide(kind));
 
 function markSide() {
-  for (const kind of ["saved", "mentions"]) $("row-" + kind).classList.toggle("on", side === kind);
+  for (const kind of ["saved", "mentions", "agents"]) $("row-" + kind).classList.toggle("on", side === kind);
   quickRows();
 }
 
@@ -1636,6 +1641,31 @@ function drawSide(kind, items, empty) {
   else if (!items.length) list.appendChild(el("li", "nothing", empty));
   else list.append(...items);
   $("side").replaceChildren(head, list);
+}
+
+// -- the chats where you talk with Claude (frames, notes, a reply it
+// drafted), newest first: to find them again
+function drawAgents() {
+  if (side !== "agents") return;
+  const top = $("side").querySelector("ul")?.scrollTop || 0;
+  const items = chats.filter((c) => c.claude).sort((a, b) => b.ms - a.ms).map((c) => {
+    const li = el("li", "sv" + (c.claude === 2 ? " unread" : "") + (sideOn === c.id ? " on" : ""));
+    const when = el("span", "when", listTime(c.ms));
+    when.title = dateLabel(c.ms);
+    li.append(avatar(c.title, c.kind, c.id), el("span", "name", c.title), when, el("span", "prev", c.claude === 2 ? t("A reply by Claude waits here") : t("You talked to Claude about this chat")));
+    li.addEventListener("click", () => {
+      sideOn = c.id;
+      fromSide(() => openChat(c.id)).catch((e) => toast(String(e)));
+      drawAgents();
+    });
+    li.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      showMenu([{ icon: "sparkle", label: t("End conversations with Claude"), act: () => endClaude(c) }], { x: e.clientX, y: e.clientY });
+    });
+    return li;
+  });
+  drawSide("agents", items, t("No conversations with Claude open."));
+  $("side").querySelector("ul").scrollTop = top;
 }
 
 // -- mentions of you not seen yet, as Teams' (Activity keeps the others;
@@ -1691,12 +1721,15 @@ function setReminders(list = teamsReminders) {
 }
 function quickRows() {
   const shut = localStorage.getItem("quickShut") === "1";
-  const has = { mentions: mentionsNew > 0 || side === "mentions", saved: savedIds.size > 0 || side === "saved", reminders: remindersOpen > 0 || panel === "reminders" };
+  const agents = featureOn("claude") ? chats.filter((c) => c.claude).length : 0;
+  const has = { mentions: mentionsNew > 0 || side === "mentions", saved: savedIds.size > 0 || side === "saved", agents: agents > 0 || side === "agents", reminders: remindersOpen > 0 || panel === "reminders" };
   $("quick-head").classList.toggle("shut", shut);
   $("row-mentions").hidden = shut || !has.mentions;
   $("row-saved").hidden = shut || !has.saved;
+  $("row-agents").hidden = shut || !has.agents;
+  $("n-agents").textContent = agents || "";
   $("row-reminders").hidden = shut || !has.reminders;
-  $("pinned-rows").hidden = !has.mentions && !has.saved && !has.reminders;
+  $("pinned-rows").hidden = !has.mentions && !has.saved && !has.agents && !has.reminders;
   drawStrip();
 }
 
@@ -1778,6 +1811,7 @@ function laterItems() {
 
 $("row-mentions").addEventListener("click", () => toggleSide("mentions"));
 $("row-saved").addEventListener("click", () => toggleSide("saved"));
+$("row-agents").addEventListener("click", () => toggleSide("agents"));
 // "Quick views", as Teams: Mentions, Saved and Reminders, folded or not
 $("quick-head").addEventListener("click", () => {
   localStorage.setItem("quickShut", localStorage.getItem("quickShut") === "1" ? "0" : "1");
@@ -3013,7 +3047,7 @@ $("me").addEventListener("click", async (e) => {
     ] },
   ];
   // as Teams': Settings and your accounts at the foot of your picture's menu
-  items.push("-", { icon: "gear-six", label: t("Settings"), hint: "Ctrl+,", act: () => openSettings() }, { icon: "identification-card", label: t("Accounts"), act: () => openSettings("accounts") });
+  items.push("-", { icon: "gear-six", label: t("Settings"), hint: "Ctrl+,", act: () => openSettings() });
   for (const it of items) menu.appendChild(it === "-" ? el("div", "sep") : menuItem(it, menu));
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();

@@ -809,4 +809,6 @@ DICT.es = {
   "no token: the gh program's login": "sin token: sesión del programa gh",
   "Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one.": "Listas de issues y pull requests desde un filtro. Un token por cuenta (la de la empresa, la tuya…); sin token, la sesión del programa gh, si la hay.",
   "Tasks": "Tareas",
+  "Agents": "Agentes",
+  "No conversations with Claude open.": "Ninguna conversación con Claude abierta.",
 };
