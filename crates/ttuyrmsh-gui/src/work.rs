@@ -101,6 +101,14 @@ fn put<T: Serialize>(app: &App, kind: &str, key: &str, v: Option<&T>) -> Result<
 
 /// Jira's accounts with their tokens, by key.
 fn jiras(app: &App) -> Vec<(String, Jira)> {
+    // the one account of before: under its own key now
+    if let Some(old) = get::<Jira>(app, ACCOUNT, "jira") {
+        let host = old.site.rsplit('/').next().unwrap_or(&old.site).to_lowercase();
+        let key = format!("jira:{host}:{}", old.email.to_lowercase());
+        if !old.token.is_empty() && put(app, ACCOUNT, &key, Some(&old)).is_ok() {
+            let _ = put::<Jira>(app, ACCOUNT, "jira", None);
+        }
+    }
     app.cache
         .own(ACCOUNT)
         .unwrap_or_default()
