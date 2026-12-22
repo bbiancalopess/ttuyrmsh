@@ -89,8 +89,9 @@ pub struct ThreadRow {
 pub async fn mail_threads(h: AppHandle, folder: String, top: Option<usize>, skip: Option<usize>) -> Result<Vec<ThreadRow>, String> {
     token(&h).await?; // your address, for whose lines are yours
     let app = h.state::<App>();
-    let found: Vec<mail::Mail> = app.cache.mail_in(&folder).map_err(err)?.iter().filter_map(mail::Mail::from_owa).collect();
-    Ok(rows(&found).into_iter().skip(skip.unwrap_or(0)).take(top.unwrap_or(80)).collect())
+    let found: Vec<mail::Mail> =
+        app.cache.mail_page(&folder, skip.unwrap_or(0), top.unwrap_or(80)).map_err(err)?.iter().filter_map(mail::Mail::from_owa).collect();
+    Ok(rows(&found))
 }
 
 /// What `mail_sync` did: whether the folder changed, and whether it is

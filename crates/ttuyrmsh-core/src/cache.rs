@@ -95,15 +95,24 @@ CREATE INDEX IF NOT EXISTS events_start ON events (start);";
 /// E-mail as Outlook has it, folder by folder: each message's list fields
 /// (Graph's JSON), kept up to date by its folder's changes (delta, its
 /// link in `meta` as "mail_delta:<folder>"). The list reads from here a
-/// page at a time. Made when missing.
+/// page at a time. A folder by its number in `mail_folders` (Outlook's
+/// folder ids are ~120 characters: on every row and in the index, they
+/// were a third of the mail's space); `thread` is a hash of its
+/// conversation (`thread_of`), so that a page of threads is read without
+/// opening the folder's every message. Made when missing.
 const MAIL_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS mail_folders (
+    n  INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS mail (
     id       TEXT PRIMARY KEY,
-    folder   TEXT NOT NULL,
+    folder   INTEGER NOT NULL,
     received INTEGER NOT NULL,
+    thread   INTEGER NOT NULL,
     raw      BLOB NOT NULL
 );
-CREATE INDEX IF NOT EXISTS mail_folder ON mail (folder, received);";
+CREATE INDEX IF NOT EXISTS mail_folder ON mail (folder, thread, received);";
 
 /// What only you see, by chat: your talkback lines to Claude ("me"),
 /// Claude's ("claude") and replies drafted for you ("draft"), from the TUI
@@ -339,6 +348,7 @@ impl Cache {
         }
         conn.execute_batch(SEARCH_SCHEMA)?;
         conn.execute_batch(EVENTS_SCHEMA)?;
+        mail_by_number(&mut conn)?;
         conn.execute_batch(MAIL_SCHEMA)?;
         conn.execute_batch(PRIVATE_SCHEMA)?;
         // frames came after the private lines
@@ -561,7 +571,9 @@ impl Cache {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         for (id, folder, received, raw) in mails {
-            tx.execute("INSERT OR REPLACE INTO mail (id, folder, received, raw) VALUES (?1, ?2, ?3, ?4)", params![id, folder, received, pack(raw)])?;
+            let Some(n) = folder_num(&tx, folder, true)? else { continue };
+            tx.prepare_cached("INSERT OR REPLACE INTO mail (id, folder, received, thread, raw) VALUES (?1, ?2, ?3, ?4, ?5)")?
+                .execute(params![id, n, received, thread_of(id, raw), pack(raw)])?;
         }
         tx.commit()?;
         Ok(())
@@ -571,8 +583,10 @@ impl Cache {
     pub fn drop_mail(&self, folder: &str, ids: &[String]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for id in ids {
-            tx.execute("DELETE FROM mail WHERE id = ?1 AND folder = ?2", params![id, folder])?;
+        if let Some(n) = folder_num(&tx, folder, false)? {
+            for id in ids {
+                tx.prepare_cached("DELETE FROM mail WHERE id = ?1 AND folder = ?2")?.execute(params![id, n])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -592,18 +606,45 @@ impl Cache {
 
     /// A folder forgotten: read again from nothing.
     pub fn forget_mail(&self, folder: &str) -> Result<()> {
-        self.conn().execute("DELETE FROM mail WHERE folder = ?1", [folder])?;
+        let conn = self.conn();
+        if let Some(n) = folder_num(&conn, folder, false)? {
+            conn.execute("DELETE FROM mail WHERE folder = ?1", [n])?;
+        }
         Ok(())
     }
 
     /// A folder's stored messages, the newest first.
     pub fn mail_in(&self, folder: &str) -> Result<Vec<Value>> {
         let conn = self.conn();
+        let Some(n) = folder_num(&conn, folder, false)? else { return Ok(Vec::new()) };
         let mut st = conn.prepare("SELECT raw FROM mail WHERE folder = ?1 ORDER BY received DESC")?;
-        let rows = st.query_map([folder], |r| r.get::<_, Vec<u8>>(0))?;
+        let rows = st.query_map([n], |r| r.get::<_, Vec<u8>>(0))?;
         let mut out = Vec::new();
         for raw in rows {
             out.push(serde_json::from_slice(&unpack(&raw?)?)?);
+        }
+        Ok(out)
+    }
+
+    /// A page of a folder's threads, the newest first (by their newest
+    /// message): every stored message of the `top` threads after the
+    /// first `skip`, in any order. Only those are opened.
+    pub fn mail_page(&self, folder: &str, skip: usize, top: usize) -> Result<Vec<Value>> {
+        let conn = self.conn();
+        let Some(n) = folder_num(&conn, folder, false)? else { return Ok(Vec::new()) };
+        let threads: Vec<i64> = conn
+            .prepare_cached(
+                "SELECT thread FROM mail WHERE folder = ?1 GROUP BY thread
+                 ORDER BY MAX(received) DESC, thread LIMIT ?2 OFFSET ?3",
+            )?
+            .query_map(params![n, top as i64, skip as i64], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut st = conn.prepare_cached("SELECT raw FROM mail WHERE folder = ?1 AND thread = ?2")?;
+        let mut out = Vec::new();
+        for t in threads {
+            for raw in st.query_map(params![n, t], |r| r.get::<_, Vec<u8>>(0))? {
+                out.push(serde_json::from_slice(&unpack(&raw?)?)?);
+            }
         }
         Ok(out)
     }
@@ -970,6 +1011,63 @@ fn from_v2(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The number of mail folder `id` (`create`: make one when it has none).
+fn folder_num(conn: &Connection, id: &str, create: bool) -> Result<Option<i64>> {
+    if create {
+        conn.prepare_cached("INSERT OR IGNORE INTO mail_folders (id) VALUES (?1)")?.execute([id])?;
+    }
+    Ok(conn.prepare_cached("SELECT n FROM mail_folders WHERE id = ?1")?.query_row([id], |r| r.get(0)).optional()?)
+}
+
+/// A message's thread, as the list groups them (`mail::threads`): its
+/// conversation, or the message alone without one. FNV-1a: the same on
+/// every computer and version, unlike std's hasher.
+fn thread_of(id: &str, raw: &Value) -> i64 {
+    let key = raw["ConversationId"]["Id"].as_str().filter(|c| !c.is_empty()).map_or_else(|| format!("m:{id}"), |c| format!("c:{c}"));
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h as i64
+}
+
+/// Mail kept by folder id (text) -> by folder number: one transaction,
+/// nothing read again from Outlook; then compacted, to give the space
+/// back (about a second for 300 MB; skipped when another app holds the
+/// file: what was freed is then reused by what comes).
+fn mail_by_number(conn: &mut Connection) -> Result<()> {
+    let text: bool = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('mail') WHERE name = 'folder' AND type = 'TEXT'",
+        [],
+        |r| r.get::<_, i64>(0),
+    )? > 0;
+    if !text {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "ALTER TABLE mail RENAME TO mail_text;
+         DROP INDEX IF EXISTS mail_folder;",
+    )?;
+    tx.execute_batch(MAIL_SCHEMA)?;
+    tx.execute_batch("INSERT OR IGNORE INTO mail_folders (id) SELECT DISTINCT folder FROM mail_text;")?;
+    {
+        let mut read = tx.prepare("SELECT m.id, f.n, m.received, m.raw FROM mail_text m JOIN mail_folders f ON f.id = m.folder")?;
+        let mut write = tx.prepare("INSERT OR REPLACE INTO mail (id, folder, received, thread, raw) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+        let mut rows = read.query([])?;
+        while let Some(r) = rows.next()? {
+            let (id, n, at, raw): (String, i64, i64, Vec<u8>) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            let v: Value = serde_json::from_slice(&unpack(&raw)?).unwrap_or(Value::Null);
+            write.execute(params![id, n, at, thread_of(&id, &v), raw])?;
+        }
+    }
+    tx.execute_batch("DROP TABLE mail_text;")?;
+    tx.commit()?;
+    let _ = conn.execute_batch("VACUUM;");
+    Ok(())
+}
+
 /// Compressed size of one value, for measuring.
 pub fn packed_len(v: &Value) -> usize {
     pack(v).len()
@@ -1278,6 +1376,48 @@ mod tests {
         assert_eq!(ids("F"), ["b"]);
         c.drop_mail("G", &["c".into()]).unwrap();
         assert_eq!(ids("G"), ["a"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mail_kept_by_folder_id_moves_to_folder_numbers() {
+        let dir = std::env::temp_dir().join(format!("ttuyrmsh-mailnum-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("c.db");
+        drop(Cache::open(&path).unwrap());
+        {
+            // as it was: the folder's id on every row
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "DROP TABLE mail; DROP TABLE mail_folders;
+                 CREATE TABLE mail (id TEXT PRIMARY KEY, folder TEXT NOT NULL, received INTEGER NOT NULL, raw BLOB NOT NULL);
+                 CREATE INDEX mail_folder ON mail (folder, received);",
+            )
+            .unwrap();
+            for (id, folder, at) in [("a", "F", 1), ("b", "F", 3), ("c", "G", 2)] {
+                conn.execute("INSERT INTO mail VALUES (?1, ?2, ?3, ?4)", params![id, folder, at, pack(&serde_json::json!({ "id": id }))]).unwrap();
+            }
+        }
+        let c = Cache::open(&path).unwrap();
+        let ids = |f: &str| c.mail_in(f).unwrap().iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids("F"), ["b", "a"]);
+        assert_eq!(ids("G"), ["c"]);
+        assert!(ids("H").is_empty());
+        let kind: String = c.conn().query_row("SELECT type FROM pragma_table_info('mail') WHERE name = 'folder'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kind, "INTEGER");
+        // a page of threads: the newest thread first, with all its messages
+        c.put_mail(&[("d".into(), "G".into(), 9, serde_json::json!({ "id": "d", "ConversationId": { "Id": "T" } })), ("e".into(), "G".into(), 4, serde_json::json!({ "id": "e", "ConversationId": { "Id": "T" } }))]).unwrap();
+        let page = |skip, top| c.mail_page("G", skip, top).unwrap().iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let mut first = page(0, 1);
+        first.sort();
+        assert_eq!(first, ["d", "e"]);
+        assert_eq!(page(1, 5), ["c"]);
+        assert!(page(2, 5).is_empty());
+        c.forget_mail("F").unwrap();
+        assert!(ids("F").is_empty());
+        assert_eq!(ids("G"), ["d", "e", "c"]);
+        drop(c);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
