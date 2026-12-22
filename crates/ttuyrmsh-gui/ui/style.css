@@ -1730,3 +1730,6 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 /* the month, with its arrows, over the week's days */
 .ag-month { display: flex; align-items: center; gap: 2px; padding: 0 7px 0 16px; height: 32px; flex: none; }
 .ag-month b { flex: 1; font-size: 14px; font-weight: 600; }
+/* a block's filter chips: under its search box, only while it shows */
+.filters .pane-chips { padding: 8px 0 4px; border: 0; }
+.list > .chips[hidden] { display: none; }

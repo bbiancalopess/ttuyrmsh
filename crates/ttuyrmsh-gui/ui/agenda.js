@@ -16,8 +16,8 @@ const agenda = {
   events: [],
   detail: null, // the event shown
   loading: false,
-  // what the list leaves out (its funnel), and words to find (its search)
-  hide: JSON.parse(localStorage.getItem("agendaHide") || "{}"), // {declined, cancelled, notTeams}
+  // what the list leaves out (chips under its search box), and words to find
+  hide: {}, // {declined, cancelled, notTeams}: chips under the search box
   find: null, // null: no search box
 };
 
@@ -270,23 +270,11 @@ function drawAgenda() {
   ], e.currentTarget));
   const find = btn("magnifying-glass", t("Find in the calendar"), () => {
     agenda.find = agenda.find === null ? "" : null;
+    if (agenda.find === null) agenda.hide = {}; // closing it takes its chips away
     drawAgenda();
   });
   find.classList.toggle("on", agenda.find !== null);
-  const funnel = btn("funnel-simple", t("Filter"), (e) => {
-    const flip = (k) => () => {
-      agenda.hide[k] = !agenda.hide[k];
-      localStorage.setItem("agendaHide", JSON.stringify(agenda.hide));
-      drawAgenda();
-    };
-    filterMenu([
-      { label: t("Hide declined"), on: !!agenda.hide.declined, act: flip("declined") },
-      { label: t("Hide cancelled"), on: !!agenda.hide.cancelled, act: flip("cancelled") },
-      { label: t("Only Teams meetings"), on: !!agenda.hide.notTeams, act: flip("notTeams") },
-    ], e.currentTarget);
-  });
-  funnel.classList.toggle("on", Object.values(agenda.hide).some(Boolean));
-  nav.append(more, find, btn("plus", t("New meeting"), () => newMeeting()), funnel);
+  nav.append(more, find, btn("plus", t("New meeting"), () => newMeeting()));
   head.append(el("h2", null, t("Agenda")), nav);
   // the search box, under the head
   let findBox = null;
@@ -307,9 +295,24 @@ function drawAgenda() {
       if (e.key !== "Escape") return;
       e.stopPropagation();
       agenda.find = null;
+      agenda.hide = {};
       drawAgenda();
     });
-    findBox.appendChild(input);
+    const chips = el("div", "chips pane-chips");
+    for (const [k, label] of [["declined", t("No declined")], ["cancelled", t("No cancelled")], ["notTeams", t("Only Teams")]]) {
+      const b = el("button", agenda.hide[k] ? "on" : "", label);
+      b.addEventListener("click", () => {
+        agenda.hide[k] = !agenda.hide[k];
+        b.classList.toggle("on", agenda.hide[k]);
+        const list = $("ag-list");
+        if (list) {
+          list.replaceChildren();
+          drawDays(list);
+        }
+      });
+      chips.appendChild(b);
+    }
+    findBox.append(input, chips);
     setTimeout(() => input.focus(), 0);
   }
   // the week strip

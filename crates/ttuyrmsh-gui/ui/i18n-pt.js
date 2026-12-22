@@ -824,4 +824,8 @@ DICT.pt = {
   "Filter by title or key": "Filtrar por título ou chave",
   "New list": "Nova lista",
   "Only open": "Só abertas",
+  "New": "Novo",
+  "No declined": "Sem recusadas",
+  "No cancelled": "Sem canceladas",
+  "Only Teams": "Só Teams",
 };

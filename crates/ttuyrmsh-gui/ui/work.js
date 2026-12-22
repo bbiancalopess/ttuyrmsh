@@ -40,17 +40,17 @@ async function readWork(id) {
   drawWork();
 }
 
-// what the block leaves out (its funnel) and the words it looks for (its search)
-const workView = { words: "", hide: JSON.parse(localStorage.getItem("tasksHide") || "{}") }; // hide: {jira, github, finished}
+// what its search keeps: words, and chips (only one service, only open)
+const workView = { words: "", only: { jira: false, github: false, open: false } };
 const workKeeps = (r) => {
-  if (workView.hide.finished && ["done", "merged", "closed"].includes(r.state)) return false;
+  if (workView.only.open && ["done", "merged", "closed"].includes(r.state)) return false;
   const f = fold(workView.words.trim());
   return !f || [r.title, r.key, r.who, r.status].some((x) => x && fold(String(x)).includes(f));
 };
 
 function workSections() {
   if (!LIVE) return [];
-  return workLists.filter((l) => featureOn(l.source) && !workView.hide[l.source]).map((l) => {
+  return workLists.filter((l) => featureOn(l.source) && (workView.only.jira === workView.only.github || workView.only[l.source])).map((l) => {
     const key = "work:" + l.id;
     return {
       key,
@@ -92,7 +92,7 @@ function workSections() {
 function drawWork() {
   const lists = workSections();
   $("tasks").hidden = !workLists.some((l) => featureOn(l.source));
-  $("tasks-funnel").classList.toggle("on", Object.values(workView.hide).some(Boolean));
+  for (const b of $("tasks-chips").children) b.classList.toggle("on", workView.only[b.dataset.f]);
   if (!lists.length) return $("work-list").replaceChildren(el("li", "nothing", t("Nothing here")));
   $("tasks").querySelector("h2").textContent = t("Tasks");
   const ul = $("work-list");
@@ -122,9 +122,11 @@ $("tasks-find").addEventListener("click", () => {
   const box = $("tasks-filters");
   box.hidden = !box.hidden;
   $("tasks-find").classList.toggle("on", !box.hidden);
+  // closing it takes its words and chips away
   if (box.hidden) {
     $("tasks-filter").value = "";
     workView.words = "";
+    workView.only = { jira: false, github: false, open: false };
   } else $("tasks-filter").focus();
   drawWork();
 });
@@ -137,19 +139,11 @@ $("tasks-new").addEventListener("click", (e) => showMenu([
   featureOn("jira") && { icon: "kanban", label: t("New Jira list"), act: () => workListDialog("jira") },
   featureOn("github") && { icon: "github-logo", label: t("New GitHub list"), act: () => workListDialog("github") },
 ].filter(Boolean), e.currentTarget));
-$("tasks-funnel").addEventListener("click", (e) => {
-  const flip = (k) => () => {
-    workView.hide[k] = !workView.hide[k];
-    localStorage.setItem("tasksHide", JSON.stringify(workView.hide));
+for (const b of $("tasks-chips").children)
+  b.addEventListener("click", () => {
+    workView.only[b.dataset.f] = !workView.only[b.dataset.f];
     drawWork();
-  };
-  filterMenu([
-    { label: t("Jira"), on: !workView.hide.jira, act: flip("jira") },
-    { label: t("GitHub"), on: !workView.hide.github, act: flip("github") },
-    "-",
-    { label: t("Only open"), on: !!workView.hide.finished, act: flip("finished") },
-  ], e.currentTarget);
-});
+  });
 
 $("work-list").addEventListener("click", (e) => {
   const li = e.target.closest(".chat");

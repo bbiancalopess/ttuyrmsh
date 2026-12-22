@@ -720,7 +720,13 @@ $("filter").addEventListener("keydown", (e) => {
   }
 });
 // the filter box shows and the button is lit while it does, as Teams'
-new MutationObserver(() => $("filter-btn").classList.toggle("on", !$("filters").hidden)).observe($("filters"), { attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(() => {
+  const on = !$("filters").hidden;
+  $("filter-btn").classList.toggle("on", on);
+  // the chips come with the search box, and go with it
+  $("chips").hidden = !on;
+  if (!on && chip) setChip(chip);
+}).observe($("filters"), { attributes: true, attributeFilter: ["hidden"] });
 $("filter-btn").addEventListener("click", () => {
   const box = $("filters");
   box.hidden = !box.hidden;
@@ -731,20 +737,11 @@ $("filter-btn").addEventListener("click", () => {
 function setChip(f) {
   chip = chip === f ? null : f;
   for (const o of document.querySelectorAll("#chips button")) o.classList.toggle("on", o.dataset.f === chip);
-  $("chat-funnel").classList.toggle("on", !!chip);
   drawChats();
 }
 for (const b of document.querySelectorAll("#chips button")) b.addEventListener("click", () => setChip(b.dataset.f));
 
-// a block's filter menu (its funnel): what is on, checked
-function filterMenu(choices, anchor) {
-  showMenu(choices.map((c) => (c === "-" ? c : { icon: c.on ? "check" : el("span", "ico"), label: c.label, act: c.act })), anchor);
-}
-$("chat-funnel").addEventListener("click", (e) => filterMenu([
-  { label: t("Unread"), on: chip === "unread", act: () => setChip("unread") },
-  { label: t("Chats"), on: chip === "chats", act: () => setChip("chats") },
-  { label: t("Meeting chats"), on: chip === "meetings", act: () => setChip("meetings") },
-], e.currentTarget));
+
 
 // ---- icons of your own, for sections and groups --------------------------------
 // Teams has an emoji for a section and a picture for a group; here, icons as
@@ -2906,21 +2903,11 @@ function drawToBar(c) {
   setTimeout(() => input.focus(), 0);
 }
 
-$("new-chat").addEventListener("click", (e) => {
-  // the caret: a chat or a meeting, as Teams' menu
-  if (e.target.closest("#new-caret")) {
-    return showMenu([
-      { icon: "chat-circle-text", label: t("New chat"), hint: "Ctrl+N", act: newChat },
-      { icon: "calendar-blank", label: t("New meeting"), act: () => newMeeting() },
-      featureOn("mail") && { icon: "envelope-simple", label: t("New e-mail"), act: () => newMail() },
-      "-",
-      { icon: "plus", label: t("New section"), act: () => newSection() },
-      featureOn("jira") && { icon: "kanban", label: t("New Jira list"), act: () => workListDialog("jira") },
-      featureOn("github") && { icon: "github-logo", label: t("New GitHub list"), act: () => workListDialog("github") },
-    ].filter(Boolean), e.currentTarget);
-  }
-  newChat();
-});
+// each block's "+" makes what is its own: here, a chat or a section
+$("new-chat").addEventListener("click", (e) => showMenu([
+  { icon: "chat-circle-text", label: t("New chat"), hint: "Ctrl+N", act: newChat },
+  { icon: "rows", label: t("New section"), act: () => newSection() },
+], e.currentTarget));
 
 // Alt+↑↓: the previous or next chat in the list (headers skipped), and
 // Ctrl+Alt+G: go to a chat by name, as Teams web

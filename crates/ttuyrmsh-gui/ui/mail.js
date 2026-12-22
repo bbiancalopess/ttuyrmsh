@@ -224,7 +224,7 @@ function drawMail() {
   const on = LIVE && featureOn("mail");
   $("mail-pane").hidden = !on;
   if (!on) return $("mail-list").replaceChildren();
-  $("mail-funnel").classList.toggle("on", mailView.unread || mailView.flagged || mailView.files);
+  for (const b of $("mail-chips").children) b.classList.toggle("on", !!mailView[b.dataset.f]);
   const ul = $("mail-list");
   const kept = ul.scrollTop;
   const frag = document.createDocumentFragment();
@@ -303,9 +303,10 @@ $("mail-find").addEventListener("click", () => {
   const box = $("mail-filters");
   box.hidden = !box.hidden;
   $("mail-find").classList.toggle("on", !box.hidden);
+  // closing it takes its words and chips away
   if (box.hidden) {
     $("mail-filter").value = "";
-    mailView.words = "";
+    Object.assign(mailView, { words: "", unread: false, flagged: false, files: false });
   } else $("mail-filter").focus();
   drawMail();
 });
@@ -315,17 +316,11 @@ $("mail-filter").addEventListener("input", () => {
 });
 $("mail-filter").addEventListener("keydown", (e) => e.key === "Escape" && $("mail-find").click());
 $("mail-new").addEventListener("click", () => newMail());
-$("mail-funnel").addEventListener("click", (e) => {
-  const flip = (k) => () => {
-    mailView[k] = !mailView[k];
+for (const b of $("mail-chips").children)
+  b.addEventListener("click", () => {
+    mailView[b.dataset.f] = !mailView[b.dataset.f];
     drawMail();
-  };
-  filterMenu([
-    { label: t("Unread"), on: mailView.unread, act: flip("unread") },
-    { label: t("Flagged"), on: mailView.flagged, act: flip("flagged") },
-    { label: t("With attachments"), on: mailView.files, act: flip("files") },
-  ], e.currentTarget);
-});
+  });
 // the line between the chats and e-mail drags (double click: as it was)
 {
   const h = localStorage.getItem("mailHeight");
