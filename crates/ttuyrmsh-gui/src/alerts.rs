@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 use ttuyrmsh_core::activity::Activity;
 use ttuyrmsh_core::calendar;
 use ttuyrmsh_core::chatsvc::{Conversation, ConversationKind, Message};
-use ttuyrmsh_core::notify::{desktop_alert, desktop_notify};
+use ttuyrmsh_core::notify::{self, desktop_alert, desktop_notify, Mode};
 use ttuyrmsh_core::profiles::Names;
 
 use crate::App;
@@ -58,10 +58,11 @@ impl Prefs {
 pub static PREFS: Mutex<Prefs> = Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false });
 
 #[tauri::command]
-pub fn notify_prefs(chats: String, meetings: bool, preview: bool, dnd: bool) {
+pub fn notify_prefs(chats: String, meetings: bool, preview: bool, dnd: bool, style: String) {
     if let Ok(mut p) = PREFS.lock() {
         *p = Prefs { chats, meetings, preview, dnd };
     }
+    notify::set_mode(Mode::parse(&style).unwrap_or_default());
 }
 
 /// The page tells what it shows (on opening a chat, on focus and blur).

@@ -8,6 +8,7 @@ message text, names or ids.
 |---|---|
 | `bench.py` | the TUI and Teams web (headless Chrome), same scenario |
 | `gui.py` | the desktop app, on an offscreen display |
+| `notify.py` | the memory each notification style costs in the desktop app |
 | `mcp.py` | the MCP server: each tool's latency, its memory, tokens per answer |
 | `shot.py`, `tuishot.py` | screenshots of the GUI and the TUI with made-up chats |
 
@@ -196,6 +197,23 @@ What moved the numbers:
   back from the cache: without it a long chat grew ~78 KB per message.
 - WebKit stays busy for ~10 s after the first paint (8–10% CPU); the idle
   measure starts after that.
+
+## Notification styles
+
+`notify.py` runs the GUI offline on an offscreen display, each time with
+one notification style in `localStorage` (`grouped`, `latest`, `separate`).
+A private session bus and a stub notification service catch the messages;
+the app sends ten made-up notifications across two chats through its real
+notification code, and the script compares PSS before and after. It prints
+the app's main process PSS (where the notification code runs) and the whole
+process tree's PSS (noisier: WebKit's process keeps settling). The stub log
+checks that the style really did what it says: grouped bodies, replaced
+cards, or one card per message.
+
+```
+cargo build --release -p ttuyrmsh-cli -p ttuyrmsh-gui
+python3 -I bench/notify.py [--runs 3] [--notifications 10] [--delay 20] [--settle 4] [--json out.json]
+```
 
 ## Screenshots
 

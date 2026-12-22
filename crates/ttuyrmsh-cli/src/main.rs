@@ -27,6 +27,12 @@ struct Cli {
     #[arg(long)]
     no_notify: bool,
 
+    /// How notification cards are grouped: grouped (one card per chat with
+    /// the latest messages), latest (one card per chat, newest message only)
+    /// or separate (one per message)
+    #[arg(long, value_parser = ["grouped", "latest", "separate"], default_value = "grouped")]
+    notify_style: String,
+
     /// Leave the mouse to the terminal (native text selection); F2 toggles it in the TUI
     #[arg(long, global = true)]
     no_mouse: bool,
@@ -252,6 +258,7 @@ enum Cmd {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    ttuyrmsh_core::notify::set_mode(ttuyrmsh_core::notify::Mode::parse(&cli.notify_style).unwrap_or_default());
     let http = http_client();
     let Some(cmd) = cli.cmd else {
         return ttuyrmsh_tui::run(http, !cli.no_notify, !cli.no_mouse, cli.stats, !cli.no_backfill, cli.previews.as_deref()).await;

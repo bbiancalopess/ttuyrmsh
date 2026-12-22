@@ -26,6 +26,7 @@ function sendNotifyPrefs() {
     chats: PREF.get("notify", "all"),
     meetings: PREF.get("notifyMeetings", "1") === "1",
     preview: PREF.get("notifyPreview", "1") === "1",
+    style: PREF.get("notifyStyle", "grouped"),
     dnd,
   }).catch(() => {});
 }
@@ -420,6 +421,12 @@ const SECTION_BODY = {
           ["off", t("Off")],
         ], PREF.get("notify", "all"), notify("notify")),
         toggle(t("Show message preview"), t("The text of the message in the notification"), PREF.get("notifyPreview", "1") === "1", (on) => notify("notifyPreview")(on ? "1" : "0"))),
+      group(t("Notification style"), t("How messages from each chat are grouped in the notification list."),
+        choices("notifyStyle", [
+          ["grouped", t("Grouped by chat, with recent messages"), t("One card per chat listing the latest messages; expands to read them. Adds about 1 MB of memory.")],
+          ["latest", t("Grouped by chat, last message only"), t("One card per chat, updated to show only the newest message. Adds only 0.1–0.2 MB of memory.")],
+          ["separate", t("One notification per message"), t("A separate card for every message. Adds about 0.1 MB of memory.")],
+        ], PREF.get("notifyStyle", "grouped"), notify("notifyStyle"))),
       group(t("Kept on this computer"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), keep),
     ];
   },

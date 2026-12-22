@@ -1,14 +1,66 @@
-//! Desktop notifications (both front-ends): on Linux through the
-//! notification service's D-Bus interface (`notify-send` when there is no
-//! session bus, over SSH for one), toasts on Windows.
+//! Desktop notifications (both front-ends): on Linux through `notify-send`
+//! (or, in the grouped-with-recent-messages mode, through the notification
+//! service's D-Bus interface directly, falling back to `notify-send` when
+//! there is no session bus, over SSH for one), toasts on Windows.
 //!
-//! Messages are grouped: while they keep coming, one notification is
+//! Messages can be grouped: while they keep coming, one notification is
 //! *replaced* with "N new messages" and the latest ones, instead of
 //! stacking one card per message in the notification list; one such
-//! card per conversation, as Teams has one per chat.
+//! card per conversation, as Teams has one per chat. How they are shown
+//! is configurable ([`Mode`]): grouped with the latest messages (through
+//! D-Bus on Linux), grouped with only the newest message, or one card per
+//! message. The last two avoid D-Bus and its memory.
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// How messages are shown in the desktop's notification list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Mode {
+    /// One card per conversation, replaced as messages arrive, listing the
+    /// latest ones (on Linux, through the notification service's D-Bus
+    /// interface: it can expand the card and hears when it is dismissed).
+    #[default]
+    Grouped = 0,
+    /// One card per conversation, replaced with only its newest message.
+    Latest = 1,
+    /// A separate notification for every message.
+    Separate = 2,
+}
+
+impl Mode {
+    /// The setting name used by the front-ends ("grouped", "latest",
+    /// "separate").
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s {
+            "grouped" => Some(Mode::Grouped),
+            "latest" => Some(Mode::Latest),
+            "separate" => Some(Mode::Separate),
+            _ => None,
+        }
+    }
+}
+
+static MODE: AtomicU8 = AtomicU8::new(Mode::Grouped as u8);
+
+/// The notification style in use.
+pub fn mode() -> Mode {
+    match MODE.load(Ordering::Relaxed) {
+        1 => Mode::Latest,
+        2 => Mode::Separate,
+        _ => Mode::Grouped,
+    }
+}
+
+/// Changes the notification style. Groups from the previous style are
+/// dropped, so a card is never replaced through another service.
+pub fn set_mode(new: Mode) {
+    if MODE.swap(new as u8, Ordering::Relaxed) != new as u8 {
+        groups().clear();
+    }
+}
 
 /// How long after the last message a new one still joins the same group.
 const GROUP_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -108,20 +160,26 @@ fn add(groups: &mut Vec<(String, Group)>, chat: &str, who: &str, text: &str, now
 /// A message of the conversation `chat` (its id), titled `title`, from
 /// `who`; never waits for it. Several from one conversation in a row
 /// collapse into one notification, updated in place; each conversation
-/// has its own.
+/// has its own. With [`Mode::Separate`], every message gets its own card.
 pub fn desktop_notify(chat: &str, title: &str, who: &str, text: &str) {
-    let (count, body) = add(&mut groups(), chat, who, text, Instant::now());
+    let mode = mode();
+    let summary = if who == title || who.is_empty() { title.to_string() } else { format!("{who} — {title}") };
+    if mode == Mode::Separate {
+        show(summary, text.to_string(), Card::Alone, false);
+        return;
+    }
+    let (count, grouped) = add(&mut groups(), chat, who, text, Instant::now());
     if count == 1 {
-        let summary = if who == title || who.is_empty() { title.to_string() } else { format!("{who} — {title}") };
-        show(summary, text.to_string(), Card::Group { chat: chat.to_string(), replace: false });
+        show(summary, text.to_string(), Card::Group { chat: chat.to_string(), replace: false }, mode == Mode::Grouped);
     } else {
-        show(format!("{count} new messages — {title}"), body, Card::Group { chat: chat.to_string(), replace: true });
+        let body = if mode == Mode::Grouped { grouped } else { item(who, text) };
+        show(format!("{count} new messages — {title}"), body, Card::Group { chat: chat.to_string(), replace: true }, mode == Mode::Grouped);
     }
 }
 
 /// For what must not be folded into the group (an incoming call).
 pub fn desktop_alert(title: &str, text: &str) {
-    show(title.to_string(), text.to_string(), Card::Alone);
+    show(title.to_string(), text.to_string(), Card::Alone, mode() == Mode::Grouped);
 }
 
 /// Which card a notification is for.
@@ -134,12 +192,16 @@ enum Card {
 }
 
 #[cfg(target_os = "linux")]
-fn show(summary: String, text: String, card: Card) {
-    dbus::send(summary, text, card);
+fn show(summary: String, text: String, card: Card, rich: bool) {
+    if rich {
+        dbus::send(summary, text, card);
+    } else {
+        send::send(summary, text, card);
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn show(summary: String, text: String, card: Card) {
+fn show(summary: String, text: String, card: Card, _rich: bool) {
     send::send(summary, text, card);
 }
 
@@ -150,23 +212,18 @@ fn show(summary: String, text: String, card: Card) {
 /// `x-canonical-private-synchronous` hint, which it does not).
 #[cfg(not(windows))]
 mod send {
-    #[cfg(not(target_os = "linux"))]
     use super::{groups, Card};
     use std::process::{Command, Stdio};
-    #[cfg(not(target_os = "linux"))]
     use std::sync::{mpsc, OnceLock};
 
-    #[cfg(not(target_os = "linux"))]
     struct Job {
         summary: String,
         text: String,
         card: Card,
     }
 
-    #[cfg(not(target_os = "linux"))]
     static TX: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 
-    #[cfg(not(target_os = "linux"))]
     pub fn send(summary: String, text: String, card: Card) {
         let tx = TX.get_or_init(|| {
             let (tx, rx) = mpsc::channel();
@@ -176,7 +233,6 @@ mod send {
         let _ = tx.send(Job { summary, text, card });
     }
 
-    #[cfg(not(target_os = "linux"))]
     fn worker(rx: mpsc::Receiver<Job>) {
         for job in rx {
             let replaces = match &job.card {
@@ -329,7 +385,7 @@ mod dbus {
 /// Windows shows toasts only of apps it knows (a Start menu shortcut with
 /// an id): until there is an installer, they go out as PowerShell's.
 #[cfg(windows)]
-fn show(summary: String, text: String, _card: Card) {
+fn show(summary: String, text: String, _card: Card, _rich: bool) {
     use tauri_winrt_notification::Toast;
     std::thread::spawn(move || {
         let _ = Toast::new(Toast::POWERSHELL_APP_ID).title(&summary).text1(&text).show();
@@ -339,6 +395,14 @@ fn show(summary: String, text: String, _card: Card) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_settings_names_parse() {
+        assert_eq!(Mode::parse("grouped"), Some(Mode::Grouped));
+        assert_eq!(Mode::parse("latest"), Some(Mode::Latest));
+        assert_eq!(Mode::parse("separate"), Some(Mode::Separate));
+        assert_eq!(Mode::parse("dbus"), None);
+    }
 
     #[test]
     fn a_message_is_one_line_and_short() {

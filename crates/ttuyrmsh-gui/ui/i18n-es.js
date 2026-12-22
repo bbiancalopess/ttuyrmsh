@@ -968,4 +968,12 @@ DICT.es = {
   "With the last message": "Con el último mensaje",
   "Can we look at the release at 3?": "¿Vemos la versión a las 15?",
   "Sure, I'll send the link 👍": "Claro, mando el enlace 👍",
+  "Notification style": "Estilo de las notificaciones",
+  "How messages from each chat are grouped in the notification list.": "Cómo se agrupan los mensajes de cada chat en la lista de notificaciones.",
+  "Grouped by chat, with recent messages": "Agrupadas por chat, con los mensajes recientes",
+  "Grouped by chat, last message only": "Agrupadas por chat, solo el último mensaje",
+  "One notification per message": "Una notificación por mensaje",
+  "One card per chat listing the latest messages; expands to read them. Adds about 1 MB of memory.": "Una tarjeta por chat con los mensajes más recientes; se expande para leerlos. Añade unos 1 MB de memoria.",
+  "One card per chat, updated to show only the newest message. Adds only 0.1–0.2 MB of memory.": "Una tarjeta por chat, actualizada para mostrar solo el mensaje más reciente. Añade solo 0,1–0,2 MB de memoria.",
+  "A separate card for every message. Adds about 0.1 MB of memory.": "Una tarjeta separada para cada mensaje. Añade unos 0,1 MB de memoria.",
 };

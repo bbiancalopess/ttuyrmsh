@@ -809,6 +809,9 @@ fn main() {
     let panels = u8::from(std::env::var_os("TTUYRMSH_GUI_PANELS").is_some());
     // ...and without the calendar pane (to weigh it)
     let agenda = u8::from(std::env::var_os("TTUYRMSH_GUI_NO_AGENDA").is_none());
+    // ...and made-up notifications, to weigh each notification style (bench/notify.py)
+    let notify_test: u32 = std::env::var("TTUYRMSH_GUI_NOTIFY_TEST").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let notify_delay: u64 = std::env::var("TTUYRMSH_GUI_NOTIFY_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(6);
 
     tauri::Builder::default()
         .manage(app)
@@ -983,6 +986,23 @@ fn main() {
                 .on_navigation(|u| matches!(u.scheme(), "tauri") || u.host_str() == Some("tauri.localhost"))
                 .build()?;
             mark("window built", None);
+            if notify_test > 0 {
+                std::thread::spawn(move || {
+                    // long enough for the page to send its notification settings
+                    std::thread::sleep(std::time::Duration::from_secs(notify_delay));
+                    mark("notify test ready", None);
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    mark("notify test start", None);
+                    for i in 0..notify_test {
+                        let chat = format!("bench:{}", i % 2);
+                        ttuyrmsh_core::notify::desktop_notify(&chat, "Bench chat", "Ana", &format!("message {i}"));
+                        std::thread::sleep(std::time::Duration::from_millis(80));
+                    }
+                    // let the notify-send worker finish the last one
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    mark("notify test done", None);
+                });
+            }
             // a click on a desktop notification brings the window forward (Linux)
             let h = a.handle().clone();
             ttuyrmsh_core::notify::set_on_activate(move || {
