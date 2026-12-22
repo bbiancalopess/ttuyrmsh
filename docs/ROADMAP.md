@@ -96,6 +96,11 @@ screen lives in memory.
 
 ## Open questions
 
+- **Panels and widgets (the user, 2026-12-22).** No free docking as an
+  IDE's: panels in fixed places on the screen, later. Jira and GitHub came
+  first as lists in the chat list (`docs/api/work.md`); other widgets
+  (Spotify, Telegram) once there are panels. WhatsApp has no client API
+  for a person's account: last, if ever.
 - **Image previews in a terminal that draws images (the user).**
   `--previews` asks the terminal how it draws images; only the half
   blocks were seen (the test pty and the user's Guake draw none). To try
