@@ -75,9 +75,7 @@ pub fn query(source: Source, text: &str) -> Result<Query> {
             // a page without a filter shows the open ones
             let mut q = q.filter(|q| !q.trim().is_empty()).unwrap_or_else(|| if kind == Some("pulls") { "is:pr is:open".into() } else { "is:issue is:open".into() });
             if let Some(repo) = repo {
-                if !q.split_whitespace().any(|w| w.starts_with("repo:")) {
-                    q = format!("{q} repo:{repo}");
-                }
+                q = with_repo(&q, &repo);
             }
             // the page's order is a parameter of the search, not a word in it
             let mut sort = None;
@@ -95,6 +93,20 @@ pub fn query(source: Source, text: &str) -> Result<Query> {
             Ok(Query { source, site: None, filter: words.join(" "), sort })
         }
     }
+}
+
+/// GitHub's search `q` in `repo`, unless it names one: an OR wrapped
+/// first, or the repo would bind to its last side only.
+pub fn with_repo(q: &str, repo: &str) -> String {
+    let q = q.trim();
+    if repo.is_empty() || q.split_whitespace().any(|w| w.starts_with("repo:")) {
+        return q.to_string();
+    }
+    // its order stays a word of its own, after
+    let (sorts, rest): (Vec<&str>, Vec<&str>) = q.split_whitespace().partition(|w| w.starts_with("sort:"));
+    let rest = rest.join(" ");
+    let q = if rest.split_whitespace().any(|w| w == "OR") { format!("({rest}) repo:{repo}") } else { format!("{rest} repo:{repo}") };
+    sorts.iter().fold(q, |q, s| format!("{q} {s}"))
 }
 
 /// Where the user sees the same list: Jira's or GitHub's page.
@@ -158,7 +170,8 @@ pub async fn items(http: &Client, q: &Query, jira: Option<JiraAuth<'_>>, github:
         }
         Source::Github => {
             let token = github.context("set your GitHub token first")?;
-            let mut query = vec![("q", q.filter.clone()), ("per_page", max.min(100).to_string())];
+            // the advanced search, as GitHub's own page: AND, OR and parentheses
+            let mut query = vec![("q", q.filter.clone()), ("per_page", max.min(100).to_string()), ("advanced_search", "true".into())];
             if let Some((by, desc)) = &q.sort {
                 query.push(("sort", by.clone()));
                 query.push(("order", if *desc { "desc" } else { "asc" }.into()));
@@ -175,7 +188,9 @@ pub async fn items(http: &Client, q: &Query, jira: Option<JiraAuth<'_>>, github:
             let status = r.status();
             let body: Value = r.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
-                bail!("GitHub: HTTP {}: {}", status.as_u16(), body["message"].as_str().unwrap_or(""));
+                // what it didn't take, in its words ("The listed users cannot be searched…")
+                let why = body["errors"].as_array().into_iter().flatten().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
+                bail!("GitHub: HTTP {}: {}{}", status.as_u16(), body["message"].as_str().unwrap_or(""), if why.is_empty() { String::new() } else { format!(": {why}") });
             }
             Ok(body["items"].as_array().into_iter().flatten().filter_map(github_item).collect())
         }
@@ -259,6 +274,9 @@ mod tests {
         assert_eq!(query(Source::Github, "https://github.com/acme/app/pulls").unwrap().filter, "is:pr is:open repo:acme/app");
         assert_eq!(query(Source::Github, "https://github.com/pulls?q=is%3Aopen+is%3Apr+review-requested%3A%40me").unwrap().filter, "is:open is:pr review-requested:@me");
         assert_eq!(query(Source::Github, "is:pr author:@me").unwrap().filter, "is:pr author:@me");
+        let q = query(Source::Github, "https://github.com/acme/app/issues?q=is%3Apr+(label%3A%22%E2%8F%B3+Aguardando%22+OR+author%3A%40me)+sort%3Aupdated-asc").unwrap();
+        assert_eq!(q.filter, "(is:pr (label:\"⏳ Aguardando\" OR author:@me)) repo:acme/app");
+        assert_eq!(q.sort, Some(("updated".into(), false)));
         assert_eq!(web_page(&query(Source::Github, "is:pr author:@me").unwrap(), None).unwrap(), "https://github.com/issues?q=is%3Apr+author%3A%40me");
     }
 

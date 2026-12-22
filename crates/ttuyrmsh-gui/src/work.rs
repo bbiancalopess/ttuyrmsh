@@ -47,7 +47,7 @@ impl WorkList {
             return self.filter.clone();
         }
         let filter = if self.filter.trim().is_empty() { "is:open" } else { self.filter.trim() };
-        format!("{filter} repo:{repo}")
+        work::with_repo(filter, &repo)
     }
 }
 
