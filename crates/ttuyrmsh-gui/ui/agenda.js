@@ -87,6 +87,7 @@ async function loadAgenda(force) {
   if (!again) drawAgenda();
   try {
     agenda.events = await invoke("agenda", { fromMs: from, toMs: to });
+    if (typeof drawMeetbar === "function") drawMeetbar(); // a meeting whose time is over: its bar goes
     agenda.from = from;
     agenda.to = to;
   } catch (e) {

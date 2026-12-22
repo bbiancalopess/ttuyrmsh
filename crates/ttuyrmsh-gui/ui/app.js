@@ -4829,10 +4829,22 @@ for (const ev of ["keydown", "mousedown", "wheel", "focus"]) {
 
 // meetings whose call is on, by chat; the ones closed by their start
 const meetingsOn = new Map();
-const meetbarClosed = new Set();
+// closed ones stay closed when the app opens again (kept a day)
+const meetbarClosed = new Set(JSON.parse(localStorage.getItem("meetbarClosed") || "[]").filter((k) => Date.now() - Number(k.slice(-13)) < 864e5));
+function closeMeetbar(m) {
+  meetbarClosed.add(m.conv + m.at);
+  localStorage.setItem("meetbarClosed", JSON.stringify([...meetbarClosed]));
+  drawMeetbar();
+}
 const MEETING_ON_MS = 4 * 3600e3; // as Rust's: the end may never come
+// the call's end may never come (it didn't, some days): once its meeting's
+// time in the calendar is over by 15 minutes, it is over
+function meetingOver(m) {
+  const ev = typeof agenda !== "undefined" && agenda.events.find((e) => meetingChat(e) === m.conv && Math.abs(e.start_ms - m.at) < 3 * 3600e3);
+  return !!ev && Date.now() > ev.end_ms + 15 * 60e3;
+}
 function drawMeetbar() {
-  for (const [k, m] of meetingsOn) if (Date.now() - m.at > MEETING_ON_MS) meetingsOn.delete(k);
+  for (const [k, m] of meetingsOn) if (Date.now() - m.at > MEETING_ON_MS || meetingOver(m)) meetingsOn.delete(k);
   const m = [...meetingsOn.values()].filter((x) => !meetbarClosed.has(x.conv + x.at)).sort((a, b) => b.at - a.at)[0];
   const bar = $("meetbar");
   bar.hidden = !m;
@@ -4847,14 +4859,11 @@ $("meetbar-join").textContent = t("Join");
 $("meetbar-join").addEventListener("click", () => {
   const m = $("meetbar").meeting;
   invoke("join", { conv: m.conv }).catch((e) => toast(t("Couldn't join: {0}", { 0: e })));
-  meetbarClosed.add(m.conv + m.at); // as Teams: joining puts it away
-  drawMeetbar();
+  closeMeetbar(m); // as Teams: joining puts it away
 });
 $("meetbar-x").title = t("Close");
 $("meetbar-x").addEventListener("click", () => {
-  const m = $("meetbar").meeting;
-  meetbarClosed.add(m.conv + m.at);
-  drawMeetbar();
+  closeMeetbar($("meetbar").meeting);
 });
 listen("meeting_call", ({ payload: m }) => {
   if (m.on) meetingsOn.set(m.conv, m);
