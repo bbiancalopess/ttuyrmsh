@@ -504,7 +504,7 @@ SCENES = {
 (async () => { closeMention(); openSettings("look"); return true; })()
 """,
     "notify": """
-(async () => { closeMention(); openSettings("notify"); return true; })()
+(async () => { closeMention(); openSettings("chats"); return true; })()
 """,
     "me": """
 (async () => { closeMention(); window.__TTUYRMSH_MYNAME__ = "Mia Prado"; $("me").click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector("#menu .mi").dispatchEvent(new MouseEvent("mouseenter")); return true; })()

@@ -1,7 +1,9 @@
 // Settings, as Teams' (Settings and more > Settings): a page with its
-// sections on the left. What applies here: language, the calendar pane,
-// theme, chat density and zoom, notifications, the keyboard shortcuts, and
-// about. Kept in localStorage; notifications go to Rust (alerts.rs).
+// sections on the left: what is everyone's (language, do not disturb, the
+// room it takes), appearance, then one per platform (chats, e-mail,
+// calendar, tasks, AI) with its account, its features and its storage;
+// the keyboard shortcuts, and about. Kept in localStorage (how long the
+// cache keeps, in the cache); notifications go to Rust (alerts.rs).
 
 "use strict";
 
@@ -54,13 +56,17 @@ document.addEventListener("keydown", (e) => {
 
 // ---- the page --------------------------------------------------------------------
 
+// as the app's blocks: what is everyone's first, then each platform's,
+// each opening with its account (what it offers comes once there is one)
 const SECTIONS = [
   ["general", "gear-six", t("General")],
   ["look", "paint-brush", t("Appearance and accessibility")],
-  ["notify", "bell", t("Notifications and activity")],
+  ["chats", "chat-circle-text", t("Chats")],
+  ["mail", "envelope-simple", t("E-mail")],
+  ["agenda", "calendar-blank", t("Agenda")],
+  ["tasks", "kanban", t("Tasks")],
+  ["ai", "sparkle", t("AI")],
   ["keys", "keyboard", t("Keyboard shortcuts")],
-  ["accounts", "identification-card", t("Accounts")],
-  ["storage", "database", t("Storage")],
   ["about", "info", t("About ttuyrmsh")],
 ];
 
@@ -91,6 +97,7 @@ function openSettings(at) {
   head.appendChild(x);
   const body = el("div", "set-body");
   const show = (id) => {
+    if (!SECTION_BODY[id]) id = "general";
     for (const b of nav.querySelectorAll(".set-tab")) b.classList.toggle("on", b.dataset.id === id);
     title.textContent = SECTIONS.find(([s]) => s === id)[2];
     body.replaceChildren(...SECTION_BODY[id]());
@@ -172,21 +179,141 @@ function themeCard(v, label) {
   return b;
 }
 
+// ---- the pieces several sections share ----------------------------------------------
+
+// an account's line: its service, who, a detail, and Remove when it can go
+function acctLine(ic, label, detail, remove, after) {
+  const row = el("div", "acct-row");
+  row.append(icon(ic), el("span", "acct-name", label), el("span", "hint", detail));
+  if (remove) {
+    const x = el("button", "btn small", t("Remove"));
+    x.addEventListener("click", () => confirmDialog(t("Remove the account {0}?", { 0: label }), t("Remove"), async () => {
+      try {
+        await remove();
+      } catch (e) {
+        return toast(t("Couldn't: {0}", { 0: e }));
+      }
+      if (typeof loadWork === "function") loadWork();
+      if (after) after();
+    }));
+    row.appendChild(x);
+  }
+  return row;
+}
+
+// a feature's switch: what it adds comes and goes at once
+function featureToggle(f, label, hint, after) {
+  return toggle(label, hint, featureOn(f), (on) => {
+    localStorage.setItem("feature:" + f, on ? "1" : "0");
+    document.body.classList.toggle("no-claude", !featureOn("claude"));
+    drawChats();
+    if (typeof drawTasks === "function") drawTasks();
+    if (after) after(on);
+  });
+}
+
+function addButton(label, run) {
+  const b = el("button", "btn", label);
+  b.addEventListener("click", run);
+  return b;
+}
+
+// the Microsoft account you signed in with (its sign-out is on your
+// picture's menu): Teams, Outlook's mail and calendar are all its
+function microsoftAccount(what) {
+  const me = el("div", "acct-list");
+  const card = typeof myCard !== "undefined" && myCard;
+  me.appendChild(acctLine("microsoft-teams-logo", window.__TTUYRMSH_MYNAME__ || "", [(card && card.email) || "", (card && card.company) || ""].filter(Boolean).join(" · ")));
+  const view = addButton(t("View account"), () => invoke("open_url", { url: "https://myaccount.microsoft.com/" }).catch(() => {}));
+  return group(t("Account"), what, me, view);
+}
+
+// the services' accounts, as Rust has them (work.rs)
+const readAccounts = () => invoke("work_accounts").catch(() => ({ jira: [], github: [], claude_key: false, claude_found: false }));
+
+// Storage's figures, read once for a section: [box, draw]
+function storageBlock(fill) {
+  const box = el("div");
+  const draw = async () => {
+    let s;
+    try {
+      s = await invoke("storage");
+    } catch (e) {
+      return box.replaceChildren(el("p", "hint", t("Couldn't read them: {0}", { 0: e })));
+    }
+    box.replaceChildren(...fill(s, draw));
+  };
+  box.appendChild(el("p", "hint", t("Loading…")));
+  draw();
+  return box;
+}
+
+// your choice of how long to keep, saved, what it drops dropped at once
+async function saveKeep(keep, change) {
+  const next = { ...keep, ...change };
+  try {
+    const p = await invoke("storage_keep", { keep: next });
+    if (p.messages || p.mails) toast(t("Dropped {0} messages and {1} e-mails from this computer", { 0: p.messages.toLocaleString(LANG), 1: p.mails.toLocaleString(LANG) }));
+  } catch (e) {
+    toast(t("Couldn't: {0}", { 0: e }));
+  }
+  if (("mail_days" in change || "mail_mb" in change) && typeof loadFolders === "function") loadFolders();
+}
+
 const SECTION_BODY = {
-  general: () => [
-    group(t("Language"), t("The app's language; dates follow it. Messages are not translated."),
-      choices("lang", Object.entries(LANGS).map(([k, n]) => [k, n]), LANG, (v) => {
-        PREF.set("lang", v);
-        location.reload();
-      })),
-    group(t("Chat list"), null,
-      toggle(t("Show message previews"), t("The last message under each chat's name"), PREF.get("previews", "0") === "1", (on) => {
-        PREF.set("previews", on ? "1" : "0");
-        applyLook();
-      })),
-    group(t("Calendar"), null,
-      toggle(t("Show the calendar on the right"), t("Your agenda from Outlook, next to the chat"), agenda.open, (on) => setAgenda(on))),
-  ],
+  // what is everyone's: the language, do not disturb, the room it all takes
+  general: () => {
+    const KINDS = { chats: t("Chats"), mail: t("E-mail"), calendar: t("Calendar"), other: t("Other"), free: t("Dropped, to give back") };
+    const store = storageBlock((s, draw) => {
+      const sum = s.parts.reduce((n, [, b]) => n + b, 0) || 1;
+      const bar = el("div", "store-bar");
+      bar.append(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => Object.assign(el("span", "sb-" + k), { title: `${KINDS[k]}: ${storeSize(b)}`, style: `flex: ${b / sum}` })));
+      const legend = el("div", "store-legend");
+      legend.append(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => {
+        const it = el("span", "sl");
+        it.append(el("i", "sb-" + k), el("span", null, KINDS[k]), el("b", null, storeSize(b)));
+        return it;
+      }));
+      const compact = addButton(t("Give the room back to the disk"), async () => {
+        compact.disabled = true;
+        try {
+          toast(t("Gave back {0}", { 0: storeSize(await invoke("storage_compact")) }));
+        } catch (e) {
+          toast(t("Couldn't: {0}", { 0: e }));
+        }
+        draw();
+      });
+      const browser = el("div", "acct-row");
+      browser.append(icon("globe"), el("span", "acct-name", t("The browser of the login")), el("span", "hint", t("{0}, of which {1} are Teams web's caches", { 0: storeSize(s.browser), 1: storeSize(s.browser_cache) })));
+      if (s.browser_cache > 0) {
+        const b = addButton(t("Empty its caches"), async () => {
+          try {
+            toast(t("Gave back {0}", { 0: storeSize(await invoke("storage_clear_browser")) }));
+          } catch (e) {
+            toast(t("Couldn't: {0}", { 0: e }));
+          }
+          draw();
+        });
+        b.classList.add("small");
+        b.title = t("You stay signed in: only Teams web's offline copy goes, and comes back when it opens there.");
+        browser.appendChild(b);
+      }
+      const pics = el("div", "acct-row");
+      pics.append(icon("smiley"), el("span", "acct-name", t("People's photos and emoji")), el("span", "hint", storeSize(s.pictures)));
+      const others = el("div", "acct-list");
+      others.append(browser, pics);
+      return [el("p", "store-total", t("The cache takes {0} on the disk.", { 0: storeSize(s.file) })), bar, legend, compact, others];
+    });
+    return [
+      group(t("Language"), t("The app's language; dates follow it. Messages are not translated."),
+        choices("lang", Object.entries(LANGS).map(([k, n]) => [k, n]), LANG, (v) => {
+          PREF.set("lang", v);
+          location.reload();
+        })),
+      group(t("Do not disturb"), t("With your status on Do not disturb, Presenting or Focusing, only @mentions notify, as in Teams."), el("span")),
+      group(t("On this computer"), t("A copy of what you see, so the app opens at once and search works offline. Everything here can be read again from Microsoft's services. How long each platform keeps is in its own section."), store),
+    ];
+  },
   look: () => {
     const themes = el("div", "theme-cards");
     themes.append(themeCard("light", t("Light")), themeCard("dark", t("Dark")), themeCard("system", t("Follow the system")));
@@ -198,6 +325,26 @@ const SECTION_BODY = {
     });
     return [
       group(t("Theme"), null, themes),
+      group(t("Zoom"), t("Also Ctrl+= and Ctrl+-; Ctrl+0 goes back to 100%."), zoom),
+    ];
+  },
+  // Teams: its account, the list, the messages, their notifications, how long they are kept
+  chats: () => {
+    const notify = (k) => (v) => {
+      PREF.set(k, v);
+      sendNotifyPrefs();
+    };
+    const keep = storageBlock((s, draw) => [
+      storeKind("chats", s.chats, s.keep, async (c) => (await saveKeep(s.keep, c), draw()), s.keep.history),
+      toggle(t("Read every chat's history in the background"), t("So that search finds old messages and chats open at once: a page every few seconds, while you don't type."), s.keep.history, async (on) => (await saveKeep(s.keep, { history: on }), draw())),
+    ]);
+    return [
+      microsoftAccount(t("Chats and calls are your Microsoft account's, as in Teams.")),
+      group(t("Chat list"), null,
+        toggle(t("Show message previews"), t("The last message under each chat's name"), PREF.get("previews", "0") === "1", (on) => {
+          PREF.set("previews", on ? "1" : "0");
+          applyLook();
+        })),
       group(t("Chat density"), null, choices("density", [
         ["comfy", t("Comfy"), t("More space between messages")],
         ["compact", t("Compact"), t("More messages on the screen")],
@@ -205,26 +352,85 @@ const SECTION_BODY = {
         PREF.set("density", v);
         applyLook();
       })),
-      group(t("Zoom"), t("Also Ctrl+= and Ctrl+-; Ctrl+0 goes back to 100%."), zoom),
-    ];
-  },
-  notify: () => {
-    const set = (k) => (v) => {
-      PREF.set(k, v);
-      sendNotifyPrefs();
-    };
-    return [
-      group(t("Chat messages"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
+      group(t("Notifications"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
         choices("notify", [
           ["all", t("All messages")],
           ["mentions", t("Only @mentions and calls")],
           ["off", t("Off")],
-        ], PREF.get("notify", "all"), set("notify")),
-        toggle(t("Show message preview"), t("The text of the message in the notification"), PREF.get("notifyPreview", "1") === "1", (on) => set("notifyPreview")(on ? "1" : "0"))),
-      group(t("Meetings"), null,
-        toggle(t("Meeting reminders"), t("At the reminder time Outlook has for each meeting"), PREF.get("notifyMeetings", "1") === "1", (on) => set("notifyMeetings")(on ? "1" : "0"))),
-      group(t("Do not disturb"), t("With your status on Do not disturb, Presenting or Focusing, only @mentions notify, as in Teams."), el("span")),
+        ], PREF.get("notify", "all"), notify("notify")),
+        toggle(t("Show message preview"), t("The text of the message in the notification"), PREF.get("notifyPreview", "1") === "1", (on) => notify("notifyPreview")(on ? "1" : "0"))),
+      group(t("Kept on this computer"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), keep),
     ];
+  },
+  // Outlook's mail: on with the same account; then how long it is kept
+  mail: () => {
+    const rest = el("div");
+    const fill = () => {
+      if (!featureOn("mail")) return rest.replaceChildren();
+      rest.replaceChildren(group(t("Kept on this computer"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
+        storageBlock((s, draw) => [storeKind("mail", s.mail, s.keep, async (c) => (await saveKeep(s.keep, c), draw()))])));
+    };
+    fill();
+    return [
+      microsoftAccount(t("Outlook's mail, with the same Microsoft account.")),
+      group(t("E-mail"), null, featureToggle("mail", t("Show e-mail"), t("Your Outlook folders and your saved e-mails, in a block of their own under the chats."), () => {
+        if (typeof loadMailSaved === "function") loadMailSaved();
+        fill();
+      })),
+      rest,
+    ];
+  },
+  // Outlook's calendar: the pane and its reminders
+  agenda: () => [
+    microsoftAccount(t("Outlook's calendar, with the same Microsoft account.")),
+    group(t("Calendar"), null,
+      toggle(t("Show the calendar on the right"), t("Your agenda from Outlook, next to the chat"), agenda.open, (on) => setAgenda(on))),
+    group(t("Notifications"), null,
+      toggle(t("Meeting reminders"), t("At the reminder time Outlook has for each meeting"), PREF.get("notifyMeetings", "1") === "1", (on) => {
+        PREF.set("notifyMeetings", on ? "1" : "0");
+        sendNotifyPrefs();
+      })),
+  ],
+  // Jira and GitHub: each its accounts first; its lists once there is one
+  tasks: () => {
+    const jira = el("div");
+    const github = el("div");
+    const draw = async () => {
+      const acc = await readAccounts();
+      const jl = el("div", "acct-list");
+      jl.append(...acc.jira.map((a) => acctLine("kanban", a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }), draw)));
+      const gl = el("div", "acct-list");
+      gl.append(...acc.github.map((a) => acctLine("github-logo", a.login, a.from === "gh" ? t("no token: the gh program's login") : t("token"), a.from === "token" ? () => invoke("work_remove_github", { login: a.login }) : null, draw)));
+      jira.replaceChildren(group(t("Jira"), t("Lists of issues from a JQL filter. One account per site and e-mail, each with an API token."),
+        ...(acc.jira.length ? [jl, featureToggle("jira", t("Show Jira lists"))] : [el("p", "hint", t("No Jira account yet."))]),
+        addButton(t("Add a Jira account"), () => addJiraAccount(draw))));
+      github.replaceChildren(group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one."),
+        ...(acc.github.length ? [gl, featureToggle("github", t("Show GitHub lists"))] : [el("p", "hint", t("No GitHub account yet."))]),
+        addButton(t("Add a GitHub account"), () => addGithubAccount(draw))));
+    };
+    jira.appendChild(el("p", "hint", t("Loading…")));
+    draw();
+    return [jira, github];
+  },
+  // Claude: how it answers (an API key, or the claude program's login);
+  // its features once it can
+  ai: () => {
+    const box = el("div");
+    const draw = async () => {
+      const acc = await readAccounts();
+      const how = el("div", "acct-list");
+      how.appendChild(acc.claude_key
+        ? acctLine("sparkle", t("Anthropic API key"), t("set"), () => invoke("work_set_claude", { key: "" }), draw)
+        : el("p", "hint", acc.claude_found ? t("No API key: Claude runs with the claude program's own login.") : t("No API key, and the claude program isn't installed: Claude's features won't answer.")));
+      const can = acc.claude_key || acc.claude_found;
+      box.replaceChildren(
+        group("Claude", t("Summaries, rewrites and questions about messages and e-mails."), how, addButton(t("Set an API key"), () => addClaudeKey(draw))),
+        ...(can ? [group(t("Features"), null, featureToggle("claude", t("Show Claude's features"), t("Ask Claude on messages and e-mails, summaries, rewrites in the box, and the Agents view.")))] : []),
+      );
+    };
+    box.appendChild(el("p", "hint", t("Loading…")));
+    draw();
+    return [box];
   },
   keys: () => {
     const rows = [
@@ -232,6 +438,7 @@ const SECTION_BODY = {
       ["Alt+↑ / Alt+↓", t("Previous or next chat")], ["Ctrl+Alt+G", t("Go to a chat")],
       ["Enter", t("Send")], ["Shift+Enter", t("New line")], ["↑", t("Edit your last message")],
       ["Ctrl+B / I / U", t("Bold, italic, underline")], ["Esc", t("Close, or cancel the reply")],
+      ["Ctrl+T", t("Ask Claude about the last message")],
       ["Ctrl+= / Ctrl+- / Ctrl+0", t("Zoom")], ["Ctrl+,", t("Settings")],
     ];
     const tbl = el("table", "keys");
@@ -243,151 +450,6 @@ const SECTION_BODY = {
       tbl.appendChild(tr);
     }
     return [group(t("Keyboard shortcuts"), null, tbl)];
-  },
-  // every service the app reaches, each with its accounts (tokens, as many
-  // as you have) and a switch to turn what it adds on or off
-  accounts: () => {
-    const jira = el("div", "acct-list");
-    const github = el("div", "acct-list");
-    const claude = el("div", "acct-list");
-    const line = (ic, label, detail, remove) => {
-      const row = el("div", "acct-row");
-      row.append(icon(ic), el("span", "acct-name", label), el("span", "hint", detail));
-      if (remove) {
-        const x = el("button", "btn small", t("Remove"));
-        x.addEventListener("click", () => confirmDialog(t("Remove the account {0}?", { 0: label }), t("Remove"), async () => {
-          try {
-            await remove();
-          } catch (e) {
-            return toast(t("Couldn't: {0}", { 0: e }));
-          }
-          draw();
-          if (typeof loadWork === "function") loadWork();
-        }));
-        row.appendChild(x);
-      }
-      return row;
-    };
-    const draw = async () => {
-      const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [], claude_key: false, claude_found: false }));
-      jira.replaceChildren(...acc.jira.map((a) => line("kanban", a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }))));
-      if (!acc.jira.length) jira.appendChild(el("p", "hint", t("No Jira account yet.")));
-      github.replaceChildren(...acc.github.map((a) => line("github-logo", a.login, a.from === "gh" ? t("no token: the gh program's login") : t("token"), a.from === "token" ? () => invoke("work_remove_github", { login: a.login }) : null)));
-      if (!acc.github.length) github.appendChild(el("p", "hint", t("No GitHub account yet.")));
-      claude.replaceChildren(acc.claude_key
-        ? line("sparkle", t("Anthropic API key"), t("set"), () => invoke("work_set_claude", { key: "" }))
-        : el("p", "hint", acc.claude_found ? t("No API key: Claude runs with the claude program's own login.") : t("No API key, and the claude program isn't installed: Claude's features won't answer.")));
-    };
-    draw();
-    const add = (label, run) => {
-      const b = el("button", "btn", label);
-      b.addEventListener("click", () => run(draw));
-      return b;
-    };
-    // a service's switch: what it adds comes and goes at once
-    const feature = (f, label, hint, after) => toggle(label, hint, featureOn(f), (on) => {
-      localStorage.setItem("feature:" + f, on ? "1" : "0");
-      document.body.classList.toggle("no-claude", !featureOn("claude"));
-      drawChats();
-      if (typeof drawTasks === "function") drawTasks();
-      if (after) after(on);
-    });
-    // Teams: the account you signed in with (its sign-out is on your picture's menu)
-    const me = el("div", "acct-list");
-    me.appendChild(line("microsoft-teams-logo", window.__TTUYRMSH_MYNAME__ || "", [(typeof myCard !== "undefined" && myCard && myCard.email) || "", (typeof myCard !== "undefined" && myCard && myCard.company) || ""].filter(Boolean).join(" · ")));
-    const view = el("button", "btn", t("View account"));
-    view.addEventListener("click", () => invoke("open_url", { url: "https://myaccount.microsoft.com/" }).catch(() => {}));
-    return [
-      group(t("Microsoft Teams"), t("Chats, calls and the calendar. The sign-in is your Microsoft account's."), me, view),
-      group(t("E-mail (Outlook)"), t("With the same Microsoft account."),
-        feature("mail", t("Show e-mail"), t("Your Outlook folders and your saved e-mails, in a block of their own under the chats."), () => typeof loadMailSaved === "function" && loadMailSaved())),
-      group(t("Jira"), t("Lists of issues from a JQL filter. One account per site and e-mail, each with an API token."),
-        feature("jira", t("Show Jira lists")), jira, add(t("Add a Jira account"), addJiraAccount)),
-      group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one."),
-        feature("github", t("Show GitHub lists")), github, add(t("Add a GitHub account"), addGithubAccount)),
-      group(t("Claude"), t("Summaries, rewrites and questions about messages and e-mails."),
-        feature("claude", t("Show Claude's features")), claude, add(t("Set an API key"), addClaudeKey)),
-    ];
-  },
-  // what this computer keeps, how long, and the room it takes
-  storage: () => {
-    const size = storeSize;
-    const KINDS = { chats: t("Chats"), mail: t("E-mail"), calendar: t("Calendar"), other: t("Other"), free: t("Dropped, to give back") };
-    const bar = el("div", "store-bar");
-    const legend = el("div", "store-legend");
-    const total = el("p", "store-total", t("Loading…"));
-    const browser = el("div", "acct-list");
-    const chatBox = el("div", "store-kind");
-    const mailBox = el("div", "store-kind");
-    const history = el("div");
-    let keep = null;
-    const draw = async () => {
-      let s;
-      try {
-        s = await invoke("storage");
-      } catch (e) {
-        return (total.textContent = t("Couldn't read them: {0}", { 0: e }));
-      }
-      keep = s.keep;
-      history.replaceChildren(toggle(t("Read every chat's history in the background"), t("So that search finds old messages and chats open at once: a page every few seconds, while you don't type."), keep.history, (on) => save({ history: on })));
-      const sum = s.parts.reduce((n, [, b]) => n + b, 0) || 1;
-      total.textContent = t("The cache takes {0} on the disk.", { 0: size(s.file) });
-      bar.replaceChildren(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => Object.assign(el("span", "sb-" + k), { title: `${KINDS[k]}: ${size(b)}`, style: `flex: ${b / sum}` })));
-      legend.replaceChildren(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => {
-        const it = el("span", "sl");
-        it.append(el("i", "sb-" + k), el("span", null, KINDS[k]), el("b", null, size(b)));
-        return it;
-      }));
-      const row = el("div", "acct-row");
-      row.append(icon("globe"), el("span", "acct-name", t("The browser of the login")), el("span", "hint", t("{0}, of which {1} are Teams web's caches", { 0: size(s.browser), 1: size(s.browser_cache) })));
-      if (s.browser_cache > 0) {
-        const b = el("button", "btn small", t("Empty its caches"));
-        b.title = t("You stay signed in: only Teams web's offline copy goes, and comes back when it opens there.");
-        b.addEventListener("click", async () => {
-          try {
-            toast(t("Gave back {0}", { 0: size(await invoke("storage_clear_browser")) }));
-          } catch (e) {
-            toast(t("Couldn't: {0}", { 0: e }));
-          }
-          draw();
-        });
-        row.appendChild(b);
-      }
-      const pics = el("div", "acct-row");
-      pics.append(icon("smiley"), el("span", "acct-name", t("People's photos and emoji")), el("span", "hint", size(s.pictures)));
-      browser.replaceChildren(row, pics);
-      chatBox.replaceChildren(storeKind("chats", s.chats, keep, (c) => save(c), keep.history));
-      mailBox.replaceChildren(storeKind("mail", s.mail, keep, (c) => save(c)));
-    };
-    const save = async (change) => {
-      if (!keep) return;
-      keep = { ...keep, ...change };
-      try {
-        const p = await invoke("storage_keep", { keep });
-        if (p.messages || p.mails) toast(t("Dropped {0} messages and {1} e-mails from this computer", { 0: p.messages.toLocaleString(LANG), 1: p.mails.toLocaleString(LANG) }));
-      } catch (e) {
-        toast(t("Couldn't: {0}", { 0: e }));
-      }
-      if ("mail_days" in change && typeof loadFolders === "function") loadFolders();
-      draw();
-    };
-    const compact = el("button", "btn", t("Give the room back to the disk"));
-    compact.addEventListener("click", async () => {
-      compact.disabled = true;
-      try {
-        toast(t("Gave back {0}", { 0: size(await invoke("storage_compact")) }));
-      } catch (e) {
-        toast(t("Couldn't: {0}", { 0: e }));
-      }
-      compact.disabled = false;
-      draw();
-    });
-    draw();
-    return [
-      group(t("On this computer"), t("A copy of what you see, so the app opens at once and search works offline. Everything here can be read again from Microsoft's services."), total, bar, legend, compact, browser),
-      group(t("Chats"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), chatBox, history),
-      group(t("E-mail"), t("Older e-mails leave this computer and its list; they stay in Outlook."), mailBox),
-    ];
   },
   about: () => {
     const v = el("p", null, "…");

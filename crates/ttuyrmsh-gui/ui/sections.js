@@ -25,7 +25,7 @@ async function sectionDialog(what) {
     accounts = what.source === "jira" ? acc.jira.map((a) => [a.key, `${a.email} · ${a.site.replace(/^https?:\/\//, "")}`]) : acc.github.map((a) => [a.login, a.login]);
     if (!accounts.length) {
       toast(what.source === "jira" ? t("Add a Jira account first") : t("Add a GitHub account first"));
-      return openSettings("accounts");
+      return openSettings("tasks");
     }
   }
   const yours = what.kind === "chat" && what.sec.kind !== "recent";
