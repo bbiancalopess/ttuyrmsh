@@ -343,8 +343,22 @@ impl From<Person> for mail::Address {
     }
 }
 
-/// A thread, oldest first; what was unread is marked read (as opening it
-/// in Outlook does).
+/// Does `what` in Outlook, then read or unread in the disk cache too: the
+/// list is read from it, and a folder's changes can take a while to come.
+async fn change(h: &AppHandle, http: &ttuyrmsh_core::reqwest::Client, t: &str, ids: &[String], what: &mail::Act) -> Result<(), String> {
+    mail::act(http, t, ids, what).await.map_err(err)?;
+    if let mail::Act::Read(read) = what {
+        let app = h.state::<App>();
+        for id in ids {
+            // done in Outlook already: the next changes bring it here
+            if let Err(e) = app.cache.set_mail_read(id, *read) {
+                eprintln!("ttuyrmsh-gui: mail read, kept here: {e:#}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Something done to a thread in a folder: "read", "unread", "flag",
 /// "unflag", "delete", "archive" or "move" (`to`: a folder's id).
 #[tauri::command]
@@ -365,7 +379,7 @@ pub async fn mail_act(h: AppHandle, folder: String, conversation: String, act: S
     if what == mail::Act::Read(false) {
         ids.truncate(1);
     }
-    mail::act(&b.http, &t, &ids, &what).await.map_err(err)
+    change(&h, &b.http, &t, &ids, &what).await
 }
 
 /// Does `act` to one message: read, unread, flag, unflag, delete, or
@@ -386,7 +400,7 @@ pub async fn mail_message_act(h: AppHandle, id: String, act: String, at_ms: Opti
         other => return Err(format!("unknown: {other}")),
     };
     let (b, t) = token(&h).await?;
-    mail::act(&b.http, &t, &[id], &what).await.map_err(err)
+    change(&h, &b.http, &t, &[id], &what).await
 }
 
 /// Outlook's "Ignore conversation": it and what comes to it later go to
@@ -465,7 +479,7 @@ pub async fn mail_saved(h: AppHandle) -> Result<Vec<SavedMail>, String> {
 pub async fn mail_all_read(h: AppHandle, folder: String) -> Result<usize, String> {
     let (b, t) = token(&h).await?;
     let ids = mail::unread_in(&b.http, &t, &folder, 2000).await.map_err(err)?;
-    mail::act(&b.http, &t, &ids, &mail::Act::Read(true)).await.map_err(err)?;
+    change(&h, &b.http, &t, &ids, &mail::Act::Read(true)).await?;
     Ok(ids.len())
 }
 
@@ -550,6 +564,8 @@ fn mime_of(name: &str) -> String {
     .to_string()
 }
 
+/// A thread, oldest first; what was unread is marked read (as opening it
+/// in Outlook does).
 #[tauri::command]
 pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailRow>, String> {
     let (b, t) = token(&h).await?;
@@ -558,8 +574,8 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
     if !unread.is_empty() {
         let (http, t) = (b.http.clone(), t.clone());
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = mail::mark_read(&http, &t, &unread).await {
-                eprintln!("ttuyrmsh-gui: mail read: {e:#}");
+            if let Err(e) = change(&h, &http, &t, &unread, &mail::Act::Read(true)).await {
+                eprintln!("ttuyrmsh-gui: mail read: {e}");
             }
         });
     }

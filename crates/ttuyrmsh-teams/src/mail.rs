@@ -576,9 +576,16 @@ pub async fn changes(http: &Client, token: &str, folder: &str, state: Option<&st
         req["SyncState"] = json!(s);
     }
     let body = owa::call(http, token, "SyncFolderItems", req).await?;
-    let a = owa::first(&body, "reading a folder's changes")?;
-    let mut out = Changes { state: a["SyncState"].as_str().unwrap_or("").to_string(), done: a["IncludesLastItemInRange"].as_bool().unwrap_or(true), ..Default::default() };
-    for c in a["Changes"]["Changes"].as_array().into_iter().flatten() {
+    Ok(changes_from(owa::first(&body, "reading a folder's changes")?, folder))
+}
+
+/// A SyncFolderItems answer as [`Changes`].
+fn changes_from(a: &Value, folder: &str) -> Changes {
+    let found = a["Changes"]["Changes"].as_array().map_or(&[][..], Vec::as_slice);
+    // Outlook leaves the field out when there is more
+    let done = a["IncludesLastItemInRange"].as_bool().unwrap_or(false) || found.is_empty();
+    let mut out = Changes { state: a["SyncState"].as_str().unwrap_or("").to_string(), done, ..Default::default() };
+    for c in found {
         let id = |v: &Value| v["ItemId"]["Id"].as_str().map(graph_id);
         match c["ChangeType"].as_str().unwrap_or("") {
             "Delete" => out.gone.extend(id(c)),
@@ -587,7 +594,7 @@ pub async fn changes(http: &Client, token: &str, folder: &str, state: Option<&st
             _ => {}
         }
     }
-    Ok(out)
+    out
 }
 
 /// Messages with these words anywhere (sender, subject, text,
@@ -1482,6 +1489,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_all_read_only_when_outlook_says_so_or_has_no_more() {
+        let page = |changes: Value| json!({ "SyncState": "s", "Changes": { "Changes": changes } });
+        let read = json!([{ "ChangeType": "ReadFlagChange", "ItemId": { "Id": "A+B/C=" }, "IsRead": true }]);
+        // more to come: Outlook leaves IncludesLastItemInRange out
+        let more = changes_from(&page(read.clone()), "inbox");
+        assert_eq!(more.read, [("A-B_C=".to_string(), true)]);
+        assert!(!more.done);
+        let mut last = page(read);
+        last["IncludesLastItemInRange"] = json!(true);
+        assert!(changes_from(&last, "inbox").done);
+        // nothing changed: the end, said or not
+        assert!(changes_from(&page(json!([])), "inbox").done);
+    }
 
     #[test]
     fn a_thread_with_the_history_it_quotes_once() {
