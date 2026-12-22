@@ -41,39 +41,51 @@ web app's own traffic (as the mail calls were), never guessed.
 
 | Setting | Keep? | Where | API |
 |---|---|---|---|
-| Automatic replies (on, period, inside / outside text) | **yes, first** | E-mail | OWA service.svc GetUserOofSettings / SetUserOofSettings: probe the shape |
+| Automatic replies (on, period, inside / outside text) | **yes, first** | E-mail | read: GetMailboxAutoReplyConfiguration (`Options`: AutoReplyState 0/1/2, StartTime, EndTime, ExternalAudience 0/1/2, Internal/ExternalMessage); write: probe its Set… |
 | Signatures (list, default for new and replies) | yes (we have one) | E-mail | probe: Outlook's roaming signatures |
-| Categories (names, colours) | **yes** | E-mail and Agenda | probe: the master category list |
-| Rules (list, on/off, order, a new one: condition, action, exception) | **yes** | E-mail | probe: inbox rules |
-| Junk: standard / strict, safe and blocked senders | yes | E-mail | probe |
-| Focused inbox | later | E-mail | probe |
-| Conversation view (by conversation / not), newest on top | yes | E-mail | probe: user options |
-| Mark as read (at once / after N s / never) | yes | E-mail | probe: user options |
-| Read receipts (ask / always / never) | yes | E-mail | probe: user options |
-| After moving or deleting: next / previous / none | yes | E-mail | probe: user options |
+| Categories (names, colours) | **yes** | E-mail and Agenda | read: GetOwaUserConfiguration's MasterCategoryList (Name, Color preset 0–24, Id) |
+| Rules (list, on/off, order, a new one: condition, action, exception) | **yes** | E-mail | read: GetInboxRule (UseServerRulesLoader): Name, Enabled, Priority, Description |
+| Junk: standard / strict, safe and blocked senders | yes | E-mail | read: GetMailboxJunkEmailConfiguration |
+| Focused inbox | later | E-mail | read: UserOptions.IsFocusedInboxEnabled |
+| Conversation view (by conversation / not), newest on top | yes | E-mail | read: UserOptions.ConversationSortOrder |
+| Mark as read (at once / after N s / never) | yes | E-mail | read: UserOptions.PreviewMarkAsRead, MarkAsReadDelaytime |
+| Read receipts (ask / always / never) | yes | E-mail | read: UserOptions.ReadReceipt |
+| After moving or deleting: next / previous / none | yes | E-mail | read: UserOptions.NextSelection |
 | Always show Cc / From, default format and font | later | E-mail | probe |
 | Reply or reply all by default | yes | E-mail | probe |
-| Undo send (seconds) | yes, it is ours to do | E-mail | local (we hold the send) |
+| Undo send (seconds) | yes, it is ours to do | E-mail | Outlook's is UserOptions.MailSendUndoInterval; we hold the send ourselves |
 | Quick actions on hover (which ones) | yes | E-mail | probe (or local) |
 | Missing attachment warning | yes | E-mail | local check, Outlook's flag if there is one |
 | Templates, quick parts | later | E-mail | probe |
 | Storage per folder, empty a folder | yes, next to our own room | E-mail | probe: folder sizes |
 | Forwarding to another address | no (outward, risky) | | |
 | Retention policies (read only) | later, as a hint | E-mail | probe |
-| Calendar: first day of week, time scale, week numbers | yes | Agenda | probe: calendar options |
-| Default reminder, online meeting on every event | yes | Agenda | probe |
+| Calendar: first day of week, time scale, week numbers | yes | Agenda | read: GetMailboxCalendarConfiguration (WeekStartDay, TimeIncrement, ShowWeekNumbers) |
+| Default reminder, online meeting on every event | yes | Agenda | read: same (DefaultReminderTime, AddOnlineMeetingToAllEvents, DefaultMeetingDuration) |
 | Invites: delete after answering, auto-decline conflicts, show declined | yes | Agenda | probe |
-| Working hours and location per day | yes | Agenda | probe |
+| Working hours and location per day | yes | Agenda | read: same (WorkingHoursStartTime/EndTime in minutes, WorkDays bits from Sunday) |
 | Time zones (extra ones) | later | Agenda | probe |
 | Weather | no | | |
 | Events from e-mail, shared / published calendars, Bookings, other accounts | no | | |
 | People: first name or last name first | later | General | probe |
 | POP/IMAP, distribution groups, Copilot, search history, classic look | no | | |
 
+## How Outlook's settings are read
+
+`outlook_settings::read` (crates/ttuyrmsh-teams) asks five `service.svc`
+actions at once, as Outlook web does when its options open:
+GetOwaUserConfiguration (`{}`: UserOptions and MasterCategoryList),
+GetMailboxAutoReplyConfiguration, GetInboxRule,
+GetMailboxJunkEmailConfiguration and GetMailboxCalendarConfiguration.
+These take their fields beside the Header, not in a Body (`owa::ask`).
+Outlook answers them with a 500 (`x-owa-error: ExAssertException`) to a
+client without a browser's User-Agent: use `chatsvc::http_client()`.
+Settings shows them read only, under E-mail and Agenda.
+
 ## Order
 
 1. Read them before we write them: each "probe" first becomes a read
-   in the cache (shown, not yet editable).
+   (shown, not yet editable). Done for Outlook (above); Teams next.
 2. Automatic replies, categories, rules: the three people miss most when
    they live outside Outlook.
 3. The mail reading options (mark as read, conversation view, after a

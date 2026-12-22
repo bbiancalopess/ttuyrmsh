@@ -367,7 +367,7 @@ const SECTION_BODY = {
     const rest = el("div");
     const fill = () => {
       if (!featureOn("mail")) return rest.replaceChildren();
-      rest.replaceChildren(group(t("Kept on this computer"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
+      rest.replaceChildren(fromOutlook(outlookMailGroups), group(t("Kept on this computer"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
         storageBlock((s, draw) => [storeKind("mail", s.mail, s.keep, async (c) => (await saveKeep(s.keep, c), draw()))])));
     };
     fill();
@@ -385,6 +385,7 @@ const SECTION_BODY = {
     microsoftAccount(t("Outlook's calendar, with the same Microsoft account.")),
     group(t("Calendar"), null,
       toggle(t("Show the calendar on the right"), t("Your agenda from Outlook, next to the chat"), agenda.open, (on) => setAgenda(on))),
+    fromOutlook(outlookAgendaGroups),
     group(t("Notifications"), null,
       toggle(t("Meeting reminders"), t("At the reminder time Outlook has for each meeting"), PREF.get("notifyMeetings", "1") === "1", (on) => {
         PREF.set("notifyMeetings", on ? "1" : "0");
@@ -641,4 +642,110 @@ function storeChart(h, cut) {
     legend.appendChild(it);
   }
   return [wrap, axis, legend];
+}
+
+// ---- Outlook's own settings: read from Outlook, shown as they are there
+// (not changed here yet: docs/settings-sync.md). Read once a minute at most.
+let outlookRead = null;
+function outlookSettings() {
+  if (!outlookRead || Date.now() - outlookRead.at > 60e3) outlookRead = { at: Date.now(), got: invoke("outlook_settings").catch(() => null) };
+  return outlookRead.got;
+}
+
+// Outlook's category colours, preset 0–24
+const CATEGORY_COLORS = ["#e74856", "#f7630c", "#c19c00", "#fce100", "#16c60c", "#00b7c3", "#7a7574", "#0078d4", "#8764b8", "#c239b3", "#7e8c9a", "#4c5b6b", "#a19f9d", "#605e5c", "#3b3a39", "#a4262c", "#ca5010", "#8e562e", "#986f0b", "#0b6a0b", "#038387", "#5c7e10", "#004e8c", "#5c2e91", "#881798"];
+
+// a setting as Outlook has it: its name, its value on the right
+function readRow(label, value, hint) {
+  const row = el("div", "set-toggle set-read");
+  const txt = el("span");
+  txt.appendChild(el("span", null, label));
+  if (hint) txt.appendChild(el("span", "hint", hint));
+  row.append(txt, el("span", "set-state", value));
+  return row;
+}
+
+const onOff = (on) => (on ? t("On") : t("Off"));
+const plainOf = (html) => new DOMParser().parseFromString(html || "", "text/html").body.textContent.replace(/\s+/g, " ").trim();
+const whenOf = (ms) => dateText(new Date(ms), { day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
+
+// a block filled once Outlook answers; `draw(s)` gives its groups
+function fromOutlook(draw) {
+  const box = el("div", "set-outlook");
+  box.appendChild(el("p", "hint", t("Reading your settings from Outlook…")));
+  outlookSettings().then((s) => {
+    if (!s) return box.replaceChildren(el("p", "hint", t("Outlook did not answer; try again in a moment.")));
+    box.replaceChildren(...draw(s));
+  });
+  return box;
+}
+
+const OUTLOOK_HINT = () => t("As they are in Outlook: a change made there shows here. Changing them from here comes next.");
+const missing = () => el("p", "hint", t("Outlook did not give this one."));
+
+function outlookMailGroups(s) {
+  const a = s.auto_reply;
+  const auto = a
+    ? [
+        readRow(t("Sent"),
+          a.state === "on" ? t("Until you turn them off") : a.state === "scheduled" && a.start_ms && a.end_ms ? t("{0} to {1}", [whenOf(a.start_ms), whenOf(a.end_ms)]) : t("Off"),
+          a.state === "off" ? null : { all: t("Also to everyone outside your organization"), contacts: t("Outside your organization, only to your contacts"), none: t("Only inside your organization") }[a.outside]),
+      ]
+    : [missing()];
+  if (a && a.state !== "off" && plainOf(a.inside_html)) auto.push(el("p", "set-quote", plainOf(a.inside_html)));
+  const m = s.mail;
+  const reading = m
+    ? [
+        readRow(t("Mark as read"), m.mark_read === "never" ? t("Never by itself") : m.mark_read === "selection" ? t("When you move on to another") : m.mark_read_secs ? t("After {0} s open", [m.mark_read_secs]) : t("As soon as it opens")),
+        readRow(t("Read receipts asked of you"), { always: t("Always send"), never: t("Never send"), ask: t("Ask each time") }[m.read_receipts]),
+        readRow(t("Conversations"), m.newest_on_top ? t("Newest on top") : t("Oldest on top")),
+        readRow(t("After moving or deleting"), { next: t("Open the next"), previous: t("Open the previous"), list: t("Back to the list") }[m.after_move]),
+        readRow(t("Focused Inbox"), onOff(m.focused_inbox)),
+        readRow(t("Undo send"), m.undo_send_secs ? t("{0} s", [m.undo_send_secs]) : t("Off")),
+      ]
+    : [missing()];
+  const cats = el("div", "set-cats");
+  for (const c of s.categories || []) {
+    const chip = el("span", "set-cat", c.name);
+    chip.style.setProperty("--cat", CATEGORY_COLORS[c.color] || "var(--fg2)");
+    cats.appendChild(chip);
+  }
+  const rules = el("div", "set-rules");
+  for (const r of s.rules || []) {
+    const row = readRow(r.name, onOff(r.enabled));
+    if (r.description) row.title = r.description;
+    row.classList.toggle("off", !r.enabled);
+    rules.appendChild(row);
+  }
+  const j = s.junk;
+  return [
+    group(t("Automatic replies"), OUTLOOK_HINT(), ...auto),
+    group(t("Reading"), null, ...reading),
+    group(t("Categories"), s.categories ? (s.categories.length ? null : t("You have none.")) : null, s.categories ? cats : missing()),
+    group(t("Rules"), s.rules ? (s.rules.length ? t("In Outlook's order; hover one to see what it does.") : t("You have none.")) : null, s.rules ? rules : missing()),
+    group(t("Junk e-mail"), null, ...(j
+      ? [readRow(t("Junk filter"), onOff(j.enabled), j.trusted_only ? t("Only your safe senders reach the inbox") : null),
+         readRow(t("Safe senders and domains"), String(j.safe_senders)),
+         readRow(t("Blocked senders and domains"), String(j.blocked_senders))]
+      : [missing()])),
+  ];
+}
+
+function outlookAgendaGroups(s) {
+  const c = s.calendar;
+  if (!c) return [group(t("In Outlook"), OUTLOOK_HINT(), missing())];
+  const hhmm = (min) => dateText(new Date(2000, 0, 1, Math.floor(min / 60), min % 60), { hour: HOUR, minute: "2-digit" });
+  const day = (i, shape) => dateText(new Date(2000, 0, 2 + i), { weekday: shape });
+  const days = [0, 1, 2, 3, 4, 5, 6].filter((i) => c.work_days & (1 << i));
+  const run = days.length > 2 && days.every((d, k) => k === 0 || d === days[k - 1] + 1);
+  return [
+    group(t("In Outlook"), OUTLOOK_HINT(),
+      readRow(t("Meetings last"), t("{0} min", [c.meeting_minutes])),
+      readRow(t("Reminder"), c.reminders ? t("{0} min before", [c.reminder_minutes]) : t("Off")),
+      readRow(t("Teams meeting in every event"), onOff(c.online_meeting_always)),
+      readRow(t("Working hours"), `${hhmm(c.work_start)} – ${hhmm(c.work_end)}`, run ? `${day(days[0], "long")} – ${day(days.at(-1), "long")}` : days.map((d) => day(d, "short")).join(", ")),
+      readRow(t("Week starts on"), day(c.week_start, "long")),
+      readRow(t("Week numbers"), onOff(c.show_week_numbers)),
+      readRow(t("Events from e-mail"), onOff(c.events_from_email), t("Flights, hotels and bookings Outlook finds in your mail"))),
+  ];
 }

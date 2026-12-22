@@ -34,6 +34,13 @@ async fn token(h: &AppHandle) -> Result<(std::sync::Arc<crate::live::Backend>, S
     Ok((b, t))
 }
 
+/// Your Outlook settings, as Outlook has them (shown, not yet changed here).
+#[tauri::command]
+pub async fn outlook_settings(h: AppHandle) -> Result<ttuyrmsh_core::outlook_settings::OutlookSettings, String> {
+    let (b, t) = token(&h).await?;
+    Ok(ttuyrmsh_core::outlook_settings::read(&b.http, &t).await)
+}
+
 fn me() -> &'static str {
     ME.get().map_or("", String::as_str)
 }

@@ -33,6 +33,7 @@ pub mod code;
 pub mod directory;
 pub mod feed;
 pub mod graph;
+pub mod outlook_settings;
 pub mod owa;
 pub mod group_picture;
 pub mod html;

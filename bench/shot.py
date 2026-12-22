@@ -272,6 +272,22 @@ MOCK = """
         { incoming: true, state: "accepted", group: true, name: "Weekly sync", mri: null, thread: "19:meeting_x@thread.v2", start_ms: Date.now() - 3 * 864e5, seconds: 2710 },
       ];
       // a search: the week's events again, and the same some months back
+      case "outlook_settings": {
+        const day = 864e5, start = new Date(); start.setHours(8, 0, 0, 0);
+        return {
+          auto_reply: { state: "scheduled", start_ms: +start + 13 * day, end_ms: +start + 17 * day + 10 * 3600e3, outside: "contacts", inside_html: "<p>Estou de férias até dia 8. Para urgências, fale com a Bia.</p>", outside_html: "" },
+          mail: { mark_read: "shown", mark_read_secs: 0, read_receipts: "never", newest_on_top: true, after_move: "next", focused_inbox: true, undo_send_secs: 10, empty_deleted_on_exit: false },
+          categories: [["Lume", 7], ["Projeto Mia", 4], ["Urgente", 0], ["Financeiro", 3], ["Leitura", 8], ["Sem cor", -1]].map(([name, color]) => ({ name, color })),
+          rules: [
+            { name: "Avisos do sistema", enabled: true, description: "Se a mensagem: vier de avisos@example.com\\nFaça o seguinte: mover a mensagem para a pasta 'Alertas'" },
+            { name: "Projeto Lume", enabled: true, description: "Se a mensagem: incluir 'Lume' no assunto\\nFaça o seguinte: atribuir a categoria 'Lume'" },
+            { name: "Boletins", enabled: false, description: "Se a mensagem: vier de boletim@example.com\\nFaça o seguinte: marcar como lida" },
+          ],
+          junk: { enabled: true, trusted_only: false, contacts_trusted: false, safe_senders: 12, blocked_senders: 1 },
+          calendar: { meeting_minutes: 30, reminder_minutes: 15, reminders: true, online_meeting_always: false, week_start: 0, work_start: 480, work_end: 1080, work_days: 62, show_week_numbers: false, events_from_email: true },
+          errors: [],
+        };
+      }
       case "agenda_find": {
         const now = Date.now();
         const week = await invoke("agenda", { fromMs: now - 3 * 864e5, toMs: now + 11 * 864e5 });

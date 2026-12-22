@@ -858,6 +858,7 @@ fn main() {
             panels::delete_event,
             panels::create_meeting,
             mail::mail_folders,
+            mail::outlook_settings,
             mail::mail_threads,
             mail::mail_thread,
             mail::mail_act,

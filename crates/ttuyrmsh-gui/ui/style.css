@@ -1824,3 +1824,12 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .store-chart { margin-top: 18px; }
 /* the agenda's finds: what is coming, what was */
 .ag-found { margin: 14px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fg2); }
+/* settings as Outlook has them: shown, not changed here (yet) */
+.set-outlook > .hint { margin: 12px 0 0; }
+.set-read { cursor: default; }
+.set-read.off > span:first-child { color: var(--fg2); }
+.set-rules { display: flex; flex-direction: column; }
+.set-quote { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--fg2); font-size: 12px; white-space: pre-wrap; }
+.set-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.set-cat { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
+.set-cat::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--cat); }

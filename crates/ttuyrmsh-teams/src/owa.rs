@@ -61,6 +61,22 @@ pub async fn call(http: &Client, token: &str, action: &str, body: Value) -> Resu
     Ok(v["Body"].clone())
 }
 
+/// One of the options' actions (GetInboxRule, GetMailboxAutoReplyConfiguration…):
+/// these take their fields beside the Header, not in a Body, and answer
+/// whole, saying `WasSuccessful`. `req`: the fields; `{}` for none.
+/// Outlook fails these (ExAssertException) for a client without a
+/// browser's User-Agent: `http` must be [`crate::chatsvc::http_client`]'s.
+pub async fn ask(http: &Client, token: &str, action: &str, mut req: Value) -> Result<Value> {
+    if req.as_object().is_some_and(|o| !o.is_empty()) {
+        req["Header"] = header();
+    }
+    let v = post(http, token, &format!("{SERVICE}?action={action}&app=Mail"), Some(action), &req).await?;
+    if v["WasSuccessful"] == false {
+        bail!("{action}: {} {}", v["ErrorCode"], v["ErrorMessage"].as_str().unwrap_or(""));
+    }
+    Ok(v)
+}
+
 /// The answers of an action (one an item asked), the first error said.
 pub fn answers<'a>(body: &'a Value, action: &str) -> Result<Vec<&'a Value>> {
     let items: Vec<&Value> = body["ResponseMessages"]["Items"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
