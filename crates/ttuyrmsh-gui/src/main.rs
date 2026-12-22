@@ -982,6 +982,16 @@ fn main() {
                 .on_navigation(|u| matches!(u.scheme(), "tauri") || u.host_str() == Some("tauri.localhost"))
                 .build()?;
             mark("window built", None);
+            // a click on a desktop notification brings the window forward (Linux)
+            let h = a.handle().clone();
+            ttuyrmsh_core::notify::set_on_activate(move || {
+                use tauri::Manager;
+                if let Some(w) = h.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            });
             live::start(a.handle().clone());
             mail::start(a.handle().clone());
             storage::start(a.handle().clone());
