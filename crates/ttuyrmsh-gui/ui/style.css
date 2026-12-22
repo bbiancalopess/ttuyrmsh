@@ -1805,3 +1805,5 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .store-max { position: absolute; right: 0; top: -16px; font-size: 11px; color: var(--fg2); }
 .store-cutlabel { position: absolute; top: -16px; transform: translateX(-50%); font-size: 11px; color: var(--fg); background: var(--bg); padding: 0 4px; }
 .store-chart { margin-top: 18px; }
+/* the agenda's finds: what is coming, what was */
+.ag-found { margin: 14px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fg2); }

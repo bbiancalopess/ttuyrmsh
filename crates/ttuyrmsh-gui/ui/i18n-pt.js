@@ -894,4 +894,8 @@ DICT.pt = {
   "Features": "Recursos",
   "Ask Claude on messages and e-mails, summaries, rewrites in the box, and the Agents view.": "Perguntar ao Claude em mensagens e e-mails, resumos, reescrita na caixa e a exibição Agentes.",
   "Ask Claude about the last message": "Perguntar ao Claude sobre a última mensagem",
+  "Searching your calendar…": "Procurando na sua agenda…",
+  "Nothing found from a year ago to six months ahead": "Nada encontrado de um ano atrás até seis meses à frente",
+  "Coming": "Próximos",
+  "Before": "Anteriores",
 };

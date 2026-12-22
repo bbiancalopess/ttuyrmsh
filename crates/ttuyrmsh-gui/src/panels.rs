@@ -340,29 +340,40 @@ pub async fn agenda(h: AppHandle, from_ms: i64, to_ms: i64) -> Result<Vec<EventR
         // offline: what the cache has
         Err(_) => app.cache.events(from_ms, to_ms).map_err(err)?.iter().filter_map(calendar::Event::from_graph).collect::<Vec<_>>(),
     };
-    Ok(found
-        .into_iter()
-        .map(|e| EventRow {
-            start_ms: e.start.timestamp_millis(),
-            end_ms: e.end.timestamp_millis(),
-            response: response_name(e.response),
-            id: e.id,
-            subject: e.subject,
-            all_day: e.all_day,
-            cancelled: e.cancelled,
-            show_as: e.show_as,
-            organizer: e.organizer,
-            location: e.location,
-            join_url: e.join_url,
-            chat: e.chat,
-            web_link: e.web_link,
-            attendees: e.attendees,
-            people: e.people,
-            guests: e.guests.into_iter().map(|g| (g.name, g.email, g.response)).collect(),
-            recurring: e.recurring,
-            preview: e.preview,
-        })
-        .collect())
+    Ok(found.into_iter().map(event_row).collect())
+}
+
+fn event_row(e: calendar::Event) -> EventRow {
+    EventRow {
+        start_ms: e.start.timestamp_millis(),
+        end_ms: e.end.timestamp_millis(),
+        response: response_name(e.response),
+        id: e.id,
+        subject: e.subject,
+        all_day: e.all_day,
+        cancelled: e.cancelled,
+        show_as: e.show_as,
+        organizer: e.organizer,
+        location: e.location,
+        join_url: e.join_url,
+        chat: e.chat,
+        web_link: e.web_link,
+        attendees: e.attendees,
+        people: e.people,
+        guests: e.guests.into_iter().map(|g| (g.name, g.email, g.response)).collect(),
+        recurring: e.recurring,
+        preview: e.preview,
+    }
+}
+
+/// Your events with `words` in their subject, place or organizer, from a
+/// year back to half a year ahead, by start (Outlook's; not kept).
+#[tauri::command]
+pub async fn agenda_find(h: AppHandle, words: String) -> Result<Vec<EventRow>, String> {
+    let (b, token) = token_of(&h, calendar::RESOURCE).await?;
+    let now = Utc::now();
+    let found = calendar::find(&b.http, &token, &words, now - chrono::Duration::days(365), now + chrono::Duration::days(183)).await.map_err(err)?;
+    Ok(found.into_iter().map(|(e, _)| event_row(e)).collect())
 }
 
 /// Accept, tentative or decline, with an optional message to the organizer.

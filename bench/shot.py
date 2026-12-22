@@ -257,6 +257,14 @@ MOCK = """
         { incoming: false, state: "accepted", group: false, name: "Ana Souza", mri: "8:orgid:1", thread: null, start_ms: Date.now() - 864e5, seconds: 754 },
         { incoming: true, state: "accepted", group: true, name: "Weekly sync", mri: null, thread: "19:meeting_x@thread.v2", start_ms: Date.now() - 3 * 864e5, seconds: 2710 },
       ];
+      // a search: the week's events again, and the same some months back
+      case "agenda_find": {
+        const now = Date.now();
+        const week = await invoke("agenda", { fromMs: now - 3 * 864e5, toMs: now + 11 * 864e5 });
+        const ago = week.map((e) => ({ ...e, id: e.id + "-old", start_ms: e.start_ms - 120 * 864e5, end_ms: e.end_ms - 120 * 864e5 }));
+        const w = a.words.toLowerCase();
+        return [...week, ...ago].filter((e) => [e.subject, e.location, e.organizer].some((x) => x && String(x).toLowerCase().includes(w)));
+      }
       case "agenda": {
         const today = new Date(); today.setHours(0, 0, 0, 0);
         const off = Math.round((today.getTime() - a.fromMs) / 864e5);

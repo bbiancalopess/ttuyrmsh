@@ -19,7 +19,73 @@ const agenda = {
   // what the list leaves out (chips under its search box), and words to find
   hide: {}, // {declined, cancelled, notTeams}: chips under the search box
   find: null, // null: no search box
+  found: null, // the words' search in Outlook: {words, events (null: on its way), error}
 };
+
+// the list: the days from the one chosen, or, while words are searched,
+// what Outlook found for them
+function drawList(list) {
+  if (agenda.find && agenda.found) return drawFound(list);
+  list.more = drawDays;
+  drawDays(list);
+}
+
+// a search's finds from a year back to half a year ahead: what is coming
+// first, soonest first; then what was, the latest first
+function drawFound(list) {
+  list.more = () => {};
+  const f = agenda.found;
+  if (!f.events) return list.appendChild(el("p", "nothing", f.error ? t("Couldn't read the calendar: {e}", { e: f.error }) : t("Searching your calendar…")));
+  const evs = f.events.filter(agendaShows);
+  if (!evs.length) return list.appendChild(el("p", "nothing", t("Nothing found from a year ago to six months ahead")));
+  const now = Date.now();
+  const part = (title, items) => {
+    if (!items.length) return;
+    list.appendChild(el("div", "ag-found", title));
+    let day = null;
+    for (const ev of items) {
+      const d = evDay(ev);
+      if (+d !== day) {
+        day = +d;
+        const head = el("div", "ag-date");
+        head.append(el("b", null, dateText(d, { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric", weekday: "short" })));
+        list.appendChild(head);
+      }
+      list.appendChild(eventLine(ev));
+    }
+  };
+  part(t("Coming"), evs.filter((e) => e.end_ms > now).sort((a, b) => a.start_ms - b.start_ms));
+  part(t("Before"), evs.filter((e) => e.end_ms <= now).sort((a, b) => b.start_ms - a.start_ms));
+}
+
+// the words searched in Outlook, a moment after you stop typing
+let findTimer = null;
+function findInCalendar(words) {
+  clearTimeout(findTimer);
+  words = words.trim();
+  if (words.length < 2) {
+    agenda.found = null;
+    return;
+  }
+  findTimer = setTimeout(async () => {
+    agenda.found = { words, events: null };
+    redrawList();
+    try {
+      const events = await invoke("agenda_find", { words });
+      if (agenda.found && agenda.found.words === words) agenda.found.events = events;
+    } catch (e) {
+      if (agenda.found && agenda.found.words === words) agenda.found.error = String(e);
+    }
+    redrawList();
+  }, 400);
+}
+
+function redrawList() {
+  const list = $("ag-list");
+  if (!list) return;
+  list.replaceChildren();
+  drawList(list);
+}
 
 // an event the list shows, by the filter and the words
 function agendaShows(e) {
@@ -270,7 +336,7 @@ function drawAgenda() {
   ], e.currentTarget));
   const find = btn("magnifying-glass", t("Find in the calendar"), () => {
     agenda.find = agenda.find === null ? "" : null;
-    if (agenda.find === null) agenda.hide = {}; // closing it takes its chips away
+    if (agenda.find === null) (agenda.hide = {}), (agenda.found = null); // closing it takes its chips and finds away
     drawAgenda();
   });
   find.classList.toggle("on", agenda.find !== null);
@@ -285,17 +351,15 @@ function drawAgenda() {
     input.value = agenda.find;
     input.addEventListener("input", () => {
       agenda.find = input.value;
-      const list = $("ag-list");
-      if (list) {
-        list.replaceChildren();
-        drawDays(list);
-      }
+      findInCalendar(input.value);
+      redrawList();
     });
     input.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
       agenda.find = null;
       agenda.hide = {};
+      agenda.found = null;
       drawAgenda();
     });
     const chips = el("div", "chips pane-chips");
@@ -304,11 +368,7 @@ function drawAgenda() {
       b.addEventListener("click", () => {
         agenda.hide[k] = !agenda.hide[k];
         b.classList.toggle("on", agenda.hide[k]);
-        const list = $("ag-list");
-        if (list) {
-          list.replaceChildren();
-          drawDays(list);
-        }
+        redrawList();
       });
       chips.appendChild(b);
     }
@@ -332,7 +392,7 @@ function drawAgenda() {
   list.more = drawDays;
   if (agenda.loading && !agenda.events.length) list.appendChild(el("p", "nothing", t("Loading…")));
   else if (agenda.error && !agenda.events.length) list.appendChild(el("p", "nothing", t("Couldn't read the calendar: {e}", { e: agenda.error })));
-  else drawDays(list);
+  else drawList(list);
   const back = el("button", "ag-today", "↑ " + t("Today"));
   back.id = "ag-today";
   back.hidden = true;

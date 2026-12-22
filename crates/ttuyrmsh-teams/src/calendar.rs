@@ -184,6 +184,55 @@ pub fn meeting_chat(join_url: &str) -> Option<String> {
 /// occurrences. Outlook web's calendar view, then each event's people and
 /// Teams link (from the invitation), fifty at a time.
 pub async fn events(http: &Client, token: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<(Event, Value)>> {
+    let items = view(http, token, from, to).await?;
+    with_people(http, token, &items).await
+}
+
+/// The events of `[from, to)` whose subject, place or organizer has
+/// `words` (case and accents aside), by start: the calendar view a quarter
+/// at a time, and the people of those found only.
+pub async fn find(http: &Client, token: &str, words: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<(Event, Value)>> {
+    let want = fold(words.trim());
+    if want.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    let mut at = from;
+    while at < to {
+        let end = (at + chrono::Duration::days(91)).min(to);
+        for i in view(http, token, at, end).await? {
+            let has = |v: &Value| v.as_str().is_some_and(|s| fold(s).contains(&want));
+            if has(&i["Subject"]) || has(&i["Location"]["DisplayName"]) || has(&i["Organizer"]["Mailbox"]["Name"]) {
+                found.push(i);
+            }
+        }
+        at = end;
+    }
+    // an occurrence seen in two quarters (one that runs across): once
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|i| seen.insert(i["ItemId"]["Id"].as_str().unwrap_or("").to_string()));
+    with_people(http, token, &found).await
+}
+
+/// Lower case without accents, for finding ("Reunião" ~ "reuniao").
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+/// Outlook web's calendar view of `[from, to)`: its items as they come.
+async fn view(http: &Client, token: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<Value>> {
     let fmt = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let body = owa::call(
         http,
@@ -198,7 +247,12 @@ pub async fn events(http: &Client, token: &str, from: DateTime<Utc>, to: DateTim
     )
     .await
     .context("reading the calendar")?;
-    let items = owa::first(&body, "reading the calendar")?["Items"].as_array().cloned().unwrap_or_default();
+    Ok(owa::first(&body, "reading the calendar")?["Items"].as_array().cloned().unwrap_or_default())
+}
+
+/// Calendar items as events, each with its people and Teams link (from the
+/// invitation, fifty at a time), by start.
+async fn with_people(http: &Client, token: &str, items: &[Value]) -> Result<Vec<(Event, Value)>> {
     // each one's people and Teams link
     let mut more: std::collections::HashMap<String, Value> = std::collections::HashMap::new();
     for chunk in items.chunks(50) {
@@ -459,5 +513,10 @@ mod tests {
         let day = json!({ "ItemId": { "Id": "x" }, "Subject": "Férias", "Start": "2026-12-23T00:00:00-03:00", "End": "2026-12-24T00:00:00-03:00", "IsAllDayEvent": true });
         let e = Event::from_graph(&graph_shape(&day, &Value::Null)).unwrap();
         assert_eq!(e.day().to_string(), "2026-12-23");
+    }
+
+    #[test]
+    fn finding_ignores_case_and_accents() {
+        assert_eq!(super::fold("Reunião DAYOFF Ação"), "reuniao dayoff acao");
     }
 }

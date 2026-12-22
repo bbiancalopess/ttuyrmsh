@@ -853,6 +853,7 @@ fn main() {
             panels::scheduled_edit,
             panels::chat_with,
             panels::agenda,
+            panels::agenda_find,
             panels::respond,
             panels::delete_event,
             panels::create_meeting,
