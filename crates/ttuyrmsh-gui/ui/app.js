@@ -528,6 +528,7 @@ async function saveOrder(keys) {
   secOrder = keys;
   localStorage.setItem("sectionOrder", JSON.stringify(keys));
   drawChats();
+  if (typeof drawTasks === "function") drawTasks(); // the tasks' block is drawn on its own
   if (LIVE) invoke("set_section_order", { ids: keys }).catch((e) => toast(t("Couldn't save: {0}", { 0: e })));
 }
 if (LIVE) invoke("section_order").then((ids) => {
