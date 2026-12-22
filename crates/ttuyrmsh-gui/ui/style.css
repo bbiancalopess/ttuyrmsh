@@ -1752,3 +1752,9 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--brand); }
 .chips.seg { padding: 0; border: 0; }
 .sec-dialog .btns .sec-remove { margin-right: auto; }
+/* a block's head buttons (…, search, +) show while the mouse is over the
+   block, or one of them is on (its search open) or has the focus */
+#list-more, #filter-btn, #new-chat, .pane-head .icon-btn, .ag-nav .icon-btn { opacity: 0; transition: opacity .12s; }
+.list:has(> .list-head:hover, > #chats:hover, > .pinned-rows:hover, > .chips:hover, > .filters:hover, > .strip:hover) :is(#list-more, #filter-btn, #new-chat),
+.mail-pane:hover .pane-head .icon-btn, .tasks:hover .pane-head .icon-btn, .ag-body:hover .ag-nav .icon-btn,
+:is(#list-more, #filter-btn, #new-chat, .pane-head .icon-btn, .ag-nav .icon-btn):is(.on, :focus-visible) { opacity: 1; }
