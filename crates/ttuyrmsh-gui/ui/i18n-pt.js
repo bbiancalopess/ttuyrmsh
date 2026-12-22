@@ -808,4 +808,5 @@ DICT.pt = {
   "API key set": "Chave de API definida",
   "no token: the gh program's login": "sem token: login do programa gh",
   "Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one.": "Listas de issues e pull requests a partir de um filtro. Um token por conta (a da empresa, a sua…); sem token, vale o login do programa gh, se houver.",
+  "Tasks": "Tarefas",
 };

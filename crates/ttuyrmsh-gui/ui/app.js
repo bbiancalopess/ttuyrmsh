@@ -320,6 +320,7 @@ const isOpenSec = (key, byDefault) => (key in secOpen ? secOpen[key] : byDefault
 function toggleSec(key, byDefault) {
   secOpen[key] = !isOpenSec(key, byDefault);
   localStorage.setItem("sectionOpen", JSON.stringify(secOpen));
+  if (key.startsWith("work:") && typeof drawWork === "function") return drawWork();
   drawChats();
 }
 const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -449,14 +450,12 @@ function drawChats() {
   // Teams' sections, a line, Outlook's: each in your order
   const chatItems = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
   const mailItems = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
-  // and your Jira and GitHub lists (work.js), after another line
-  const workItems = typeof workSections === "function" ? inOrder(workSections().map((w) => ({ key: w.key, mail: w }))) : [];
-  const ordered = [...chatItems, ...mailItems, ...workItems];
+  // (your Jira and GitHub lists are at the calendar's foot: work.js)
+  const ordered = [...chatItems, ...mailItems];
   ul.classList.add("secs");
   for (const it of ordered) {
     const isOpen = isOpenSec(it.key, it.chat ? true : it.mail.inbox);
     if (it === mailItems[0] && chatItems.length) frag.appendChild(el("li", "sec-line"));
-    if (it === workItems[0] && (chatItems.length || mailItems.length)) frag.appendChild(el("li", "sec-line"));
     const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
     frag.appendChild(head);
     if (!isOpen) continue;
@@ -677,7 +676,6 @@ function chatClick(e) {
   const more = e.target.closest(".more");
   const li = e.target.closest(".chat");
   if (li && li.row) return openThread(li.row, li.folder); // an e-mail (mail.js)
-  if (li && li.work) return openWork(li.work); // Jira's or GitHub's (work.js)
   if (more && li) return chatMenu(chats.find((c) => c.id === li.dataset.id), more);
   if (li) return openChat(li.dataset.id);
 }

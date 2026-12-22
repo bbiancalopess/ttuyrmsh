@@ -288,6 +288,7 @@ const SECTION_BODY = {
       localStorage.setItem("feature:" + f, on ? "1" : "0");
       document.body.classList.toggle("no-claude", !featureOn("claude"));
       drawChats();
+      if (typeof drawWork === "function") drawWork();
       if (after) after(on);
     });
     // Teams: the account you signed in with (its sign-out is on your picture's menu)

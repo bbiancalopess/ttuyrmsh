@@ -1,6 +1,6 @@
 "use strict";
 // Lists of your own of Jira issues and GitHub issues and pull requests:
-// each a section of the chat list, after e-mail's, from a filter you paste
+// "Tasks", at the calendar's foot, a section each, from a filter you paste
 // (Jira's JQL, GitHub's issues filter, or the address of either's page).
 // A row opens on the web.
 
@@ -17,7 +17,7 @@ async function loadWork() {
   } catch (e) {
     console.warn("work lists", e);
   }
-  drawChats();
+  drawWork();
 }
 
 function keepWorkRows() {
@@ -37,7 +37,7 @@ async function readWork(id) {
   } catch (e) {
     workRows.set(id, { ...had, busy: false, error: String(e), at: Date.now() });
   }
-  drawChats();
+  drawWork();
 }
 
 function workSections() {
@@ -76,6 +76,67 @@ function workSections() {
         for (const r of got.rows) ul.appendChild(workRow(r, l.source));
       },
     };
+  });
+}
+
+// the lists under the calendar, each folding as a chat section does
+function drawWork() {
+  const lists = workSections();
+  $("tasks").hidden = !lists.length;
+  if (!lists.length) return $("work-list").replaceChildren();
+  $("tasks").querySelector("h2").textContent = t("Tasks");
+  const ul = $("work-list");
+  const kept = ul.scrollTop;
+  const frag = document.createDocumentFragment();
+  for (const w of inOrder(lists.map((x) => ({ key: x.key, w: x })))) {
+    const open = isOpenSec(w.key, true);
+    frag.appendChild(w.w.head(open));
+    if (!open) continue;
+    const body = el("li", "secbody");
+    body.dataset.sec = w.key;
+    const rows = el("ul", "rows");
+    rows.setAttribute("role", "group");
+    w.w.rows(rows);
+    body.appendChild(rows);
+    frag.appendChild(body);
+  }
+  ul.replaceChildren(frag);
+  ul.scrollTop = kept;
+}
+
+$("work-list").addEventListener("click", (e) => {
+  const li = e.target.closest(".chat");
+  if (li && li.work) return openWork(li.work);
+  const sec = e.target.closest(".sec");
+  if (!sec) return;
+  const more = e.target.closest(".more");
+  if (more) return workSectionMenu(sec.dataset.sec, more);
+  toggleSec(sec.dataset.sec, true);
+});
+$("work-list").addEventListener("contextmenu", (e) => {
+  const sec = e.target.closest(".sec");
+  if (!sec) return;
+  e.preventDefault();
+  workSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
+});
+// its top line drags: more calendar or more tasks (double click: as it was)
+{
+  const h = localStorage.getItem("tasksHeight");
+  if (h) $("agenda").style.setProperty("--tasks-h", h);
+  const grip = $("tasks").querySelector(".tasks-grip");
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const pane = $("agenda").getBoundingClientRect();
+    const move = (ev) => $("agenda").style.setProperty("--tasks-h", Math.round(Math.min(pane.height - 160, Math.max(96, pane.bottom - ev.clientY))) + "px");
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", () => {
+      removeEventListener("pointermove", move);
+      localStorage.setItem("tasksHeight", $("agenda").style.getPropertyValue("--tasks-h"));
+    }, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    $("agenda").style.removeProperty("--tasks-h");
+    localStorage.removeItem("tasksHeight");
   });
 }
 

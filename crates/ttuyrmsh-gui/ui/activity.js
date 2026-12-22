@@ -1,6 +1,5 @@
 // Activity, Teams' bell: mentions of you, reactions, replies and calendar
-// changes, at the foot of the calendar's pane (the bell shows or hides it;
-// it stays as you left it). The bell counts what
+// changes, in a panel under the bell by your picture. The bell counts what
 // came since you last looked, here or in Teams; a line stays bold until it
 // is opened. What is read here is kept here (localStorage): Teams' own
 // Activity is not told.
@@ -118,27 +117,7 @@ function drawFeed() {
   if (shown.length) list.append(...shown.map(feedRow));
   else list.appendChild(el("li", "nothing", feed.items ? t("Nothing here") : feed.error ? t("Couldn't read them: {0}", { 0: feed.error }) : t("Loading…")));
   const top = was ? was.scrollTop : 0;
-  // its top line drags: more calendar or more activity
-  const grip = el("div", "act-grip");
-  grip.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    const pane = $("agenda").getBoundingClientRect();
-    const move = (ev) => {
-      const h = Math.round(Math.min(pane.height - 160, Math.max(120, pane.bottom - ev.clientY)));
-      $("agenda").style.setProperty("--act-h", h + "px");
-    };
-    const up = () => {
-      removeEventListener("pointermove", move);
-      localStorage.setItem("activityHeight", $("agenda").style.getPropertyValue("--act-h"));
-    };
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", up, { once: true });
-  });
-  grip.addEventListener("dblclick", () => {
-    $("agenda").style.removeProperty("--act-h");
-    localStorage.removeItem("activityHeight");
-  });
-  box.replaceChildren(grip, head, chips, list);
+  box.replaceChildren(head, chips, list);
   list.scrollTop = top;
   // on screen: no longer news
   if (feed.items && feed.items.length) {
@@ -149,12 +128,10 @@ function drawFeed() {
 }
 
 function showFeed(on) {
-  // under the calendar: a folded calendar opens for it
-  if (on && typeof agenda !== "undefined" && !agenda.open) setAgenda(true);
   $("activity").hidden = !on;
   $("bell").classList.toggle("on", on);
-  localStorage.setItem("activityOpen", on ? "1" : "0");
   if (!on) return $("activity").replaceChildren(); // its rows cost memory
+  closeMenu();
   feed.only = null;
   drawFeed();
   if (!feed.items || feed.error) loadFeed();
@@ -162,8 +139,8 @@ function showFeed(on) {
 
 async function openActivity(a) {
   feedRead([a]);
+  showFeed(false);
   drawBell();
-  if (!$("activity").hidden) drawFeed();
   if (a.kind === "meeting") return showEvent(a);
   if (!a.conv) return;
   // a channel: not here, Teams web has it
@@ -176,9 +153,14 @@ async function openActivity(a) {
 if (LIVE) {
   $("bell").hidden = false;
   $("bell").addEventListener("click", () => showFeed($("activity").hidden));
-  const h = localStorage.getItem("activityHeight");
-  if (h) $("agenda").style.setProperty("--act-h", h);
-  if (localStorage.getItem("activityOpen") === "1") showFeed(true);
+  document.addEventListener("mousedown", (e) => {
+    if (!$("activity").hidden && !e.target.closest("#activity, #bell")) showFeed(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || $("activity").hidden) return;
+    e.stopPropagation();
+    showFeed(false);
+  }, true);
   listen("activity", loadFeed);
   // "synced" comes through app.js: a chat read takes its mentions off the count
   loadFeed();
