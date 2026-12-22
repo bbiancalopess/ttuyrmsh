@@ -31,6 +31,28 @@ pub struct WorkList {
     source: String,
     /// as pasted: a filter or a page's address
     filter: String,
+    /// GitHub's: the repo it is about ("owner/repo"), if the filter doesn't say
+    #[serde(default)]
+    repo: String,
+}
+
+impl WorkList {
+    /// The filter as searched: GitHub's with its repo.
+    fn text(&self) -> String {
+        let repo = repo_name(&self.repo);
+        if self.source != "github" || repo.is_empty() || self.filter.contains("repo:") || self.filter.trim_start().starts_with("http") {
+            return self.filter.clone();
+        }
+        let filter = if self.filter.trim().is_empty() { "is:open" } else { self.filter.trim() };
+        format!("{filter} repo:{repo}")
+    }
+}
+
+/// "owner/repo" from that or GitHub's address of it.
+fn repo_name(s: &str) -> String {
+    let s = s.trim().trim_end_matches('/').trim_end_matches(".git");
+    let s = s.strip_prefix("https://github.com/").or_else(|| s.strip_prefix("github.com/")).unwrap_or(s);
+    s.split('/').take(2).collect::<Vec<_>>().join("/")
 }
 
 /// Your accounts, without their tokens: what Settings shows.
@@ -86,16 +108,20 @@ pub fn work_lists(h: AppHandle) -> Vec<WorkList> {
 
 /// A list made or changed (no id: a new one); its id.
 #[tauri::command]
-pub fn work_save_list(h: AppHandle, id: Option<String>, name: String, source: String, filter: String) -> Result<String, String> {
+pub fn work_save_list(h: AppHandle, id: Option<String>, name: String, source: String, filter: String, repo: Option<String>) -> Result<String, String> {
     let src = Source::parse(&source).ok_or("a list is of Jira or GitHub")?;
-    // read now: a filter that can't be read is said at once
-    work::query(src, &filter).map_err(err)?;
+    let repo = repo.map(|r| repo_name(&r)).unwrap_or_default();
+    if !repo.is_empty() && !repo.contains('/') {
+        return Err("the repository as owner/name".into());
+    }
     let name = name.trim();
     if name.is_empty() {
         return Err("name the list".into());
     }
     let id = id.unwrap_or_else(|| format!("{source}-{}", chrono::Utc::now().timestamp_millis()));
-    let list = WorkList { id: id.clone(), name: name.to_string(), source, filter: filter.trim().to_string() };
+    let list = WorkList { id: id.clone(), name: name.to_string(), source, filter: filter.trim().to_string(), repo };
+    // read now: a filter that can't be read is said at once
+    work::query(src, &list.text()).map_err(err)?;
     put(&h.state::<App>(), LIST, &id, Some(&list))?;
     Ok(id)
 }
@@ -125,7 +151,7 @@ pub async fn work_items(h: AppHandle, id: String) -> Result<(Vec<ItemRow>, Optio
     let app = h.state::<App>();
     let list = get::<WorkList>(&app, LIST, &id).ok_or("that list is gone")?;
     let src = Source::parse(&list.source).ok_or("a list is of Jira or GitHub")?;
-    let q = work::query(src, &list.filter).map_err(err)?;
+    let q = work::query(src, &list.text()).map_err(err)?;
     let j = jira(&app);
     let gh = if src == Source::Github { github(&app) } else { None };
     let auth = j.as_ref().map(|j| work::JiraAuth { site: &j.site, email: &j.email, token: &j.token });
@@ -136,6 +162,24 @@ pub async fn work_items(h: AppHandle, id: String) -> Result<(Vec<ItemRow>, Optio
         .map(|i| ItemRow { key: i.key, title: i.title, url: i.url, status: i.status, state: i.state, who: i.who, ms: i.updated.timestamp_millis(), kind: i.kind })
         .collect();
     Ok((rows, page))
+}
+
+/// Your GitHub repositories ("owner/repo"), the latest pushed first: to
+/// pick a list's.
+#[tauri::command]
+pub async fn work_github_repos(h: AppHandle) -> Result<Vec<String>, String> {
+    let token = github(&h.state::<App>()).ok_or("set your GitHub token first")?;
+    let r = http()
+        .get("https://api.github.com/user/repos")
+        .query(&[("per_page", "100"), ("sort", "pushed")])
+        .bearer_auth(token)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "ttuyrmsh")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let body: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
+    Ok(body.as_array().into_iter().flatten().filter_map(|r| r["full_name"].as_str().map(str::to_string)).collect())
 }
 
 #[tauri::command]
@@ -161,4 +205,18 @@ pub fn work_set_jira(h: AppHandle, site: String, email: String, token: String) -
 pub fn work_set_github(h: AppHandle, token: String) -> Result<(), String> {
     let token = token.trim().to_string();
     put(&h.state::<App>(), ACCOUNT, "github", (!token.is_empty()).then_some(&token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_github_list_searches_its_repo() {
+        let l = |filter: &str, repo: &str| WorkList { id: "x".into(), name: "x".into(), source: "github".into(), filter: filter.into(), repo: repo_name(repo) };
+        assert_eq!(l("is:pr is:open", "https://github.com/acme/app").text(), "is:pr is:open repo:acme/app");
+        assert_eq!(l("", "acme/app").text(), "is:open repo:acme/app");
+        assert_eq!(l("is:pr repo:acme/web", "acme/app").text(), "is:pr repo:acme/web");
+        assert_eq!(l("is:pr", "").text(), "is:pr");
+    }
 }

@@ -125,7 +125,7 @@ function workSectionMenu(key, anchor) {
 
 const WORK_HINT = {
   jira: "Paste the JQL, or the address of Jira's page with the filter (its site comes with it). E.g. assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC",
-  github: "Paste the filter of GitHub's issues page, or its address (the repo comes with it). E.g. is:pr is:open review-requested:@me",
+  github: "Paste the filter of GitHub's issues page, or its address (the repo comes with it). E.g. is:pr is:open review-requested:@me. Empty: the repository's open ones.",
 };
 
 // a new list, or `l` changed: its name and filter; the account too, if missing
@@ -144,9 +144,22 @@ async function workListDialog(source, l) {
     filter.rows = 3;
     filter.placeholder = source === "jira" ? "JQL" : "is:pr is:open review-requested:@me";
     filter.value = l ? l.filter : "";
+    // GitHub's: which repository (yours offered as you type), unless the filter or its address says
+    let repo = null;
+    if (source === "github") {
+      repo = el("input", "field");
+      repo.placeholder = t("Repository (owner/name)");
+      repo.value = l ? l.repo || "" : "";
+      repo.setAttribute("list", "wk-repos");
+      const opts = el("datalist");
+      opts.id = "wk-repos";
+      invoke("work_github_repos").then((names) => opts.replaceChildren(...names.map((n) => Object.assign(el("option"), { value: n })))).catch(() => {});
+      card.append(repo, opts);
+    }
     const err = el("p", "hint fail");
     err.hidden = true;
     card.append(name, filter, el("p", "hint", t(WORK_HINT[source])), err);
+    if (repo) card.insertBefore(repo, name.nextSibling);
     const row = el("div", "btns");
     const cancel = el("button", "btn", t("Cancel"));
     cancel.addEventListener("click", close);
@@ -155,7 +168,7 @@ async function workListDialog(source, l) {
     card.appendChild(row);
     ok.addEventListener("click", async () => {
       try {
-        const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source, filter: filter.value });
+        const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source, filter: filter.value, repo: repo ? repo.value : null });
         close();
         workRows.delete(id);
         await loadWork();
@@ -189,7 +202,25 @@ async function workAccountDialog(source, then) {
       site = field("acme.atlassian.net", acc.jira_site);
       email = field(t("Your e-mail in Jira"), acc.jira_email);
       token = field(acc.jira_token ? t("API token (set; blank keeps it)") : t("API token"), "", "password");
-      card.appendChild(el("p", "hint", t("Make the token at id.atlassian.com → Security → API tokens. It stays on this computer.")));
+      // how to make one, as Atlassian says: the page, then the steps
+      const how = el("div", "hint wk-how");
+      const page = el("a", "link", "id.atlassian.com/manage-profile/security/api-tokens");
+      page.href = "#";
+      page.addEventListener("click", (e) => {
+        e.preventDefault();
+        invoke("open_url", { url: "https://id.atlassian.com/manage-profile/security/api-tokens" }).catch(() => {});
+      });
+      const p1 = el("p");
+      p1.append(t("1. Open the tokens page: "), page);
+      const steps = el("ol");
+      for (const s of [
+        "Or: your photo at the top right of any Atlassian product → Manage account → Security → Create and manage API tokens.",
+        "Click Create API token, name it (e.g. ttuyrmsh) and pick when it expires (1 to 365 days).",
+        "Click Create and copy the token at once: it isn't shown again.",
+        "Paste it here with the e-mail of your Atlassian account. It stays on this computer.",
+      ]) steps.appendChild(el("li", null, t(s)));
+      how.append(p1, steps);
+      card.appendChild(how);
     } else {
       token = field(acc.github_token ? t("Token (set; blank uses gh's)") : t("Token"), "", "password");
       card.appendChild(el("p", "hint", acc.github_gh ? t("Without a token of its own, the app uses the gh program's login, as now.") : t("A token from github.com → Settings → Developer settings, with read access to issues and pull requests; or log in with the gh program.")));

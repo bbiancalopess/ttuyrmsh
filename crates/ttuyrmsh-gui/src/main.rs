@@ -879,6 +879,7 @@ fn main() {
             work::work_remove_list,
             work::work_items,
             work::work_accounts,
+            work::work_github_repos,
             work::work_set_jira,
             work::work_set_github,
             mail::mail_saved,
