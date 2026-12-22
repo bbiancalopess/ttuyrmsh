@@ -42,7 +42,7 @@ async function readWork(id) {
 
 function workSections() {
   if (!LIVE) return [];
-  return workLists.map((l) => {
+  return workLists.filter((l) => featureOn(l.source)).map((l) => {
     const key = "work:" + l.id;
     return {
       key,
@@ -53,7 +53,8 @@ function workSections() {
         const head = el("li", "sec" + (open ? "" : " shut"));
         head.dataset.sec = key;
         head.appendChild(icon("caret-down"));
-        if (icons[key]) head.appendChild(Object.assign(icon(icons[key]), { classList: "ico own" }));
+        // its own icon, else its service's mark
+        head.appendChild(Object.assign(icon(icons[key] || (l.source === "jira" ? "kanban" : "github-logo")), { classList: icons[key] ? "ico own" : "ico svc" }));
         head.appendChild(el("span", "t", l.name));
         const more = el("button", "icon-btn more");
         more.title = t("More options");
@@ -192,40 +193,42 @@ async function workListDialog(source, l) {
   });
 }
 
+// how to make a token: a button to its page, then each step
+function tokenSteps(card, url, label, steps, note) {
+  const how = el("div", "hint wk-how");
+  const go = el("button", "btn small");
+  go.append(icon("arrow-square-out"), el("span", null, label));
+  go.addEventListener("click", () => invoke("open_url", { url }).catch(() => {}));
+  const list = el("ol");
+  for (const s of steps) list.appendChild(el("li", null, t(s)));
+  how.append(go, list);
+  if (note) how.appendChild(el("p", null, t(note)));
+  card.appendChild(how);
+}
+
+function tokenField(card, ph, type = "text") {
+  const i = el("input", "field");
+  i.placeholder = ph;
+  i.type = type;
+  card.appendChild(i);
+  return i;
+}
+
 // a Jira account (Settings ▸ Accounts): its site, your e-mail and an API
 // token, checked with Jira; `then` once added
 function addJiraAccount(then) {
   modal(t("Add a Jira account"), (card, close) => {
     card.classList.add("work-dialog");
-    const field = (ph, type = "text") => {
-      const i = el("input", "field");
-      i.placeholder = ph;
-      i.type = type;
-      card.appendChild(i);
-      return i;
-    };
-    const site = field("acme.atlassian.net");
-    const email = field(t("Your e-mail in Jira"));
-    const token = field(t("API token"), "password");
-      // how to make one, as Atlassian says: the page, then the steps
-      const how = el("div", "hint wk-how");
-      const page = el("a", "link", "id.atlassian.com/manage-profile/security/api-tokens");
-      page.href = "#";
-      page.addEventListener("click", (e) => {
-        e.preventDefault();
-        invoke("open_url", { url: "https://id.atlassian.com/manage-profile/security/api-tokens" }).catch(() => {});
-      });
-      const p1 = el("p");
-      p1.append(t("1. Open the tokens page: "), page);
-      const steps = el("ol");
-      for (const s of [
-        "Or: your photo at the top right of any Atlassian product → Manage account → Security → Create and manage API tokens.",
-        "Click Create API token, name it (e.g. ttuyrmsh) and pick when it expires (1 to 365 days).",
-        "Click Create and copy the token at once: it isn't shown again.",
-        "Paste it here with the e-mail of your Atlassian account. It stays on this computer.",
-      ]) steps.appendChild(el("li", null, t(s)));
-      how.append(p1, steps);
-      card.appendChild(how);
+    tokenSteps(card, "https://id.atlassian.com/manage-profile/security/api-tokens", t("Open Atlassian's API tokens page"), [
+      "Sign in with the Atlassian account you use at work, if asked.",
+      "Click \"Create API token\" (not \"Create API token with scopes\": those work at another address, not here).",
+      "Name: ttuyrmsh. Expires on: as far as it lets you (up to a year). Click \"Create\".",
+      "Click \"Copy\": the token isn't shown again once the window closes.",
+      "Below: the site is the address you open Jira at (company.atlassian.net), the e-mail is your Atlassian login's, the token is the one copied.",
+    ], "If the page doesn't open: your photo at the top right of Jira → Manage account → Security → Create and manage API tokens.");
+    const site = tokenField(card, t("Site (company.atlassian.net)"));
+    const email = tokenField(card, t("Your Atlassian e-mail"));
+    const token = tokenField(card, t("API token"), "password");
     workDialogButtons(card, close, async () => {
       await invoke("work_add_jira", { site: site.value, email: email.value, token: token.value });
       toast(t("Jira account added"));
@@ -235,20 +238,46 @@ function addJiraAccount(then) {
   });
 }
 
-// a GitHub account by a token (Settings ▸ Accounts); gh's come by themselves
+// a GitHub account by a token (Settings ▸ Accounts): a classic one, its
+// page opening with the name and the boxes it needs ticked
 function addGithubAccount(then) {
-  modal(t("Add a GitHub token"), (card, close) => {
+  modal(t("Add a GitHub account"), (card, close) => {
     card.classList.add("work-dialog");
-    const token = el("input", "field");
-    token.type = "password";
-    token.placeholder = t("Token");
-    card.append(token, el("p", "hint", t("A token from github.com → Settings → Developer settings, with read access to issues and pull requests; or log in with the gh program.")));
+    tokenSteps(card, "https://github.com/settings/tokens/new?description=ttuyrmsh&scopes=repo,read:org", t("Open GitHub's new token page"), [
+      "In the browser, sign in to GitHub with the account the lists are for (the company's, or yours). The page makes the token for whoever is signed in.",
+      "The page \"New personal access token (classic)\" opens with the note ttuyrmsh and the boxes \"repo\" and \"read:org\" ticked: leave them so.",
+      "Expiration: pick one (90 days, or longer). When it runs out, add a new one here.",
+      "Click \"Generate token\" at the foot and copy it (it starts with ghp_): it is shown only once.",
+      "If the company's organization uses single sign-on: on the tokens list, click \"Configure SSO\" beside this token and \"Authorize\" for the organization. Without it, its repositories don't show.",
+      "Paste it below.",
+    ]);
+    const token = tokenField(card, t("Token (ghp_…)"), "password");
     workDialogButtons(card, close, async () => {
       const login = await invoke("work_add_github", { token: token.value });
       toast(t("GitHub account {0} added", { 0: login }));
       if (then) then();
     });
     setTimeout(() => token.focus(), 0);
+  });
+}
+
+// Claude's Anthropic API key (Settings ▸ Accounts)
+function addClaudeKey(then) {
+  modal(t("Set an API key"), (card, close) => {
+    card.classList.add("work-dialog");
+    tokenSteps(card, "https://console.anthropic.com/settings/keys", t("Open Anthropic's API keys page"), [
+      "Sign in to the Anthropic Console with the account that pays for the use.",
+      "Click \"Create Key\", name it ttuyrmsh and click \"Add\".",
+      "Copy the key (it starts with sk-ant-): it is shown only once.",
+      "Paste it below. Claude's features run with it from then on.",
+    ]);
+    const key = tokenField(card, "sk-ant-…", "password");
+    workDialogButtons(card, close, async () => {
+      await invoke("work_set_claude", { key: key.value });
+      toast(t("API key set"));
+      if (then) then();
+    });
+    setTimeout(() => key.focus(), 0);
   });
 }
 

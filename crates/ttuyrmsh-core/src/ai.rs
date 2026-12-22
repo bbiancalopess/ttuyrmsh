@@ -36,6 +36,16 @@ fn on_path() -> Option<String> {
 /// down (a Claude Code one, or a wrapper's): its config folder (another
 /// account's), its session marks, its git rules and GitHub token; what your
 /// shell's own files set comes back from them.
+/// An Anthropic API key Claude runs with (the app's Settings); none: the
+/// claude program's own login.
+static API_KEY: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+pub fn set_api_key(key: Option<String>) {
+    if let Ok(mut k) = API_KEY.write() {
+        *k = key.filter(|k| !k.trim().is_empty());
+    }
+}
+
 fn command(args: Vec<String>) -> std::process::Command {
     let shell = std::env::var("SHELL").ok().filter(|s| Path::new(s).is_file());
     let mut line: Vec<std::ffi::OsString> = match shell {
@@ -69,6 +79,9 @@ fn command(args: Vec<String>) -> std::process::Command {
         if k.starts_with("CLAUDE") || k.starts_with("GIT_CONFIG_") || k == "GIT_CONFIG_COUNT" || k == "GH_TOKEN" {
             cmd.env_remove(&*k);
         }
+    }
+    if let Some(key) = API_KEY.read().ok().and_then(|k| k.clone()) {
+        cmd.env("ANTHROPIC_API_KEY", key);
     }
     crate::system::no_window(&mut cmd);
     cmd

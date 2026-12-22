@@ -63,15 +63,16 @@ fn repo_name(s: &str) -> String {
 pub struct Accounts {
     /// Jira's accounts, one per site and e-mail
     jira: Vec<JiraAccount>,
-    /// GitHub's accounts: the gh program's and those with a token here
+    /// GitHub's accounts, each a token
     github: Vec<GithubAccount>,
+    /// Claude: an API key set, and whether the claude program is there
+    claude_key: bool,
+    claude_found: bool,
 }
 
 #[derive(Serialize, Clone)]
 pub struct GithubAccount {
     login: String,
-    /// "gh" (the gh program's login) or "token" (one pasted here)
-    from: &'static str,
 }
 
 #[derive(Serialize, Clone)]
@@ -128,32 +129,15 @@ fn jira(app: &App, key: &str, site: Option<&str>) -> Option<Jira> {
     all.into_iter().nth(at).map(|(_, j)| j)
 }
 
-/// The gh program, as you'd run it: its own logins, not a token the
-/// environment gives it.
-fn gh(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("gh").args(args).env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN").output().ok()?;
-    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (out.status.success() && !s.is_empty()).then_some(s)
-}
-
-/// GitHub's accounts: the tokens pasted here, then gh's logins.
+/// GitHub's accounts: the tokens pasted in Settings.
 fn github_accounts(app: &App) -> Vec<GithubAccount> {
-    let mut out: Vec<GithubAccount> = app.cache.own(ACCOUNT).unwrap_or_default().into_iter().filter_map(|(k, _)| k.strip_prefix("github:").map(|l| GithubAccount { login: l.to_string(), from: "token" })).collect();
-    let listed: serde_json::Value = gh(&["auth", "status", "--json", "hosts"]).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    for a in listed["hosts"]["github.com"].as_array().into_iter().flatten() {
-        if let Some(login) = a["login"].as_str() {
-            if !out.iter().any(|x| x.login == login) {
-                out.push(GithubAccount { login: login.to_string(), from: "gh" });
-            }
-        }
-    }
-    out
+    app.cache.own(ACCOUNT).unwrap_or_default().into_iter().filter_map(|(k, _)| k.strip_prefix("github:").map(|l| GithubAccount { login: l.to_string() })).collect()
 }
 
 /// Account `login`'s token (empty: the first account's).
 fn github(app: &App, login: &str) -> Option<String> {
     let login = if login.is_empty() { github_accounts(app).into_iter().next()?.login } else { login.to_string() };
-    get::<String>(app, ACCOUNT, &format!("github:{login}")).filter(|t| !t.is_empty()).or_else(|| gh(&["auth", "token", "--user", &login]))
+    get::<String>(app, ACCOUNT, &format!("github:{login}")).filter(|t| !t.is_empty())
 }
 
 async fn github_get(token: &str, path: &str, query: &[(&str, &str)]) -> Result<serde_json::Value, String> {
@@ -253,7 +237,9 @@ pub async fn work_github_repos(h: AppHandle, account: Option<String>) -> Result<
 pub fn work_accounts(h: AppHandle) -> Accounts {
     let app = h.state::<App>();
     let jira = jiras(&app).into_iter().map(|(key, j)| JiraAccount { key, site: j.site, email: j.email }).collect();
-    Accounts { jira, github: github_accounts(&app) }
+    let claude_key = get::<String>(&app, ACCOUNT, "claude").is_some_and(|k| !k.is_empty());
+    let claude_found = std::process::Command::new("sh").args(["-lc", "command -v claude"]).output().is_ok_and(|o| o.status.success());
+    Accounts { jira, github: github_accounts(&app), claude_key, claude_found }
 }
 
 /// A Jira account: its site, your e-mail and an API token, checked with
@@ -304,7 +290,25 @@ pub async fn work_add_github(h: AppHandle, token: String) -> Result<String, Stri
     Ok(login)
 }
 
-/// A GitHub account's token pasted here, forgotten (gh's stay gh's).
+/// Claude's Anthropic API key (console.anthropic.com); empty: the claude
+/// program's own login again.
+#[tauri::command]
+pub fn work_set_claude(h: AppHandle, key: String) -> Result<(), String> {
+    let key = key.trim().to_string();
+    if !key.is_empty() && !key.starts_with("sk-ant-") {
+        return Err("that isn't an Anthropic API key (sk-ant-…)".into());
+    }
+    put(&h.state::<App>(), ACCOUNT, "claude", (!key.is_empty()).then_some(&key))?;
+    ttuyrmsh_core::ai::set_api_key((!key.is_empty()).then_some(key));
+    Ok(())
+}
+
+/// At start: Claude runs with the key set, if one is.
+pub(crate) fn load_claude_key(app: &App) {
+    ttuyrmsh_core::ai::set_api_key(get::<String>(app, ACCOUNT, "claude"));
+}
+
+/// A GitHub account's token, forgotten.
 #[tauri::command]
 pub fn work_remove_github(h: AppHandle, login: String) -> Result<(), String> {
     put::<String>(&h.state::<App>(), ACCOUNT, &format!("github:{login}"), None)

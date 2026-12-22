@@ -777,6 +777,7 @@ fn main() {
         read_here: Mutex::new(HashMap::new()),
     };
     list::load_nicks(&app);
+    work::load_claude_key(&app);
     let offline = std::env::var_os("TTUYRMSH_GUI_OFFLINE").is_some();
     if !offline {
         if let Some(b) = live::backend() {
@@ -884,6 +885,7 @@ fn main() {
             work::work_remove_jira,
             work::work_add_github,
             work::work_remove_github,
+            work::work_set_claude,
             mail::mail_saved,
             people::create_group,
             people::rename,

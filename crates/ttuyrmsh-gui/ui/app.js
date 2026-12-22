@@ -310,6 +310,10 @@ let chip = null;            // "unread" | "chats" | "meetings"
 // line between them. Not chosen yet: a chat section open; an e-mail one
 // folded (someone may have very many folders), but "E-mails", the inbox.
 const secOpen = JSON.parse(localStorage.getItem("sectionOpen") || "{}");
+// what you turned off in Settings ▸ Accounts: "mail", "jira", "github", "claude"
+const featureOn = (f) => localStorage.getItem("feature:" + f) !== "0";
+document.body.classList.toggle("no-claude", !featureOn("claude"));
+
 // a section's kind, sorted among its own: Teams', Outlook's, Jira's and GitHub's
 const secGroup = (key) => (key.startsWith("mail:") ? "mail" : key.startsWith("work:") ? "work" : "chat");
 const isOpenSec = (key, byDefault) => (key in secOpen ? secOpen[key] : byDefault);
@@ -785,7 +789,7 @@ function chatMenu(c, anchor) {
   const here = sectionOf(c.id);
   const targets = sections.filter((s) => s.kind !== "recent" && s !== here);
   showMenu([
-    c.claude && { icon: "sparkle", label: t("End conversations with Claude"), act: () => endClaude(c) },
+    c.claude && featureOn("claude") && { icon: "sparkle", label: t("End conversations with Claude"), act: () => endClaude(c) },
     c.unread
       ? { icon: "eye", label: t("Mark as read"), act: () => chatAct(c, () => { c.unread = false; }, "mark_read", { conv: c.id }) }
       : { icon: "eye-slash", label: t("Mark as unread"), act: () => chatAct(c, () => { c.unread = true; }, "chat_unread", { conv: c.id }) },
@@ -802,7 +806,7 @@ function chatMenu(c, anchor) {
     { icon: "pencil-simple", label: t("Nickname…"), act: () => ownDialog(c, t("Nickname"), t("Only you see it, only here. Empty takes it away."), c.title !== c.real ? c.title : "", "set_nick", "nick") },
     (c.kind === "group" || c.kind === "meeting") && { icon: icons[c.id] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(c.id) },
     { icon: "hash", label: t("Tags…"), act: () => ownDialog(c, t("Tags"), t("Only here: #tag filters the list. Separate with spaces or commas."), c.tags.map((t) => "#" + t).join(" "), "set_tags", "tags") },
-    { icon: "sparkle", label: t("Summarize with Claude"), sub: () => summarizeItems(c) },
+    featureOn("claude") && { icon: "sparkle", label: t("Summarize with Claude"), sub: () => summarizeItems(c) },
   ].filter(Boolean), anchor);
 }
 
@@ -1511,7 +1515,7 @@ const unsaving = new Map(); // message id -> when
 async function loadSaved() {
   let list, mails;
   // the e-mails saved (Outlook's flag) come under the chats', a line between
-  const mailSaved = LIVE ? invoke("mail_saved").catch(() => []) : Promise.resolve([]);
+  const mailSaved = LIVE && featureOn("mail") ? invoke("mail_saved").catch(() => []) : Promise.resolve([]);
   try {
     list = await invoke("saved_list");
   } catch (e) {
@@ -2866,12 +2870,12 @@ $("new-chat").addEventListener("click", (e) => {
     return showMenu([
       { icon: "chat-circle-text", label: t("New chat"), hint: "Ctrl+N", act: newChat },
       { icon: "calendar-blank", label: t("New meeting"), act: () => newMeeting() },
-      { icon: "envelope-simple", label: t("New e-mail"), act: () => newMail() },
+      featureOn("mail") && { icon: "envelope-simple", label: t("New e-mail"), act: () => newMail() },
       "-",
       { icon: "plus", label: t("New section"), act: () => newSection() },
-      { icon: "check-circle", label: t("New Jira list"), act: () => workListDialog("jira") },
-      { icon: "code", label: t("New GitHub list"), act: () => workListDialog("github") },
-    ], e.currentTarget);
+      featureOn("jira") && { icon: "kanban", label: t("New Jira list"), act: () => workListDialog("jira") },
+      featureOn("github") && { icon: "github-logo", label: t("New GitHub list"), act: () => workListDialog("github") },
+    ].filter(Boolean), e.currentTarget);
   }
   newChat();
 });
@@ -3010,7 +3014,9 @@ $("me").addEventListener("click", async (e) => {
       } }] : []),
     ] },
   ];
-  for (const it of items) menu.appendChild(menuItem(it, menu));
+  // as Teams': Settings and your accounts at the foot of your picture's menu
+  items.push("-", { icon: "gear-six", label: t("Settings"), hint: "Ctrl+,", act: () => openSettings() }, { icon: "identification-card", label: t("Accounts"), act: () => openSettings("accounts") });
+  for (const it of items) menu.appendChild(it === "-" ? el("div", "sep") : menuItem(it, menu));
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.left = Math.max(8, r.right - menu.offsetWidth) + "px";
@@ -3028,8 +3034,6 @@ function markAllRead() {
 }
 $("list-more").addEventListener("click", (e) => showMenu([
   { icon: "eyeglasses", label: t("Mark all as read"), hint: "Shift+Esc", act: markAllRead },
-  "-",
-  { icon: "gear-six", label: t("Settings"), hint: "Ctrl+,", act: () => openSettings() },
 ], e.currentTarget));
 document.addEventListener("keydown", (e) => {
   if (e.shiftKey && e.key === "Escape" && !e.ctrlKey && !e.altKey) {
@@ -3821,7 +3825,7 @@ function messageMenu(m, anchor) {
       if (side === "saved") loadSaved();
     }) },
     { icon: "alarm", label: t("Remind me"), sub: () => remindItems(m) },
-    { icon: "sparkle", label: t("Ask Claude about this"), act: () => openFrame(m) },
+    featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => openFrame(m) },
     m.mine && { icon: "trash", label: t("Delete"), hint: "Del", act: () => confirmDialog(t("Delete this message?"), t("Delete"), () => act(t("Deleted"), "delete", { conv, id }, () => {
       m.deleted = true;
       redrawMsg(m);

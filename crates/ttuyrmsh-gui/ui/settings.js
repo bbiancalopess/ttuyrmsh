@@ -243,34 +243,39 @@ const SECTION_BODY = {
     }
     return [group(t("Keyboard shortcuts"), null, tbl)];
   },
-  // Jira's and GitHub's, for the lists in the chat list (work.js): as many as you have
+  // every service the app reaches, each with its accounts (tokens, as many
+  // as you have) and a switch to turn what it adds on or off
   accounts: () => {
     const jira = el("div", "acct-list");
     const github = el("div", "acct-list");
+    const claude = el("div", "acct-list");
+    const line = (ic, label, detail, remove) => {
+      const row = el("div", "acct-row");
+      row.append(icon(ic), el("span", "acct-name", label), el("span", "hint", detail));
+      if (remove) {
+        const x = el("button", "btn small", t("Remove"));
+        x.addEventListener("click", () => confirmDialog(t("Remove the account {0}?", { 0: label }), t("Remove"), async () => {
+          try {
+            await remove();
+          } catch (e) {
+            return toast(t("Couldn't: {0}", { 0: e }));
+          }
+          draw();
+          if (typeof loadWork === "function") loadWork();
+        }));
+        row.appendChild(x);
+      }
+      return row;
+    };
     const draw = async () => {
-      const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [] }));
-      const line = (label, detail, remove) => {
-        const row = el("div", "acct-row");
-        row.append(el("span", "acct-name", label), el("span", "hint", detail));
-        if (remove) {
-          const x = el("button", "btn small", t("Remove"));
-          x.addEventListener("click", () => confirmDialog(t("Remove the account {0}?", { 0: label }), t("Remove"), async () => {
-            try {
-              await remove();
-            } catch (e) {
-              return toast(t("Couldn't: {0}", { 0: e }));
-            }
-            draw();
-            if (typeof loadWork === "function") loadWork();
-          }));
-          row.appendChild(x);
-        }
-        return row;
-      };
-      jira.replaceChildren(...acc.jira.map((a) => line(a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }))));
+      const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [], claude_key: false, claude_found: false }));
+      jira.replaceChildren(...acc.jira.map((a) => line("kanban", a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }))));
       if (!acc.jira.length) jira.appendChild(el("p", "hint", t("No Jira account yet.")));
-      github.replaceChildren(...acc.github.map((a) => line(a.login, a.from === "gh" ? t("from the gh program") : t("token here"), a.from === "token" ? () => invoke("work_remove_github", { login: a.login }) : null)));
+      github.replaceChildren(...acc.github.map((a) => line("github-logo", a.login, t("token"), () => invoke("work_remove_github", { login: a.login }))));
       if (!acc.github.length) github.appendChild(el("p", "hint", t("No GitHub account yet.")));
+      claude.replaceChildren(acc.claude_key
+        ? line("sparkle", t("Anthropic API key"), t("set"), () => invoke("work_set_claude", { key: "" }))
+        : el("p", "hint", acc.claude_found ? t("No API key: Claude runs with the claude program's own login.") : t("No API key, and the claude program isn't installed: Claude's features won't answer.")));
     };
     draw();
     const add = (label, run) => {
@@ -278,9 +283,28 @@ const SECTION_BODY = {
       b.addEventListener("click", () => run(draw));
       return b;
     };
+    // a service's switch: what it adds comes and goes at once
+    const feature = (f, label, hint, after) => toggle(label, hint, featureOn(f), (on) => {
+      localStorage.setItem("feature:" + f, on ? "1" : "0");
+      document.body.classList.toggle("no-claude", !featureOn("claude"));
+      drawChats();
+      if (after) after(on);
+    });
+    // Teams: the account you signed in with (its sign-out is on your picture's menu)
+    const me = el("div", "acct-list");
+    me.appendChild(line("microsoft-teams-logo", window.__TTUYRMSH_MYNAME__ || "", [(typeof myCard !== "undefined" && myCard && myCard.email) || "", (typeof myCard !== "undefined" && myCard && myCard.company) || ""].filter(Boolean).join(" · ")));
+    const view = el("button", "btn", t("View account"));
+    view.addEventListener("click", () => invoke("open_url", { url: "https://myaccount.microsoft.com/" }).catch(() => {}));
     return [
-      group(t("Jira"), t("For your Jira lists: one account per site and e-mail."), jira, add(t("Add a Jira account"), addJiraAccount)),
-      group(t("GitHub"), t("For your GitHub lists. The gh program's logins come by themselves (gh auth login adds another); a token pasted here is one more."), github, add(t("Add a GitHub token"), addGithubAccount)),
+      group(t("Microsoft Teams"), t("Chats, calls and the calendar. The sign-in is your Microsoft account's."), me, view),
+      group(t("E-mail (Outlook)"), t("With the same Microsoft account."),
+        feature("mail", t("Show e-mail"), t("Your Outlook folders under the chats, and saved e-mails in Saved."), () => typeof loadSaved === "function" && loadSaved())),
+      group(t("Jira"), t("Lists of issues from a JQL filter. One account per site and e-mail, each with an API token."),
+        feature("jira", t("Show Jira lists")), jira, add(t("Add a Jira account"), addJiraAccount)),
+      group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…)."),
+        feature("github", t("Show GitHub lists")), github, add(t("Add a GitHub account"), addGithubAccount)),
+      group(t("Claude"), t("Summaries, rewrites and questions about messages and e-mails."),
+        feature("claude", t("Show Claude's features")), claude, add(t("Set an API key"), addClaudeKey)),
     ];
   },
   about: () => {

@@ -39,7 +39,7 @@ const plainName = (n) => n.replace(/^[^\p{L}\p{N}]+/u, "").trim() || n;
 
 // the folders as sections, for drawChats: {key, head(open), rows(ul), more()}
 function mailSections() {
-  if (!LIVE || !mailbox.folders) return [];
+  if (!LIVE || !mailbox.folders || !featureOn("mail")) return [];
   const out = [];
   let skipDepth = null;
   let inbox = null;
@@ -340,6 +340,7 @@ async function moreThreads(folder) {
 // the list filtered ("Unread", or by words): the threads read so far that
 // match, newest first; for "Unread", folders with unread mail are read now
 function mailMatches(f, unread) {
+  if (!featureOn("mail")) return [];
   if (!LIVE || !mailbox.folders) return [];
   const shown = new Set(mailSections().map((m) => m.key.slice(5)));
   if (unread) for (const x of mailbox.folders) if (shown.has(x.id) && x.unread && !mailbox.threads.has(x.id)) loadThreads(x.id);
@@ -845,7 +846,7 @@ function mailMessageMenu(m, anchor) {
     { icon: "users-three", label: t("Chat with everyone"), act: () => chatAbout(r, true) },
     { icon: "video-camera", label: t("Meeting with everyone"), act: () => meetAbout(r) },
     "-",
-    { icon: "sparkle", label: t("Ask Claude about this"), act: () => askAboutMail(m) },
+    featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => askAboutMail(m) },
     r.conversation && { icon: "bell-slash", label: t("Ignore conversation"), act: () => ignoreMail(r) },
     "-",
     { label: t("More actions"), sub: () => [
