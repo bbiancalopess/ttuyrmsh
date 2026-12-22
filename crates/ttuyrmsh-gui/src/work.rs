@@ -73,6 +73,9 @@ pub struct Accounts {
 #[derive(Serialize, Clone)]
 pub struct GithubAccount {
     login: String,
+    /// "token" (pasted in Settings) or "gh" (the gh program's login, when
+    /// that login has no token here)
+    from: &'static str,
 }
 
 #[derive(Serialize, Clone)]
@@ -130,14 +133,34 @@ fn jira(app: &App, key: &str, site: Option<&str>) -> Option<Jira> {
 }
 
 /// GitHub's accounts: the tokens pasted in Settings.
+/// GitHub's accounts: the tokens pasted in Settings, then the gh program's
+/// logins without one (as Claude without a key runs on claude's login).
 fn github_accounts(app: &App) -> Vec<GithubAccount> {
-    app.cache.own(ACCOUNT).unwrap_or_default().into_iter().filter_map(|(k, _)| k.strip_prefix("github:").map(|l| GithubAccount { login: l.to_string() })).collect()
+    let mut out: Vec<GithubAccount> = app.cache.own(ACCOUNT).unwrap_or_default().into_iter().filter_map(|(k, _)| k.strip_prefix("github:").map(|l| GithubAccount { login: l.to_string(), from: "token" })).collect();
+    let listed: serde_json::Value = gh(&["auth", "status", "--json", "hosts"]).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    for a in listed["hosts"]["github.com"].as_array().into_iter().flatten() {
+        if let Some(login) = a["login"].as_str() {
+            if !out.iter().any(|x| x.login.eq_ignore_ascii_case(login)) {
+                out.push(GithubAccount { login: login.to_string(), from: "gh" });
+            }
+        }
+    }
+    out
 }
 
-/// Account `login`'s token (empty: the first account's).
+/// The gh program, as you'd run it: its own logins, not a token the
+/// environment gives it.
+fn gh(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("gh").args(args).env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN").output().ok()?;
+    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (out.status.success() && !s.is_empty()).then_some(s)
+}
+
+/// Account `login`'s token (empty: the first account's): the one pasted,
+/// else gh's for that login.
 fn github(app: &App, login: &str) -> Option<String> {
     let login = if login.is_empty() { github_accounts(app).into_iter().next()?.login } else { login.to_string() };
-    get::<String>(app, ACCOUNT, &format!("github:{login}")).filter(|t| !t.is_empty())
+    get::<String>(app, ACCOUNT, &format!("github:{login}")).filter(|t| !t.is_empty()).or_else(|| gh(&["auth", "token", "--user", &login]))
 }
 
 async fn github_get(token: &str, path: &str, query: &[(&str, &str)]) -> Result<serde_json::Value, String> {

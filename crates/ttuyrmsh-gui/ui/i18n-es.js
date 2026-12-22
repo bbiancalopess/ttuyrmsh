@@ -772,7 +772,6 @@ DICT.es = {
   "Your Outlook folders under the chats, and saved e-mails in Saved.": "Tus carpetas de Outlook bajo los chats, y los correos guardados en Guardado.",
   "Lists of issues from a JQL filter. One account per site and e-mail, each with an API token.": "Listas de issues desde un filtro JQL. Una cuenta por sitio y correo, cada una con un token de API.",
   "Show Jira lists": "Mostrar listas de Jira",
-  "Lists of issues and pull requests from a filter. One token per account (the company's, your own…).": "Listas de issues y pull requests desde un filtro. Un token por cuenta (la de la empresa, la tuya…).",
   "Show GitHub lists": "Mostrar listas de GitHub",
   "Add a GitHub account": "Añadir cuenta de GitHub",
   "Claude": "Claude",
@@ -807,4 +806,6 @@ DICT.es = {
   "Copy the key (it starts with sk-ant-): it is shown only once.": "Copia la clave (empieza por sk-ant-): se muestra una sola vez.",
   "Paste it below. Claude's features run with it from then on.": "Pégala abajo. Desde entonces, las funciones de Claude usan esa clave.",
   "API key set": "Clave de API definida",
+  "no token: the gh program's login": "sin token: sesión del programa gh",
+  "Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one.": "Listas de issues y pull requests desde un filtro. Un token por cuenta (la de la empresa, la tuya…); sin token, la sesión del programa gh, si la hay.",
 };

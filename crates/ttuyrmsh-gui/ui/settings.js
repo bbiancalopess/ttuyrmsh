@@ -271,7 +271,7 @@ const SECTION_BODY = {
       const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [], claude_key: false, claude_found: false }));
       jira.replaceChildren(...acc.jira.map((a) => line("kanban", a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }))));
       if (!acc.jira.length) jira.appendChild(el("p", "hint", t("No Jira account yet.")));
-      github.replaceChildren(...acc.github.map((a) => line("github-logo", a.login, t("token"), () => invoke("work_remove_github", { login: a.login }))));
+      github.replaceChildren(...acc.github.map((a) => line("github-logo", a.login, a.from === "gh" ? t("no token: the gh program's login") : t("token"), a.from === "token" ? () => invoke("work_remove_github", { login: a.login }) : null)));
       if (!acc.github.length) github.appendChild(el("p", "hint", t("No GitHub account yet.")));
       claude.replaceChildren(acc.claude_key
         ? line("sparkle", t("Anthropic API key"), t("set"), () => invoke("work_set_claude", { key: "" }))
@@ -301,7 +301,7 @@ const SECTION_BODY = {
         feature("mail", t("Show e-mail"), t("Your Outlook folders under the chats, and saved e-mails in Saved."), () => typeof loadSaved === "function" && loadSaved())),
       group(t("Jira"), t("Lists of issues from a JQL filter. One account per site and e-mail, each with an API token."),
         feature("jira", t("Show Jira lists")), jira, add(t("Add a Jira account"), addJiraAccount)),
-      group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…)."),
+      group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one."),
         feature("github", t("Show GitHub lists")), github, add(t("Add a GitHub account"), addGithubAccount)),
       group(t("Claude"), t("Summaries, rewrites and questions about messages and e-mails."),
         feature("claude", t("Show Claude's features")), claude, add(t("Set an API key"), addClaudeKey)),
