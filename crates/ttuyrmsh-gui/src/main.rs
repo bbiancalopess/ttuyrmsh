@@ -846,6 +846,8 @@ fn main() {
             people::mris_by_email,
             mail::mail_sync,
             mail::mail_file,
+            mail::mail_message_act,
+            mail::mail_saved,
             people::create_group,
             people::rename,
             people::group_picture_choices,

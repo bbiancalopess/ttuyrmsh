@@ -1646,3 +1646,6 @@ button.pc-org:hover { background: var(--hover); }
 /* a mail's signature, folded under "•••" */
 #mail-msgs .sig-more { display: block; margin: 6px 0 2px; padding: 0 8px; height: 18px; line-height: 14px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--fg2); cursor: pointer; font-size: 12px; letter-spacing: 1px; }
 #mail-msgs .sig-more:hover { background: var(--hover); color: var(--fg); }
+
+/* Saved: the e-mails under the chats' messages, a line between */
+#side li.sv-line { height: 0; margin: 6px 12px; padding: 0; border-top: 1px solid var(--line); pointer-events: none; }

@@ -249,7 +249,7 @@ function drawAgenda() {
   nav.append(
     btn("caret-left", t("Previous week"), () => goDay(addDays(agenda.day, -7))),
     btn("caret-right", t("Next week"), () => goDay(addDays(agenda.day, 7))),
-    btn("plus", t("New meeting"), newMeeting),
+    btn("plus", t("New meeting"), () => newMeeting()),
     foldAgenda(),
   );
   head.append(month, nav);
@@ -642,9 +642,10 @@ function answerDialog(ev, a) {
   });
 }
 
-function newMeeting() {
+// `people` ({name, email}) and a title already in, when given (an e-mail's)
+function newMeeting(people = [], subject = "") {
   if (!LIVE) return toast(t("Offline: showing the cache"));
-  pickPeople(t("New meeting"), t("Send invitation"), [], async (picked, f) => {
+  pickPeople(t("New meeting"), t("Send invitation"), people, async (picked, f) => {
     const ms = new Date(f.when.value).getTime();
     const minutes = Number(f.minutes.value);
     if (!f.title.value.trim()) return toast(t("A title first"));
@@ -661,6 +662,7 @@ function newMeeting() {
   }, (card) => {
     const title = el("input", "field");
     title.placeholder = t("Title");
+    title.value = subject;
     const when = el("input", "field");
     when.type = "datetime-local";
     const d = new Date(Date.now() + 60 * 60e3);

@@ -248,6 +248,9 @@ pub struct MailRow {
     bcc_addr: Vec<Person>,
     /// the files sent with it, as a chat's
     files: Vec<FileRow>,
+    /// saved (Outlook's flag), and when Outlook reminds you of it
+    flagged: bool,
+    reminder_ms: Option<i64>,
 }
 
 /// A file sent with a message, as the page draws a chat's.
@@ -357,6 +360,60 @@ pub async fn mail_act(h: AppHandle, folder: String, conversation: String, act: S
         ids.truncate(1);
     }
     mail::act(&b.http, &t, &ids, &what).await.map_err(err)
+}
+
+/// Does `act` to one message: read, unread, flag, unflag, delete, or
+/// remind (a flag with Outlook's reminder at `at_ms`).
+#[tauri::command]
+pub async fn mail_message_act(h: AppHandle, id: String, act: String, at_ms: Option<i64>) -> Result<(), String> {
+    let what = match act.as_str() {
+        "read" => mail::Act::Read(true),
+        "unread" => mail::Act::Read(false),
+        "flag" => mail::Act::Flag(true),
+        "unflag" => mail::Act::Flag(false),
+        "delete" => mail::Act::Delete,
+        "remind" => mail::Act::Remind(at_ms.and_then(chrono::DateTime::from_timestamp_millis).ok_or("no time to remind you at")?),
+        other => return Err(format!("unknown: {other}")),
+    };
+    let (b, t) = token(&h).await?;
+    mail::act(&b.http, &t, &[id], &what).await.map_err(err)
+}
+
+/// An e-mail saved for later (flagged), as the Saved list shows it.
+#[derive(Serialize)]
+pub struct SavedMail {
+    id: String,
+    conversation: String,
+    folder: String,
+    subject: String,
+    sender: String,
+    email: String,
+    ms: i64,
+    preview: String,
+    reminder_ms: Option<i64>,
+}
+
+/// Your flagged e-mails in every folder shown, the newest first.
+#[tauri::command]
+pub async fn mail_saved(h: AppHandle) -> Result<Vec<SavedMail>, String> {
+    let (b, t) = token(&h).await?;
+    let folders: Vec<String> = mail::folders(&b.http, &t).await.map_err(err)?.into_iter().map(|f| f.id).collect();
+    Ok(mail::flagged(&b.http, &t, &folders)
+        .await
+        .map_err(err)?
+        .into_iter()
+        .map(|m| SavedMail {
+            id: m.id,
+            conversation: m.conversation,
+            folder: m.folder,
+            subject: m.subject,
+            sender: m.from.name,
+            email: m.from.email,
+            ms: m.received.timestamp_millis(),
+            preview: m.preview,
+            reminder_ms: m.reminder.map(|t| t.timestamp_millis()),
+        })
+        .collect())
 }
 
 /// Every message in a folder read.
@@ -485,6 +542,8 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
                 cc_addr: m.cc.iter().map(Person::from).collect(),
                 bcc_addr: m.bcc.iter().map(Person::from).collect(),
                 files: file_rows(&m),
+                flagged: m.flagged,
+                reminder_ms: m.reminder.map(|t| t.timestamp_millis()),
                 to: names(&m.to),
                 cc: names(&m.cc),
                 subject: m.subject,

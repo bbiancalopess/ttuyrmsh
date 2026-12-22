@@ -400,7 +400,7 @@ function markMailRows() {
 async function openThread(r, folder) {
   closeResults();
   closePanel();
-  closeSide();
+  if (!sideOpening) closeSide();
   // the chat that was open steps aside (its draft kept)
   if (current) {
     if (schedAt) clearSched();
@@ -513,6 +513,7 @@ $("mail-people").addEventListener("click", async (e) => {
 function closeMail() {
   if (!mailbox.open) return;
   stashMail();
+  setContext(null);
   composerToMail(false);
   mailbox.open = null;
   $("mailconv").hidden = true;
@@ -546,8 +547,13 @@ function drawThread(got) {
       frag.appendChild(mailLine(`${m.sender} · ${m.subject}`, "calendar-blank"));
       continue;
     }
+    // saved (flagged) and reminded, marked as a chat message's
+    if (m.flagged) savedIds.add("mail:" + m.id);
+    else savedIds.delete("mail:" + m.id);
+    if (m.reminder_ms && m.reminder_ms > Date.now()) remindIds.add("mail:" + m.id);
+    else remindIds.delete("mail:" + m.id);
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
-    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: mailFiles(m), links: [] }, first);
+    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: mailFiles(m), links: [], mail: m }, first);
     row.classList.add("mail");
     // beside its time: its sensitivity label and its importance, as tags
     const meta = row.querySelector(".meta");
@@ -574,7 +580,8 @@ function drawThread(got) {
       row.classList.add("quoted");
       row.querySelector(".meta")?.appendChild(el("span", "hist", t("from the history")));
     }
-    row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
+    // a quoted one is no message of yours to act on: no bar
+    if (m.quoted || m.id.includes("#")) row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
     const wrap = el("div", "item");
     wrap.appendChild(row);
     frag.appendChild(wrap);
@@ -657,6 +664,123 @@ function openMailFile(f) {
   );
 }
 
+// ---- one e-mail's own actions, as a chat message's ------------------------
+// (docs/mail-actions.md) The same bar on hover and the same ⋯ menu, in the
+// same order and words; what only e-mail has, in its place in the menu.
+
+// the bar: answer, answer all, forward (as Outlook's), ⋯ (Claude on an
+// e-mail is still to come: its conversations live on a chat's messages)
+function mailActions(m) {
+  const r = m.mail;
+  const bar = el("div", "actions");
+  const btn = (ic, title, run, cls = "qr") => {
+    const b = el("button", cls);
+    b.title = title;
+    b.appendChild(icon(ic));
+    b.addEventListener("click", run);
+    bar.appendChild(b);
+    return b;
+  };
+  btn("arrow-bend-up-left", t("Reply"), () => answerMail(r, "one"));
+  btn("arrow-bend-double-up-left", t("Reply all"), () => answerMail(r, "all"));
+  btn("arrow-bend-up-right", t("Forward"), () => forwardDialog(m));
+  bar.appendChild(el("span", "sep"));
+  btn("dots-three", t("More options"), (e) => mailMessageMenu(m, e.currentTarget), "qr more");
+  return bar;
+}
+
+// the box answers this message (not the newest), "Replying to …" on top
+function answerMail(r, how) {
+  if (!mailbox.open) return;
+  mailTo = { ...mailTo, how, target: r.id, ...mailPeopleFor(how, r) };
+  drawMailTo();
+  setContext("reply", { sender: r.sender, html: r.html });
+  if (how === "forward") $("mail-to").querySelector("input")?.focus();
+}
+
+function mailMessageMenu(m, anchor) {
+  const r = m.mail;
+  const id = "mail:" + r.id;
+  const saved = savedIds.has(id);
+  const items = [
+    { icon: "arrow-bend-up-left", label: t("Reply"), act: () => answerMail(r, "one") },
+    { icon: "arrow-bend-double-up-left", label: t("Reply all"), act: () => answerMail(r, "all") },
+    { icon: "arrow-bend-up-right", label: t("Forward"), hint: "F", act: () => forwardDialog(m) },
+    { icon: saved ? "bookmark-simple-fill" : "bookmark-simple", label: saved ? t("Remove from saved") : t("Save this message"), hint: "S", act: () => mailMark(m, saved ? "unflag" : "flag") },
+    { icon: "alarm", label: t("Remind me"), sub: () => remindTimes((ms) => mailMark(m, "remind", ms)) },
+    { icon: "trash", label: t("Delete"), hint: "Del", act: () => confirmDialog(t("Delete this message?"), t("Delete"), () => mailMark(m, "delete")) },
+    "-",
+    { icon: "eye-slash", label: t("Mark as unread"), hint: "U", act: () => mailMark(m, "unread") },
+    "-",
+    !r.mine && { icon: "chat-circle-text", label: t("Chat with {0}", { 0: r.sender.split(" ")[0] }), act: () => chatAbout(r, false) },
+    { icon: "users-three", label: t("Chat with everyone"), act: () => chatAbout(r, true) },
+    { icon: "video-camera", label: t("Meeting with everyone"), act: () => meetAbout(r) },
+    "-",
+    { label: t("More actions"), sub: () => [
+      { icon: "file", label: t("Copy text"), act: () => copy(textOf(m)) },
+    ] },
+  ];
+  showMenu(items.filter(Boolean), anchor);
+}
+
+// save, remind, delete, unread: this message, in Outlook too
+async function mailMark(m, act, atMs) {
+  const r = m.mail;
+  const id = "mail:" + r.id;
+  const said = { flag: t("Saved 🔖"), unflag: t("Removed from saved"), unread: t("Marked as unread"), delete: t("Deleted") }[act]
+    || t("I'll remind you {0}", { 0: dateText(new Date(atMs), { weekday: "short", hour: HOUR, minute: "2-digit" }) });
+  try {
+    await invoke("mail_message_act", { id: r.id, act, atMs: atMs || null });
+  } catch (e) {
+    return toast(t("Couldn't save: {0}", { 0: e }));
+  }
+  toast(said);
+  if (act === "flag" || act === "remind") (r.flagged = true), savedIds.add(id);
+  if (act === "unflag") (r.flagged = false), (r.reminder_ms = null), savedIds.delete(id), remindIds.delete(id);
+  if (act === "remind") (r.reminder_ms = atMs), remindIds.add(id);
+  // the thread again (its marks, or without it), where it was scrolled
+  const got = mailbox.open && mailbox.open.got;
+  if (got && got.includes(r)) {
+    if (act === "delete") got.splice(got.indexOf(r), 1);
+    const scroller = $("mail-msgs").closest(".messages");
+    const top = scroller.scrollTop;
+    drawThread(got);
+    scroller.scrollTop = top;
+  }
+  if (act === "unread" && mailbox.open) {
+    mailbox.open.row.unread = (mailbox.open.row.unread || 0) + 1;
+    drawChats();
+  }
+  quickRows();
+  if (side === "saved") loadSaved();
+  if (mailbox.open && mailbox.open.folder) syncMail(mailbox.open.folder);
+}
+
+// Teams people of an e-mail: its sender, or everyone in it but you
+async function chatAbout(r, all) {
+  const people = all ? [{ name: r.sender, email: r.email }, ...(r.to_addr || []), ...(r.cc_addr || [])] : [{ name: r.sender, email: r.email }];
+  const emails = [...new Set(people.map((p) => (p.email || "").toLowerCase()).filter(Boolean))];
+  const mris = await invoke("mris_by_email", { emails }).catch(() => ({}));
+  const me = window.__TTUYRMSH_ME__;
+  const found = emails.filter((e) => mris[e] && mris[e] !== me).map((e) => ({ mri: mris[e], name: people.find((p) => (p.email || "").toLowerCase() === e)?.name || e }));
+  const outside = emails.filter((e) => !mris[e]);
+  if (!found.length) return toast(t("No one here is in Teams"));
+  if (outside.length) toast(t("Not in Teams: {0}", { 0: outside.join(", ") }));
+  if (found.length === 1) {
+    const [cid, title] = await invoke("chat_with", { mri: found[0].mri });
+    return openById(cid, title, "one");
+  }
+  newChat(found);
+}
+
+// a Teams meeting with everyone in it: the agenda's new meeting, filled in
+function meetAbout(r) {
+  const people = [{ name: r.sender, email: r.email }, ...(r.to_addr || []), ...(r.cc_addr || [])];
+  const seen = new Set();
+  const list = people.filter((p) => p.email && notMe(p) && !seen.has(p.email.toLowerCase()) && seen.add(p.email.toLowerCase()));
+  newMeeting(list, r.subject.replace(/^((re|res|fw|fwd|enc|rv)\s*:\s*)+/i, ""));
+}
+
 // ---- answering: our message box, with To, Cc and Bcc ----------------------
 // The chat's box moves under the open thread, with the people's lines on
 // top; each thread keeps its draft (words, people, files) while the app runs.
@@ -694,8 +818,10 @@ function composerToMail(on) {
   }
 }
 
-// the newest message you hold: the one answered or forwarded
-const mailTarget = (got) => [...(got || [])].reverse().find((m) => !m.quoted && !m.id.includes("#"));
+// the one answered or forwarded: the one picked ("Replying to …"), else the
+// newest you hold
+const mailTarget = (got) =>
+  (mailTo && mailTo.target && (got || []).find((m) => m.id === mailTo.target)) || [...(got || [])].reverse().find((m) => !m.quoted && !m.id.includes("#"));
 const sameMail = (a, b) => a.email.toLowerCase() === b.email.toLowerCase();
 const notMe = (p) => !ME_MAIL || p.email.toLowerCase() !== ME_MAIL;
 let ME_MAIL = "";
@@ -725,14 +851,18 @@ function restoreMail() {
   const d = mailDrafts.get(o.row.conversation);
   for (const m of o.got || []) if (m.mine) ME_MAIL = m.email.toLowerCase();
   if (d) {
-    mailTo = { how: d.how, to: d.to, cc: d.cc, bcc: d.bcc, shown: d.shown };
+    mailTo = { how: d.how, target: d.target || null, to: d.to, cc: d.cc, bcc: d.bcc, shown: d.shown };
     setEditor(d.html);
     attachments = d.attachments;
   } else {
+    mailTo = null;
     mailTo = { how: "all", ...mailPeopleFor("all", mailTarget(o.got)), bcc: [], shown: new Set() };
     setEditor("");
     attachments = [];
   }
+  // the message this draft answers, when one was picked
+  const picked = mailTo.target && (o.got || []).find((m) => m.id === mailTo.target);
+  setContext(picked ? "reply" : null, picked ? { sender: picked.sender, html: picked.html } : undefined);
   drawAttachments();
   drawMailTo();
   const scroller = $("mail-msgs").closest(".messages");
@@ -761,6 +891,7 @@ function drawMailTo() {
     label: t(label),
     act: () => {
       mailTo = { ...mailTo, how: k, ...mailPeopleFor(k, mailTarget(mailbox.open.got)) };
+      if (mailTo.target) setContext("reply", { sender: mailTarget(mailbox.open.got).sender, html: mailTarget(mailbox.open.got).html });
       drawMailTo();
       if (k === "forward") $("mail-to").querySelector("input").focus();
     },
@@ -1069,7 +1200,10 @@ async function sendMail() {
       return;
     }
     if (mailbox.open === o) {
-      mailTo = { how: "all", ...mailPeopleFor("all", target), bcc: [], shown: new Set() };
+      // the next answer goes to the newest again
+      setContext(null);
+      mailTo = { how: "all", target: null, bcc: [], shown: new Set() };
+      mailTo = { ...mailTo, ...mailPeopleFor("all", mailTarget(o.got)) };
       drawMailTo();
     }
     toast(t("Sent"));
@@ -1097,4 +1231,66 @@ function tellUnread() {
   if (n === unreadShown) return;
   unreadShown = n;
   invoke("set_unread", { n }).catch(() => {});
+}
+
+// "Replying to …" closed: the box answers the newest again
+$("context-x").addEventListener("click", () => {
+  if (!mailbox.open || !mailTo || !mailTo.target || mailTo.how === "new") return;
+  mailTo = { ...mailTo, target: null, ...mailPeopleFor(mailTo.how, null) };
+  mailTo = { ...mailTo, ...mailPeopleFor(mailTo.how, mailTarget(mailbox.open.got)) };
+  drawMailTo();
+});
+
+// an e-mail in Saved, as a saved message: who, when, its subject and start;
+// its reminder; a click opens it there
+function savedMailRow(s) {
+  const li = el("li", "sv mail" + (sideOn === "mail:" + s.id ? " on" : ""));
+  const av = avatar(s.sender || s.email, "one", null, s.email);
+  li.append(av, el("span", "name", s.sender || s.email), el("span", "when", listTime(s.ms)), el("span", "prev", [s.subject, s.preview].filter(Boolean).join(" · ")));
+  if (s.reminder_ms) {
+    const over = s.reminder_ms < Date.now();
+    li.appendChild(el("span", "due" + (over ? " over" : ""), t("Reminder {0}", { 0: dateText(new Date(s.reminder_ms), { weekday: "short", day: "numeric", hour: HOUR, minute: "2-digit" }) })));
+  }
+  const unsave = async () => {
+    li.remove();
+    savedIds.delete("mail:" + s.id);
+    quickRows();
+    try {
+      await invoke("mail_message_act", { id: s.id, act: "unflag", atMs: null });
+      toast(t("Removed from saved"));
+    } catch (e) {
+      toast(t("Couldn't: {0}", { 0: e }));
+      loadSaved();
+    }
+  };
+  const more = el("button", "icon-btn more");
+  more.title = t("More options");
+  more.appendChild(icon("dots-three"));
+  const menu = (anchor) => showMenu([{ icon: "bookmark-simple", label: t("Remove from saved"), act: unsave }], anchor);
+  more.addEventListener("click", (e) => {
+    e.stopPropagation();
+    menu(more);
+  });
+  li.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    menu({ x: e.clientX, y: e.clientY });
+  });
+  li.appendChild(more);
+  li.addEventListener("click", () => {
+    sideOn = "mail:" + s.id;
+    for (const x of $("side").querySelectorAll(".sv")) x.classList.toggle("on", x === li);
+    const row = { conversation: s.conversation, subject: s.subject, people: [s.sender], emails: [s.email], unread: 0, count: 1 };
+    fromSide(async () => {
+      await openThread(row, s.folder || null);
+      // to that message, lit a moment, as a chat's jump
+      const it = [...$("mail-msgs").querySelectorAll(".msg")].find((x) => x.msg && x.msg.id === "mail:" + s.id);
+      const item = it && it.closest(".item");
+      if (item) {
+        item.scrollIntoView({ block: "center" });
+        item.classList.add("flash");
+        setTimeout(() => item.classList.remove("flash"), 1600);
+      }
+    });
+  });
+  return li;
 }

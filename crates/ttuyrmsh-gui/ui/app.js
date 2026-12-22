@@ -1502,15 +1502,18 @@ const dateLabel = (ms) => dateText(new Date(ms), { weekday: "short", day: "numer
 const unsaving = new Map(); // message id -> when
 
 async function loadSaved() {
-  let list;
+  let list, mails;
+  // the e-mails saved (Outlook's flag) come under the chats', a line between
+  const mailSaved = LIVE ? invoke("mail_saved").catch(() => []) : Promise.resolve([]);
   try {
     list = await invoke("saved_list");
   } catch (e) {
     return drawSide("saved", [], t("Couldn't read them: {0}", { 0: e }));
   }
+  mails = await mailSaved;
   for (const [id, at] of unsaving) if (Date.now() - at > 60e3 || !list.some((s) => s.id === id)) unsaving.delete(id);
   list = list.filter((s) => !unsaving.has(s.id));
-  savedIds = new Set(list.map((s) => s.id));
+  savedIds = new Set([...list.map((s) => s.id), ...mails.map((s) => "mail:" + s.id)]);
   quickRows();
   const today = new Date().toISOString().slice(0, 10);
   // with a due date first, soonest first; then newest saved
@@ -1548,7 +1551,7 @@ async function loadSaved() {
       fromSide(() => openAt(s.conv, s.title, s.id));
     });
     return li;
-  }), t("Nothing saved. Save a message from its menu."));
+  }).concat(mails.length && list.length ? [el("li", "sv-line")] : [], mails.map(savedMailRow)), t("Nothing saved. Save a message from its menu."));
 }
 
 async function unsave(s, li) {
@@ -2711,15 +2714,21 @@ function pickPeople(title, label, start, done, extra, nobodyOk) {
 // a new chat, as Teams': a draft in the conversation's place with "To:"
 // on top; the first message makes it (your 1:1 with one person, a group
 // with more)
-function newChat() {
+function newChat(people) {
   if (!LIVE) return toast(t("Offline: showing the cache"));
   let c = chats.find((x) => x.fresh && x.id.startsWith("new:"));
   if (!c) {
     const id = `new:group:${Date.now()}`;
     c = { id, title: t("New chat"), real: t("New chat"), kind: "group", preview: "", ms: Date.now(), unread: false, muted: false, tags: [], hidden: false, read_ms: 0, key: id, link: "", fresh: { members: [], people: [], topic: "" } };
     chats.unshift(c);
-    drawChats();
   }
+  // with these people already in its "To:" (an e-mail's, say)
+  if (people && people.length) {
+    c.fresh.people = people.map((p) => ({ mri: p.mri, name: p.name }));
+    c.fresh.members = c.fresh.people.map((p) => p.mri);
+    c.title = c.real = c.fresh.people.map((p) => p.name.split(" ")[0]).join(", ");
+  }
+  drawChats();
   openChat(c.id);
 }
 
@@ -3681,7 +3690,8 @@ function forwardHeads(body, forwards) {
 // what shows over a bubble on hover: quick reactions and the ⋯ menu
 // a bubble narrower than its bar: the bar starts at the bubble's left
 // rather than reaching past the avatar
-document.getElementById("msgs").addEventListener("mouseover", (e) => {
+// (an e-mail's thread, #mail-msgs, too)
+const onBubbleHover = (e) => {
   const b = e.target.closest?.(".bubble");
   if (b && b.dataset.acts) {
     delete b.dataset.acts;
@@ -3691,9 +3701,11 @@ document.getElementById("msgs").addEventListener("mouseover", (e) => {
     b.dataset.w = "1";
     b.classList.toggle("narrow", !b.closest(".mine") && b.offsetWidth < 250);
   }
-});
+};
+for (const id of ["msgs", "mail-msgs"]) document.getElementById(id)?.addEventListener("mouseover", onBubbleHover);
 
 function actions(m) {
+  if (m.mail) return mailActions(m);
   const bar = el("div", "actions");
   // deleted: only its ⋯ (its history), nothing to react to or answer
   if (m.deleted) {
@@ -3773,6 +3785,7 @@ const msgLink = (conv, id) =>
 // Teams' order, icons and keys (Q, F, S, Del, P, U); what Teams has and we
 // don't (Outlook, translation, report) is left out
 function messageMenu(m, anchor) {
+  if (m.mail) return mailMessageMenu(m, anchor);
   // deleted: what it said, nothing else to do with it
   if (m.deleted) return showMenu([{ icon: "clock", label: t("Edit history"), act: () => historyDialog(m) }], anchor);
   const id = String(m.id), conv = current.id;
@@ -3835,13 +3848,17 @@ function countReminders() {
 }
 
 function remindItems(m) {
-  const at = (ms) => () => act(t("I'll remind you {0}", { 0: dateText(new Date(ms), { weekday: "short", hour: HOUR, minute: "2-digit" }) }), "remind", { conv: current.id, id: String(m.id), atMs: ms }, () => {
+  return remindTimes((ms) => act(t("I'll remind you {0}", { 0: dateText(new Date(ms), { weekday: "short", hour: HOUR, minute: "2-digit" }) }), "remind", { conv: current.id, id: String(m.id), atMs: ms }, () => {
     remindersOpen++;
     remindIds.add(String(m.id));
     redrawMsg(m);
     quickRows();
     setTimeout(countReminders, 5000);
-  });
+  }));
+}
+// the times Teams offers, for a chat's message and an e-mail's alike
+function remindTimes(set) {
+  const at = (ms) => () => set(ms);
   const now = Date.now();
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -4269,10 +4286,13 @@ function confirmDialog(text, label, run) {
 
 // as Teams': recipients (chats and people) as chips, a message of your
 // own above the forwarded one, and the preview
+// An e-mail's too: a chat gets it as a message, a person by e-mail (any
+// address, outside the company too).
 function forwardDialog(m) {
-  modal(t("Forward this message"), (card, close) => {
+  const mail = m.mail;
+  modal(mail ? t("Forward this e-mail") : t("Forward this message"), (card, close) => {
     card.classList.add("fwd-dialog");
-    card.appendChild(el("p", "hint", t("You can forward it to any chat or person.")));
+    card.appendChild(el("p", "hint", mail ? t("To a chat, or by e-mail to anyone.") : t("You can forward it to any chat or person.")));
     const label = el("div", "fd-label");
     label.append(t("Add recipients"), el("span", "req", " *"));
     const field = el("div", "fd-field");
@@ -4286,11 +4306,13 @@ function forwardDialog(m) {
     const wrap = el("div", "fd-wrap");
     wrap.append(field, found);
     const picked = []; // { chat } or { person }
-    const name = (p) => (p.chat ? p.chat.title : p.person.name);
+    let ok; // the Forward button, on once someone is picked
+    const name = (p) => (p.chat ? p.chat.title : p.person.name || p.person.email);
     const drawChips = () => {
       chips.replaceChildren(...picked.map((p, i) => {
         const chip = el("span", "chip");
-        chip.append(avatar(name(p), p.chat ? p.chat.kind : "one", p.chat?.id, p.person?.mri), el("span", null, name(p)));
+        chip.append(avatar(name(p), p.chat ? p.chat.kind : "one", p.chat?.id, p.person?.mri || p.person?.email), el("span", null, name(p)));
+        if (mail && p.person) chip.appendChild(icon("envelope-simple"));
         const x = el("button", "x", "×");
         x.title = t("Remove");
         x.addEventListener("click", (e) => {
@@ -4329,16 +4351,20 @@ function forwardDialog(m) {
         const rows = local.map((c) => row(c.title, c.kind, c.kind === "one" ? t("Chat") : c.kind === "meeting" ? t("Meeting chat") : c.kind === "notes" ? "" : t("Group chat"), { chat: c }));
         // people with no chat in the list above
         const shown = new Set(local.filter((c) => c.kind === "one").map((c) => c.key));
-        for (const p of people) if (!shown.has(p.mri) && !picked.some((x) => (x.person ? x.person.mri : x.chat.kind === "one" && x.chat.key) === p.mri)) rows.push(row(p.name, "one", p.detail || p.email || "", { person: p }));
+        if (mail) {
+          // people by e-mail: their address under the name, an envelope
+          for (const p of people) if (!picked.some((x) => x.person && x.person.email.toLowerCase() === p.email.toLowerCase())) rows.push(row(p.name || p.email, "one", "✉ " + p.email, { person: p }));
+          if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q) && !people.some((p) => p.email.toLowerCase() === q.toLowerCase())) rows.push(row(q, "one", "✉ " + q, { person: { name: "", email: q } }));
+        } else for (const p of people) if (!shown.has(p.mri) && !picked.some((x) => (x.person ? x.person.mri : x.chat.kind === "one" && x.chat.key) === p.mri)) rows.push(row(p.name, "one", p.detail || p.email || "", { person: p }));
         found.replaceChildren(...rows);
         found.hidden = !rows.length;
       };
       draw([]);
       clearTimeout(timer);
-      if (!q || !LIVE) return;
+      if (!q || !LIVE || (mail && q.length < 2)) return;
       const n = ++asked;
       timer = setTimeout(async () => {
-        const people = await invoke("people_search", { q }).catch(() => []);
+        const people = await invoke(mail ? "mail_people" : "people_search", { q }).catch(() => []);
         if (n === asked) draw(people);
       }, 200);
     };
@@ -4371,8 +4397,14 @@ function forwardDialog(m) {
     forwardHeads(body, [{ name: m.mine ? "" : m.sender, mri: m.sender_mri, ms: m.ms }]);
     preview.append(note, body);
     card.append(label, wrap, el("div", "fd-label", t("Message preview")), preview);
+    if (mail) {
+      ok = buttons(card, close, t("Forward"), () => forwardMail(mail, m, picked, note.value.trim()));
+      ok.disabled = true;
+      setTimeout(() => input.focus(), 0);
+      return;
+    }
     const conv = current.id;
-    const ok = buttons(card, close, t("Forward"), async () => {
+    ok = buttons(card, close, t("Forward"), async () => {
       try {
         const targets = [];
         for (const p of picked) targets.push(p.chat ? p.chat.id : (await invoke("chat_with", { mri: p.person.mri }))[0]);
@@ -4385,6 +4417,36 @@ function forwardDialog(m) {
     ok.disabled = true;
     setTimeout(() => input.focus(), 0);
   });
+}
+
+// an e-mail forwarded from the dialog: to chats as a message of yours (your
+// words, then the e-mail's subject, sender and text), to people by e-mail
+async function forwardMail(r, m, picked, note) {
+  const chatsTo = picked.filter((p) => p.chat || (p.person && p.person.mri && !p.person.email));
+  const people = picked.filter((p) => p.person && p.person.email).map((p) => ({ name: p.person.name || "", email: p.person.email }));
+  const said = [];
+  try {
+    if (chatsTo.length) {
+      const text = textOf(m).slice(0, 8000);
+      const head = `<p><b>${escapeHtml(r.subject || t("(no subject)"))}</b></p><p>${escapeHtml(t("From"))}: ${escapeHtml(r.sender)}${r.email ? ` &lt;${escapeHtml(r.email)}&gt;` : ""} · ${escapeHtml(dateText(new Date(r.ms), { day: "numeric", month: "short", hour: HOUR, minute: "2-digit" }))}</p>`;
+      const body = text.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
+      const html = (note ? `<p>${escapeHtml(note)}</p>` : "") + `<blockquote>${head}${body}</blockquote>`;
+      for (const p of chatsTo) {
+        const conv = p.chat ? p.chat.id : (await invoke("chat_with", { mri: p.person.mri }))[0];
+        const { cmid } = await invoke("draft", { html });
+        await invoke("send", { conv, html, people: [], cmid, reply: null, attachments: [], atMs: null });
+      }
+      said.push(chatsTo.length > 1 ? t("Forwarded to {0} chats", { 0: chatsTo.length }) : t("Forwarded to 1 chat"));
+    }
+    if (people.length) {
+      const html = note ? `<p>${escapeHtml(note)}</p>` : "<p></p>";
+      await invoke("mail_send", { id: r.id, how: "forward", html, to: people, cc: [], bcc: [], files: [], subject: "" });
+      said.push(t("Forwarded by e-mail to {0}", { 0: people.map((p) => p.name || p.email).join(", ") }));
+    }
+    toast(said.join(" · "));
+  } catch (e) {
+    toast(t("Couldn't forward: {0}", { 0: e }));
+  }
 }
 
 async function historyDialog(m) {

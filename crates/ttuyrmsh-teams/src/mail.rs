@@ -25,8 +25,8 @@ use crate::owa;
 pub const OUTLOOK_RESOURCE: &str = "https://outlook.office.com";
 const OWA: &str = "https://outlook.office.com/owa";
 /// What a thread's list reads of a message (Outlook web's names).
-const LIST: [&str; 16] = [
-    "Subject", "From", "DisplayTo", "DisplayCc", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "InferenceClassification", "ParentFolderId", "IsDraft",
+const LIST: [&str; 18] = [
+    "ReminderIsSet", "ReminderDueBy", "Subject", "From", "DisplayTo", "DisplayCc", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "InferenceClassification", "ParentFolderId", "IsDraft",
     "Importance", "Flag", "Categories", "ConversationId", "ItemClass",
 ];
 
@@ -101,6 +101,8 @@ pub struct Mail {
     pub full: String,
     /// the files sent with it (read with a thread)
     pub files: Vec<MailFile>,
+    /// when Outlook reminds you of it (a flag with a reminder)
+    pub reminder: Option<DateTime<Utc>>,
 }
 
 /// A file sent with a message.
@@ -182,6 +184,10 @@ impl Mail {
             html: body("UniqueBody").or_else(|| body("Body")).unwrap_or_default(),
             full: body("Body").unwrap_or_default(),
             files: v["Attachments"].as_array().into_iter().flatten().filter_map(MailFile::from_owa).collect(),
+            reminder: (v["ReminderIsSet"].as_bool() == Some(true))
+                .then(|| v["ReminderDueBy"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()))
+                .flatten()
+                .map(|t| t.with_timezone(&Utc)),
         })
     }
 
@@ -217,6 +223,7 @@ impl Mail {
             html: without_tip(v["uniqueBody"]["content"].as_str().or(v["body"]["content"].as_str()).unwrap_or("")),
             full: v["body"]["content"].as_str().map(without_tip).unwrap_or_default(),
             files: Vec::new(),
+            reminder: None,
         })
     }
 }
@@ -465,6 +472,43 @@ fn in_folder(mut v: Value, folder: &str) -> Value {
     v
 }
 
+/// The flagged messages in `folders` (ids, as `folders` gives them), the
+/// newest first: Outlook's "Flagged", saved for later.
+pub async fn flagged(http: &Client, token: &str, folders: &[String]) -> Result<Vec<Mail>> {
+    if folders.is_empty() {
+        return Ok(Vec::new());
+    }
+    // PidTagFlagStatus: 2 is flagged (1 done)
+    let restriction = json!({
+        "__type": "RestrictionType:#Exchange",
+        "Item": { "__type": "IsEqualTo:#Exchange", "Item": { "__type": "ExtendedPropertyUri:#Exchange", "PropertyTag": "0x1090", "PropertyType": "Integer" }, "FieldURIOrConstant": { "__type": "FieldURIOrConstantType:#Exchange", "Item": { "__type": "Constant:#Exchange", "Value": "2" } } },
+    });
+    let mut out = Vec::new();
+    for chunk in folders.chunks(100) {
+        let body = owa::call(
+            http,
+            token,
+            "FindItem",
+            json!({
+                "__type": "FindItemRequest:#Exchange",
+                "ItemShape": item_shape(&LIST),
+                "ParentFolderIds": chunk.iter().map(|f| owa::folder_ref(f)).collect::<Vec<_>>(),
+                "Traversal": "Shallow",
+                "Paging": owa::page(0, 200),
+                "Restriction": restriction,
+                "SortOrder": [{ "__type": "SortResults:#Exchange", "Order": "Descending", "Path": owa::prop("DateTimeReceived") }],
+            }),
+        )
+        .await?;
+        // one answer a folder, in their order
+        for (a, folder) in owa::answers(&body, "reading flagged mail")?.iter().zip(chunk) {
+            out.extend(a["RootFolder"]["Items"].as_array().into_iter().flatten().filter_map(|v| Mail::from_owa(&in_folder(v.clone(), folder))));
+        }
+    }
+    out.sort_by(|a, b| b.received.cmp(&a.received));
+    Ok(out)
+}
+
 /// A folder's messages, newest first: `top` of them after the `skip` newest
 /// (without their bodies).
 pub async fn messages(http: &Client, token: &str, folder: &str, top: usize, skip: usize) -> Result<Vec<Mail>> {
@@ -549,8 +593,8 @@ fn searched(v: &Value) -> Option<Mail> {
 }
 
 /// What a thread reads of each message.
-const THREAD: [&str; 20] = [
-    "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
+const THREAD: [&str; 22] = [
+    "ReminderIsSet", "ReminderDueBy", "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
     "Importance", "Flag", "Categories", "ConversationId", "UniqueBody", "Body", "InferenceClassification", "ItemClass",
 ];
 
@@ -922,27 +966,49 @@ pub enum Act {
     Move(String),
     /// To Deleted Items, as Outlook's delete.
     Delete,
+    /// Flagged, with Outlook's reminder at that time (it rings in Outlook
+    /// too); due that day.
+    Remind(DateTime<Utc>),
 }
 
 /// Does `what` to each message, fifty to a request.
 pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Result<()> {
     for chunk in ids.chunks(50) {
         let items: Vec<Value> = chunk.iter().map(|id| owa::item_ref(id)).collect();
-        let set = |field: &str, value: Value| {
-            let mut item = json!({ "__type": "Message:#Exchange" });
-            item[field] = value;
+        let set_all = |fields: &[(&str, Value)]| {
+            let updates: Vec<Value> = fields
+                .iter()
+                .map(|(field, value)| {
+                    let mut item = json!({ "__type": "Message:#Exchange" });
+                    item[*field] = value.clone();
+                    json!({ "__type": "SetItemField:#Exchange", "Path": owa::prop(field), "Item": item })
+                })
+                .collect();
             json!({
                 "__type": "UpdateItemRequest:#Exchange",
-                "ItemChanges": items.iter().map(|i| json!({ "__type": "ItemChange:#Exchange", "ItemId": i, "Updates": [{ "__type": "SetItemField:#Exchange", "Path": owa::prop(field), "Item": item }] })).collect::<Vec<_>>(),
+                "ItemChanges": items.iter().map(|i| json!({ "__type": "ItemChange:#Exchange", "ItemId": i, "Updates": updates })).collect::<Vec<_>>(),
                 "ConflictResolution": "AlwaysOverwrite",
                 "MessageDisposition": "SaveOnly",
                 "SuppressReadReceipts": true,
             })
         };
         let move_to = |to: &str| json!({ "__type": "MoveItemRequest:#Exchange", "ItemIds": items, "ToFolderId": owa::target(to), "ReturnNewItemIds": false });
+        let flag = |on: bool| json!({ "__type": "FlagType:#Exchange", "FlagStatus": if on { "Flagged" } else { "NotFlagged" } });
         let (action, req) = match what {
-            Act::Read(r) => ("UpdateItem", set("IsRead", json!(r))),
-            Act::Flag(f) => ("UpdateItem", set("Flag", json!({ "__type": "FlagType:#Exchange", "FlagStatus": if *f { "Flagged" } else { "NotFlagged" } }))),
+            Act::Read(r) => ("UpdateItem", set_all(&[("IsRead", json!(r))])),
+            Act::Flag(true) => ("UpdateItem", set_all(&[("Flag", flag(true))])),
+            // its reminder goes with the flag, as in Outlook
+            Act::Flag(false) => ("UpdateItem", set_all(&[("Flag", flag(false)), ("ReminderIsSet", json!(false))])),
+            Act::Remind(at) => {
+                // due on that day, here
+                let day = at.with_timezone(&chrono::Local).date_naive().and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).single()).map(|d| d.to_rfc3339());
+                let mut f = flag(true);
+                if let Some(day) = day {
+                    f["StartDate"] = json!(day);
+                    f["DueDate"] = json!(day);
+                }
+                ("UpdateItem", set_all(&[("Flag", f), ("ReminderIsSet", json!(true)), ("ReminderDueBy", json!(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))]))
+            }
             Act::Move(to) => ("MoveItem", move_to(to)),
             Act::Delete => ("MoveItem", move_to("deleteditems")),
         };

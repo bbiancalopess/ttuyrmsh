@@ -63,24 +63,41 @@ Each row gives Outlook's item, what Teams has for it, and the proposal.
 | (none) | Pin for everyone (P) | **Pin** the thread to the top of its section, as a chat's pin. Yours only: e-mail has no "everyone" | Outlook's pin (`RenewTime`): to probe |
 | (none) | Edit, edit history, read by | None: a sent e-mail can't be changed. Read receipts are left out | |
 
+## Decided (the user, 2026-12-22)
+
+- **Each its own menu**, no "Outlook ▸" submenu: an e-mail's ⋯ has what
+  e-mail does, a chat's what a chat does. Where they share a thing, it is
+  the same item (words, icon, place), so neither feels strange.
+- **Saved together**: saved (flagged) e-mails under the chats' saved
+  messages, a line between.
+- **Remind me** as the chats' (the same times), done with Outlook's own
+  flag and reminder, so it rings in Outlook too.
+- **Share in a chat is Forward**: the chats' forward dialog. A chat picked
+  gets the e-mail as your message (subject, sender, its text); a person
+  picked (any address) gets it by e-mail.
+
+## Done (2026-12-22)
+
+On hover: Reply, Reply all, Forward, ⋯ (each answers **this** message,
+"Replying to …" over the box). The ⋯: Reply, Reply all, Forward, Save /
+Remove from saved, Remind me ▸, Delete, "-", Mark as unread, "-", Chat
+with the sender, Chat with everyone, Meeting with everyone, "-", More
+actions ▸ Copy text. Checked live on a test mail: remind (flag, reminder
+at the time asked), unflag (reminder gone), unread; delete as a thread's.
+
+Still to do: Ask Claude on an e-mail (its conversations live on a chat's
+messages), Copy link (Outlook's link: to check), reactions (to probe),
+forward as attachment, send again, junk, phishing, block, details, save
+as .eml, print, mute.
+
 ## The order, as Teams'
 
 On an e-mail's ⋯: Reply / Reply all / Forward first (the bar's again, for
-the keyboard), then Share in a chat, Copy link, Save (S), Remind me ▸,
-Ask Claude, Delete (Del), "-", Mark as unread (U), "-", Chat with them,
-Meeting with everyone, "-", **Outlook ▸** (forward as attachment, send
-again, report junk, report phishing, block the sender, message details,
-save as file, print), More actions ▸ (copy text).
+the keyboard), then Copy link, Save (S), Remind me ▸, Ask Claude, Delete
+(Del), "-", Mark as unread (U), "-", Chat with them, Meeting with
+everyone, "-", what only e-mail has (forward as attachment, send again,
+report junk, report phishing, block the sender, message details, save as
+file, print), More actions ▸ (copy text).
 
 Keys, as the chats': F forward, S save, U unread, Del delete. R reply and
 A reply all, as Outlook's.
-
-## Open (the user's call)
-
-1. Saved: should a saved (flagged) e-mail show in "Saved" next to saved
-   messages, or stay apart?
-2. Remind me: is a flag with a reminder enough (Outlook rings, and so do
-   we), or should it be our own reminder, as the chats'?
-3. Share in a chat: send the whole e-mail or its start and a link? A
-   link only opens for people who can read the e-mail (usually only the
-   people in it).
