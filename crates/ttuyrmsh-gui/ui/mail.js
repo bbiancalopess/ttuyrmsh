@@ -19,7 +19,47 @@ const mailbox = {
   shown: new Map(), // folder id → how many rows it shows (a page at a time)
   errors: new Map(), // folder id → what went wrong
   open: null, // {row, folder}
+  saved: null, // your saved (flagged) e-mails, as mail_saved lists them
 };
+
+// the block's Saved: read with the folders and after a save or a removal
+async function loadMailSaved() {
+  if (!LIVE || !featureOn("mail")) return;
+  try {
+    mailbox.saved = await invoke("mail_saved");
+  } catch (e) {
+    console.warn("mail saved", e);
+    return;
+  }
+  for (const id of [...savedIds]) if (id.startsWith("mail:")) savedIds.delete(id);
+  for (const s of mailbox.saved) savedIds.add("mail:" + s.id);
+  mailReminders = mailbox.saved.filter((s) => s.reminder_ms);
+  setReminders();
+  drawMail();
+}
+
+// the saved ones as a section, first, while there are any
+function savedMailSection() {
+  const key = "mail:saved";
+  return {
+    key,
+    name: t("Saved"),
+    saved: true,
+    head: (open) => {
+      const head = el("li", "sec" + (open ? "" : " shut"));
+      head.dataset.sec = key;
+      head.appendChild(icon("caret-down"));
+      head.appendChild(Object.assign(icon("bookmark-simple"), { classList: "ico svc" }));
+      head.appendChild(el("span", "t", t("Saved")));
+      if (!open) head.appendChild(el("span", "count", String(mailbox.saved.length)));
+      return head;
+    },
+    rows: (ul) => {
+      const list = mailbox.saved.slice().sort((a, b) => (a.reminder_ms || Infinity) - (b.reminder_ms || Infinity) || b.ms - a.ms);
+      for (const s of list) ul.appendChild(savedMailLi(s));
+    },
+  };
+}
 
 // rows a folder shows at first, and more each "Show more"
 const MAIL_SHOWN = 15;
@@ -67,6 +107,7 @@ function mailSections() {
   out.sort((a, b) => a.name.localeCompare(b.name));
   // the rest, as the chats': last
   if (inbox) out.push(Object.assign(mailSection(inbox, t("Inbox")), { inbox: true }));
+  if (mailbox.saved && mailbox.saved.length) out.unshift(savedMailSection());
   return out;
 }
 
@@ -286,6 +327,8 @@ function mailFound() {
 }
 
 $("mail-list").addEventListener("click", (e) => {
+  const sv = e.target.closest(".saved-mail");
+  if (sv) return openSavedMail(sv.saved);
   chatClick(e);
   const sec = e.target.closest(".sec");
   if (!sec) return;
@@ -299,8 +342,9 @@ $("mail-list").addEventListener("contextmenu", (e) => {
   const sec = e.target.closest(".sec");
   if (!li && !sec) return;
   e.preventDefault();
-  if (li) mailMenu(li, { x: e.clientX, y: e.clientY });
-  else mailSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
+  if (li && li.saved) savedMailMenu(li.saved, { x: e.clientX, y: e.clientY });
+  else if (li) mailMenu(li, { x: e.clientX, y: e.clientY });
+  else if (sec.dataset.sec !== "mail:saved") mailSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
 });
 $("mail-more").addEventListener("click", (e) => {
   const inbox = (mailbox.folders || []).find((x) => x.well_known === "inbox");
@@ -374,7 +418,7 @@ for (const b of $("mail-chips").children)
 // a thread dragged onto a mail section's header goes to that folder
 let mailDrag = null; // {li, x0, y0, ghost, over}
 $("mail-list").addEventListener("pointerdown", (e) => {
-  const li = e.button === 0 && e.target.closest(".chat.mail");
+  const li = e.button === 0 && e.target.closest(".chat.mail:not(.saved-mail)");
   if (li) mailDrag = { li, x0: e.clientX, y0: e.clientY };
 });
 document.addEventListener("pointermove", (e) => {
@@ -388,7 +432,7 @@ document.addEventListener("pointermove", (e) => {
     document.body.classList.add("sorting");
   }
   mailDrag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
-  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mail-list > .sec[data-sec^="mail:"]');
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mail-list > .sec[data-sec^="mail:"]:not([data-sec="mail:saved"])');
   const ok = under && under.dataset.sec !== "mail:" + mailDrag.li.folder ? under : null;
   if (mailDrag.over !== ok) {
     mailDrag.over?.classList.remove("drop-on");
@@ -413,6 +457,7 @@ async function loadFolders() {
   try {
     mailbox.folders = await invoke("mail_folders");
     mailbox.errors.delete("folders");
+    loadMailSaved();
   } catch (e) {
     mailbox.errors.set("folders", String(e));
     console.warn("mail folders", e);
@@ -1260,7 +1305,7 @@ async function mailMark(m, act, atMs) {
     drawChats();
   }
   quickRows();
-  if (side === "saved") loadSaved();
+  if (["flag", "unflag", "remind"].includes(act)) loadMailSaved();
   if (mailbox.open && mailbox.open.folder) syncMail(mailbox.open.folder);
 }
 
@@ -1749,47 +1794,45 @@ $("context-x").addEventListener("click", () => {
   drawMailTo();
 });
 
-// an e-mail in Saved, as a saved message: who, when, its subject and start;
-// its reminder; a click opens it there
-function savedMailRow(s) {
-  const li = el("li", "sv mail" + (sideOn === "mail:" + s.id ? " on" : ""));
-  const av = avatar(s.sender || s.email, "one", null, s.email);
-  li.append(av, el("span", "name", s.sender || s.email), el("span", "when", listTime(s.ms)), el("span", "prev", [s.subject, s.preview].filter(Boolean).join(" · ")));
+// a saved e-mail, as the block's other rows: who, when, its subject and
+// start; its reminder; a click opens it at that message
+function savedMailLi(s) {
+  const open = mailbox.open && mailbox.open.row.conversation === s.conversation;
+  const li = el("li", "chat mail saved-mail" + (open ? " on" : ""));
+  li.setAttribute("role", "option");
+  li.saved = s;
+  const name = el("span", "name");
+  name.appendChild(el("span", "t", s.subject || t("(no subject)")));
+  const who = s.sender || s.email;
+  // its reminder: an alarm by the subject (red once past), the time on hover
   if (s.reminder_ms) {
-    const over = s.reminder_ms < Date.now();
-    li.appendChild(el("span", "due" + (over ? " over" : ""), t("Reminder {0}", { 0: dateText(new Date(s.reminder_ms), { weekday: "short", day: "numeric", hour: HOUR, minute: "2-digit" }) })));
+    const a = icon("alarm");
+    if (s.reminder_ms < Date.now()) a.classList.add("over");
+    name.appendChild(a);
+    li.title = t("Reminder {0}", { 0: dateText(new Date(s.reminder_ms), { weekday: "short", day: "numeric", hour: HOUR, minute: "2-digit" }) });
   }
-  const unsave = async () => {
-    li.remove();
-    savedIds.delete("mail:" + s.id);
-    quickRows();
+  li.append(avatar(who, "one", null, s.email), name, el("span", "when", listTime(s.ms)), el("span", "prev", [who, s.preview].filter(Boolean).join(": ")));
+  return li;
+}
+
+// its menu: the reminder (Outlook's), and out of Saved
+function savedMailMenu(s, anchor) {
+  const run = (act, atMs, done) => async () => {
     try {
-      await invoke("mail_message_act", { id: s.id, act: "unflag", atMs: null });
-      toast(t("Removed from saved"));
+      await invoke("mail_message_act", { id: s.id, act, atMs: atMs || null });
+      toast(done);
     } catch (e) {
       toast(t("Couldn't: {0}", { 0: e }));
-      loadSaved();
     }
+    loadMailSaved();
   };
-  const more = el("button", "icon-btn more");
-  more.title = t("More options");
-  more.appendChild(icon("dots-three"));
-  const menu = (anchor) => showMenu([{ icon: "bookmark-simple", label: t("Remove from saved"), act: unsave }], anchor);
-  more.addEventListener("click", (e) => {
-    e.stopPropagation();
-    menu(more);
-  });
-  li.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    menu({ x: e.clientX, y: e.clientY });
-  });
-  li.appendChild(more);
-  li.addEventListener("click", () => {
-    sideOn = "mail:" + s.id;
-    for (const x of $("side").querySelectorAll(".sv")) x.classList.toggle("on", x === li);
-    openSavedMail(s);
-  });
-  return li;
+  showMenu([
+    { icon: "alarm", label: s.reminder_ms ? t("Remind me later") : t("Remind me"), sub: () => remindTimes((ms) => run("remind", ms, t("I'll remind you {0}", { 0: dateLabel(ms) }))()) },
+    s.reminder_ms && { icon: "check", label: t("Mark as completed"), act: run("complete", null, t("Completed")) },
+    s.reminder_ms && { icon: "alarm", label: t("Remove the reminder"), act: run("noremind", null, t("Removed")) },
+    "-",
+    { icon: "bookmark-simple", label: t("Remove from saved"), act: run("unflag", null, t("Removed from saved")) },
+  ].filter(Boolean), anchor);
 }
 
 // a saved e-mail's thread, at that message, lit a moment as a chat's jump
@@ -1808,34 +1851,3 @@ function openSavedMail(s) {
     });
 }
 
-// an e-mail in Reminders, as a chat's: Done (Outlook's "Mark complete"),
-// Later ▸ and Remove (the reminder; it stays saved)
-function mailReminderRow(s, now) {
-  const li = el("li", "hit");
-  const head = el("div", "hit-head");
-  const over = s.reminder_ms <= now;
-  head.append(el("b", null, s.subject || t("(no subject)")), el("span", "hit-who", s.sender || s.email), el("span", "hit-when" + (over ? " over" : ""), dateLabel(s.reminder_ms)));
-  const body = el("div", "hit-body");
-  body.appendChild(el("span", "snip", s.preview || ""));
-  const tools = el("div", "hit-tools");
-  const run = (act, atMs, done) => async (e) => {
-    e && e.stopPropagation && e.stopPropagation();
-    try {
-      await invoke("mail_message_act", { id: s.id, act, atMs: atMs || null });
-      toast(done);
-      await loadSaved();
-      loadReminders();
-    } catch (err) {
-      toast(t("Couldn't: {0}", { 0: err }));
-    }
-  };
-  tools.append(
-    itemButton(t("Done"), t("Mark as completed"), run("complete", null, t("Completed"))),
-    itemButton(t("Later ▸"), t("Remind me later"), (e) => showMenu(laterItems().map(([label, ms]) => ({ label, act: run("remind", ms, t("I'll remind you {0}", { 0: dateLabel(ms) })) })), e.currentTarget)),
-    itemButton(t("Remove"), t("Remove the reminder"), run("noremind", null, t("Removed"))),
-  );
-  body.appendChild(tools);
-  li.append(avatar(s.sender || s.email, "one", null, s.email), head, body);
-  li.addEventListener("click", () => openSavedMail(s));
-  return li;
-}

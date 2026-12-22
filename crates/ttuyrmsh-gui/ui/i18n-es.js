@@ -769,7 +769,7 @@ DICT.es = {
   "E-mail (Outlook)": "Correo (Outlook)",
   "With the same Microsoft account.": "Con la misma cuenta Microsoft.",
   "Show e-mail": "Mostrar correo",
-  "Your Outlook folders under the chats, and saved e-mails in Saved.": "Tus carpetas de Outlook bajo los chats, y los correos guardados en Guardado.",
+  "Your Outlook folders and your saved e-mails, in a block of their own under the chats.": "Tus carpetas de Outlook y los correos guardados, en un bloque propio bajo los chats.",
   "Lists of issues from a JQL filter. One account per site and e-mail, each with an API token.": "Listas de issues desde un filtro JQL. Una cuenta por sitio y correo, cada una con un token de API.",
   "Show Jira lists": "Mostrar listas de Jira",
   "Show GitHub lists": "Mostrar listas de GitHub",

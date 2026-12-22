@@ -299,7 +299,7 @@ const SECTION_BODY = {
     return [
       group(t("Microsoft Teams"), t("Chats, calls and the calendar. The sign-in is your Microsoft account's."), me, view),
       group(t("E-mail (Outlook)"), t("With the same Microsoft account."),
-        feature("mail", t("Show e-mail"), t("Your Outlook folders under the chats, and saved e-mails in Saved."), () => typeof loadSaved === "function" && loadSaved())),
+        feature("mail", t("Show e-mail"), t("Your Outlook folders and your saved e-mails, in a block of their own under the chats."), () => typeof loadMailSaved === "function" && loadMailSaved())),
       group(t("Jira"), t("Lists of issues from a JQL filter. One account per site and e-mail, each with an API token."),
         feature("jira", t("Show Jira lists")), jira, add(t("Add a Jira account"), addJiraAccount)),
       group(t("GitHub"), t("Lists of issues and pull requests from a filter. One token per account (the company's, your own…); without one, the gh program's login, if there is one."),

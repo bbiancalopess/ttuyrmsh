@@ -769,7 +769,7 @@ DICT.pt = {
   "E-mail (Outlook)": "E-mail (Outlook)",
   "With the same Microsoft account.": "Com a mesma conta Microsoft.",
   "Show e-mail": "Mostrar e-mail",
-  "Your Outlook folders under the chats, and saved e-mails in Saved.": "Suas pastas do Outlook abaixo dos chats, e os e-mails salvos em Salvo.",
+  "Your Outlook folders and your saved e-mails, in a block of their own under the chats.": "Suas pastas do Outlook e os e-mails salvos, num bloco próprio abaixo dos chats.",
   "Lists of issues from a JQL filter. One account per site and e-mail, each with an API token.": "Listas de issues a partir de um filtro JQL. Uma conta por site e e-mail, cada uma com um token de API.",
   "Show Jira lists": "Mostrar listas do Jira",
   "Show GitHub lists": "Mostrar listas do GitHub",

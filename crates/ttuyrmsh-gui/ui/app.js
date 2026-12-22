@@ -1514,22 +1514,19 @@ const dateLabel = (ms) => dateText(new Date(ms), { weekday: "short", day: "numer
 // taken away here but still in Teams' list for a few seconds: kept out of it
 const unsaving = new Map(); // message id -> when
 
+// Teams' only: the e-mails saved are the E-mail block's (mail.js), each
+// block on its own
 async function loadSaved() {
-  let list, mails;
-  // the e-mails saved (Outlook's flag) come under the chats', a line between
-  const mailSaved = LIVE && featureOn("mail") ? invoke("mail_saved").catch(() => []) : Promise.resolve([]);
+  let list;
   try {
     list = await invoke("saved_list");
   } catch (e) {
     return drawSide("saved", [], t("Couldn't read them: {0}", { 0: e }));
   }
-  mails = await mailSaved;
   for (const [id, at] of unsaving) if (Date.now() - at > 60e3 || !list.some((s) => s.id === id)) unsaving.delete(id);
   list = list.filter((s) => !unsaving.has(s.id));
-  savedIds = new Set([...list.map((s) => s.id), ...mails.map((s) => "mail:" + s.id)]);
-  // and Reminders: the e-mails with Outlook's reminder
-  mailReminders = mails.filter((s) => s.reminder_ms);
-  setReminders();
+  // the e-mails' marks stay (a thread shows them)
+  savedIds = new Set([...list.map((s) => s.id), ...[...savedIds].filter((id) => id.startsWith("mail:"))]);
   quickRows();
   const today = new Date().toISOString().slice(0, 10);
   // with a due date first, soonest first; then newest saved
@@ -1567,7 +1564,7 @@ async function loadSaved() {
       fromSide(() => openAt(s.conv, s.title, s.id));
     });
     return li;
-  }).concat(mails.length && list.length ? [el("li", "sv-line")] : [], mails.map(savedMailRow)), t("Nothing saved. Save a message from its menu."));
+  }), t("Nothing saved. Save a message from its menu."));
 }
 
 async function unsave(s, li) {
@@ -1706,7 +1703,7 @@ function drawMentions() {
 let remindersOpen = 0;
 let remindIds = new Set(); // messages with an open reminder: an alarm by their time
 let teamsReminders = []; // the chats' (Rust's list), as last read
-let mailReminders = []; // e-mails flagged with Outlook's reminder (mail_saved), as last read
+let mailReminders = []; // e-mails flagged with Outlook's reminder (mail.js), for their marks
 
 // the open reminders' count and marks, redrawn where they changed
 function setReminders(list = teamsReminders) {
@@ -1714,7 +1711,7 @@ function setReminders(list = teamsReminders) {
   const open = list.filter((r) => !r.done_ms);
   const was = remindIds;
   remindIds = new Set([...open.map((r) => String(r.id)), ...mailReminders.map((s) => "mail:" + s.id)]);
-  remindersOpen = open.length + mailReminders.length;
+  remindersOpen = open.length; // the e-mails' are in the E-mail block's Saved
   $("n-reminders").textContent = remindersOpen || "";
   quickRows();
   for (const m of msgs) if (was.has(String(m.id)) !== remindIds.has(String(m.id))) redrawMsg(m);
@@ -1722,7 +1719,7 @@ function setReminders(list = teamsReminders) {
 function quickRows() {
   const shut = localStorage.getItem("quickShut") === "1";
   const agents = featureOn("claude") ? chats.filter((c) => c.claude).length : 0;
-  const has = { mentions: mentionsNew > 0 || side === "mentions", saved: savedIds.size > 0 || side === "saved", agents: agents > 0 || side === "agents", reminders: remindersOpen > 0 || panel === "reminders" };
+  const has = { mentions: mentionsNew > 0 || side === "mentions", saved: [...savedIds].some((id) => !id.startsWith("mail:")) || side === "saved", agents: agents > 0 || side === "agents", reminders: remindersOpen > 0 || panel === "reminders" };
   $("quick-head").classList.toggle("shut", shut);
   $("row-mentions").hidden = shut || !has.mentions;
   $("row-saved").hidden = shut || !has.saved;
@@ -1761,9 +1758,6 @@ async function loadReminders() {
   }
   const now = Date.now();
   setReminders(list);
-  // the e-mails' too, by when, after a line (mail.js)
-  const mails = mailReminders.slice().sort((a, b) => a.reminder_ms - b.reminder_ms).map((s) => mailReminderRow(s, now));
-  if (mails.length && list.length) mails.unshift(el("li", "sv-line"));
   panelBody("reminders", null, [...list.map((r) => {
     const li = el("li", "hit" + (r.done_ms ? " done" : ""));
     const head = el("div", "hit-head");
@@ -1795,7 +1789,7 @@ async function loadReminders() {
     li.append(avatar(r.title, "group", r.conv), head, body);
     li.addEventListener("click", () => openAt(r.conv, r.title, r.id));
     return li;
-  }), ...mails], t("No reminders. Set one from a message's menu."));
+  })], t("No reminders. Set one from a message's menu."));
 }
 
 function laterItems() {

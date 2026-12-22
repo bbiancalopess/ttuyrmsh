@@ -1751,3 +1751,4 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .list:has(> .list-head:hover, > #chats:hover, > .pinned-rows:hover, > .chips:hover, > .filters:hover, > .strip:hover) :is(#list-more, #filter-btn, #new-chat),
 .mail-pane:hover .pane-head .icon-btn, .tasks:hover .pane-head .icon-btn, .ag-body:hover .ag-nav .icon-btn,
 :is(#list-more, #filter-btn, #new-chat, .pane-head .icon-btn, .ag-nav .icon-btn):is(.on, :focus-visible) { opacity: 1; }
+.saved-mail .name .ico.over { color: #c4314b; }
