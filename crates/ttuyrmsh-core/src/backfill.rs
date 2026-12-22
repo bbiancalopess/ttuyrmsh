@@ -98,16 +98,28 @@ pub async fn step(client: &ChatClient, cache: &Cache) -> Result<Progress> {
             return Ok(if older.is_some() && p.complete() { Progress { total: p.total + 1, ..p } } else { p });
         }
     }
-    match next {
-        None => return Ok(now),
-        Some((conv, None)) => {
-            client.latest_page_tracked(&conv, PAGE).await?;
+    let Some((conv, link)) = next else { return Ok(now) };
+    let read = match &link {
+        None => client.latest_page_tracked(&conv, PAGE).await.map(|_| ()),
+        Some(link) => client.older_page_tracked(&conv, link).await.map(|_| ()),
+    };
+    if let Err(e) = read {
+        // a chat you can't read (a meeting's you are not in, one gone):
+        // done with what is held, or it would hold the others up for ever
+        if !shut_out(&e) {
+            return Err(e);
         }
-        Some((conv, Some(link))) => {
-            client.older_page_tracked(&conv, &link).await?;
-        }
+        let floor = cache.chain(&conv)?.map_or(0, |c| c.floor);
+        cache.set_chain(&conv, &crate::cache::Chain { floor, link: None })?;
     }
     progress(cache)
+}
+
+/// Whether the service will never give this chat's history: you are not in
+/// it (403) or it is gone (404).
+fn shut_out(e: &anyhow::Error) -> bool {
+    let s = format!("{e:#}");
+    s.contains("HTTP 403") || s.contains("HTTP 404")
 }
 
 /// Whether an error is the service asking us to slow down or failing on
@@ -122,6 +134,13 @@ mod tests {
     use super::*;
     use crate::cache::Chain;
     use serde_json::json;
+
+    #[test]
+    fn a_chat_you_are_not_in_is_left_not_retried() {
+        assert!(shut_out(&anyhow::anyhow!("GET /v1/x: HTTP 403 Forbidden: AclCheckFailed")));
+        assert!(shut_out(&anyhow::anyhow!("GET /v1/x: HTTP 404 Not Found")));
+        assert!(!shut_out(&anyhow::anyhow!("GET /v1/x: HTTP 429 Too Many Requests")));
+    }
 
     #[test]
     fn one_process_at_a_time() {
