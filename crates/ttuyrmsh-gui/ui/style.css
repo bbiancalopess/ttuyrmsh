@@ -1743,7 +1743,9 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .sec-dialog { width: min(480px, calc(100vw - 48px)); max-height: calc(100vh - 64px); overflow-y: auto; }
 .sec-field { margin: 0 0 12px; }
 .sec-field > label { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg2); }
-.sec-field .icon-grid { grid-template-columns: repeat(10, 32px); }
+.sec-field .icon-grid { grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); }
+.sec-field .icon-grid button { width: 100%; }
+.sec-field .swatches { justify-content: space-between; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; color: var(--fg2); padding: 0; }
 .swatch .ico { width: 12px; height: 12px; }
