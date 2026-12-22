@@ -1089,7 +1089,7 @@ async fn watch(http: &Client, interval: u64, since_minutes: u64, notify: bool) -
                     let kind = if c.video { "video call" } else { "call" };
                     println!("📞 {who} is calling you ({kind}): answer in Teams");
                     if notify {
-                        ttuyrmsh_core::notify::desktop_notify(&format!("📞 {who} is calling you"), "", &format!("{kind} · answer in Teams"));
+                        ttuyrmsh_core::notify::desktop_alert(&format!("📞 {who} is calling you"), &format!("{kind} · answer in Teams"));
                     }
                 }
                 false
@@ -1148,7 +1148,9 @@ async fn watch(http: &Client, interval: u64, since_minutes: u64, notify: bool) -
                         body
                     );
                     if notify && !mine {
-                        desktop_notify(&title, &who, &message.preview());
+                        // in a 1:1 chat the title is the person: no name to repeat
+                        let who = if conversation.kind() == ConversationKind::OneOnOne { "" } else { who.as_str() };
+                        desktop_notify(&conversation.id, &title, who, &message.preview());
                     }
                 }
             }

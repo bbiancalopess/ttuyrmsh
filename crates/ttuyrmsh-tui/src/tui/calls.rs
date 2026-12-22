@@ -188,7 +188,7 @@ impl App {
                 self.status = format!("📞 {who} started a call in {} · Alt+J join in the browser", fit(&title, 40).trim_end());
                 // a muted chat stays quiet, unless it is a 1:1
                 if self.notify && (!c.is_muted() || c.kind() == ConversationKind::OneOnOne) {
-                    desktop_notify(&format!("📞 {title}"), &who, "started a call · Alt+J to join");
+                    desktop_notify(&format!("call:{}", c.id), &format!("📞 {title}"), &who, "started a call · Alt+J to join");
                 }
             }
             Some(CallNews::Ended) if self.ringing.as_ref().is_some_and(|(id, _)| *id == c.id) => self.ringing = None,
@@ -207,7 +207,7 @@ impl App {
         }
         self.status = format!("📞 {who} is calling you ({kind}) · Alt+J answer in the browser");
         if self.notify {
-            desktop_notify(&format!("📞 {who} is calling you"), "", &format!("{kind} · answer in Teams (Alt+J opens it)"));
+            desktop_alert(&format!("📞 {who} is calling you"), &format!("{kind} · answer in Teams (Alt+J opens it)"));
         }
     }
 

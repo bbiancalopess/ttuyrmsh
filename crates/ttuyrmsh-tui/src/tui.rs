@@ -57,7 +57,7 @@ use serde_json::json;
 use tokio::sync::{mpsc, Mutex, Notify};
 
 use crate::bubbles;
-use crate::util::{compact_time, copy_to_clipboard, desktop_notify, fit, kind_icon, message_time, open_url};
+use crate::util::{compact_time, copy_to_clipboard, desktop_alert, desktop_notify, fit, kind_icon, message_time, open_url};
 
 const POLL: Duration = Duration::from_secs(5);
 /// with push connected, polling is only a safety net
@@ -1545,8 +1545,9 @@ impl App {
                         if self.notify && message.sort_key().0 >= self.started_ms && (at_me || !conversation.is_muted()) {
                             let title = self.title(&conversation);
                             let title = if at_me { format!("@ {title}") } else { title };
-                            let who = message.imdisplayname.clone().unwrap_or_default();
-                            desktop_notify(&title, &who, &message.preview());
+                            // in a 1:1 chat the title is the person: no name to repeat
+                            let who = if conversation.kind() == ConversationKind::OneOnOne { String::new() } else { message.imdisplayname.clone().unwrap_or_default() };
+                            desktop_notify(&id, &title, &who, &message.preview());
                         }
                     }
                 }
