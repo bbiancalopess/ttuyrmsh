@@ -5031,6 +5031,8 @@ compose.addEventListener("paste", async (e) => {
   // path as the text: Rust looks.
   const look = !text || e.clipboardData.types.includes("text/uri-list") || /^(\/|file:)/.test(text);
   const chat = current;
+  // what the page got (kinds and sizes, never the words): in the log, to see a failing paste
+  if (LIVE) invoke("ready", { what: `paste: types ${e.clipboardData.types.join(",") || "none"}, text ${text.length} chars, ${pics.length} picture(s), asking Rust: ${look}`, at: Date.now() }).catch(() => {});
   // cells of a spreadsheet or a page's table: a table, as Teams (not in a code block)
   const rows = !upTo(codeNode(), "pre") && pastedRows(text, e.clipboardData.getData("text/html"));
   if (rows && !pics.length) return pasteTable(rows);

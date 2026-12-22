@@ -90,7 +90,22 @@ pub async fn paste_files(h: tauri::AppHandle) -> Result<Pasted, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     // GTK's clipboard belongs to its thread
     h.run_on_main_thread(move || clipboard::read(tx)).map_err(|e| e.to_string())?;
-    Ok(match rx.await.map_err(|e| e.to_string())? {
+    // whoever copied may never answer: not waiting for ever
+    let found = match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
+        Ok(got) => got.map_err(|e| e.to_string())?,
+        Err(_) => {
+            eprintln!("ttuyrmsh-gui: paste: the clipboard didn't answer in 3 s");
+            return Err("the program you copied from didn't answer".into());
+        }
+    };
+    // what came (its kind, never what it says): to see a failing paste
+    eprintln!("ttuyrmsh-gui: paste: {}", match &found {
+        clipboard::Found::Files(p) => format!("{} file(s)", p.len()),
+        clipboard::Found::Text(t) => format!("text, {} chars", t.chars().count()),
+        clipboard::Found::Image(b) => format!("an image, {} bytes", b.len()),
+        clipboard::Found::Nothing => "nothing".into(),
+    });
+    Ok(match found {
         clipboard::Found::Files(paths) => Pasted { files: paths.iter().map(|p| file(p)).collect::<Result<_, _>>()?, text: None },
         clipboard::Found::Text(text) => Pasted { files: Vec::new(), text: Some(text) },
         clipboard::Found::Image(bytes) => Pasted { files: vec![keep(&bytes, None)?], text: None },
