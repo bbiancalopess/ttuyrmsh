@@ -964,4 +964,8 @@ DICT.es = {
   "Events from e-mail": "Eventos desde el correo",
   "Flights, hotels and bookings Outlook finds in your mail": "Vuelos, hoteles y reservas que Outlook encuentra en tu correo",
   "Until you turn them off": "Hasta que las desactives",
+  "Names only": "Solo los nombres",
+  "With the last message": "Con el último mensaje",
+  "Can we look at the release at 3?": "¿Vemos la versión a las 15?",
+  "Sure, I'll send the link 👍": "Claro, mando el enlace 👍",
 };

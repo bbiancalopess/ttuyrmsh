@@ -164,20 +164,65 @@ function toggle(label, hint, on, change) {
   return row;
 }
 
-// a theme as a small picture of the page
-function themeCard(v, label) {
-  const b = el("button", "theme-card" + (THEME === v ? " on" : ""));
-  const pic = el("div", "theme-pic " + v);
-  pic.append(el("span", "tp-r"), el("span", "tp-l"), el("span", "tp-c"));
-  b.append(pic, el("span", null, label));
-  b.addEventListener("click", () => {
-    THEME = v;
-    PREF.set("theme", v);
-    applyTheme();
-    for (const c of b.parentElement.children) c.classList.toggle("on", c === b);
-  });
-  return b;
+// a small picture of the app, to show what a look setting does: the rail,
+// the chat list (`list`), the conversation (`chat`); in `theme` (light,
+// dark, or system: light and dark split along one diagonal)
+function mini(theme, o = {}) {
+  if (theme === "system") {
+    const box = el("div", "mini-split");
+    const dark = mini("dark", o);
+    dark.classList.add("m-cut");
+    box.append(mini("light", o), dark);
+    return box;
+  }
+  const { list = true, chat = true, previews = false, density = "comfy", rows = 4 } = o;
+  const m = el("div", `mini m-${theme} m-${density}`);
+  const rail = el("span", "m-rail");
+  for (let i = 0; i < 3; i++) rail.appendChild(el("span", "m-ico" + (i === 0 ? " on" : "")));
+  m.appendChild(rail);
+  if (list) {
+    const l = el("div", "m-list");
+    for (let i = 0; i < rows; i++) {
+      const row = el("div", "m-row" + (i === 0 ? " on" : ""));
+      const txt = el("span", "m-txt");
+      txt.appendChild(el("span", "m-l1"));
+      if (previews) txt.appendChild(el("span", "m-l2"));
+      row.append(el("span", "m-av"), txt);
+      l.appendChild(row);
+    }
+    m.appendChild(l);
+  }
+  if (chat) {
+    const c = el("div", "m-chat");
+    c.appendChild(el("span", "m-head"));
+    const msgs = el("div", "m-msgs");
+    for (const [who, w] of [["other", 62], ["other", 40], ["mine", 55], ["other", 70], ["mine", 35], ["other", 48], ["other", 58], ["mine", 44], ["other", 36], ["mine", 60], ["other", 52]]) {
+      const b = el("span", "m-b " + who);
+      b.style.width = w + "%";
+      msgs.appendChild(b);
+    }
+    c.append(msgs, el("span", "m-box"));
+    m.appendChild(c);
+  }
+  return m;
 }
+
+// a choice as a picture above its name: [[value, label, picture]]
+function picChoices(items, now, change) {
+  const box = el("div", "pic-cards");
+  for (const [v, label, pic] of items) {
+    const b = el("button", "pic-card" + (v === now ? " on" : ""));
+    b.append(pic, el("span", null, label));
+    b.addEventListener("click", () => {
+      for (const c of box.children) c.classList.toggle("on", c === b);
+      change(v);
+    });
+    box.appendChild(b);
+  }
+  return box;
+}
+
+const lookTheme = () => (THEME === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : THEME);
 
 // ---- the pieces several sections share ----------------------------------------------
 
@@ -315,17 +360,31 @@ const SECTION_BODY = {
     ];
   },
   look: () => {
-    const themes = el("div", "theme-cards");
-    themes.append(themeCard("light", t("Light")), themeCard("dark", t("Dark")), themeCard("system", t("Follow the system")));
+    const themes = picChoices([
+      ["light", t("Light"), mini("light")],
+      ["dark", t("Dark"), mini("dark")],
+      ["system", t("Follow the system"), mini("system")],
+    ], THEME, (v) => {
+      THEME = v;
+      PREF.set("theme", v);
+      applyTheme();
+    });
     const zoom = el("select", "field");
     for (const z of ZOOMS) zoom.appendChild(Object.assign(el("option", null, Math.round(Number(z) * 100) + "%"), { value: z, selected: z === PREF.get("zoom", "1") }));
+    // a message and its answer: the page itself zooms, so these show the size
+    const sample = el("div", "zoom-sample");
+    const say = (cls, text) => sample.appendChild(el("div", "zs-b " + cls, text));
+    say("other", t("Can we look at the release at 3?"));
+    say("mine", t("Sure, I'll send the link 👍"));
     zoom.addEventListener("change", () => {
       PREF.set("zoom", zoom.value);
       applyLook();
     });
+    const zoomRow = el("div", "zoom-row");
+    zoomRow.append(zoom, sample);
     return [
       group(t("Theme"), null, themes),
-      group(t("Zoom"), t("Also Ctrl+= and Ctrl+-; Ctrl+0 goes back to 100%."), zoom),
+      group(t("Zoom"), t("Also Ctrl+= and Ctrl+-; Ctrl+0 goes back to 100%."), zoomRow),
     ];
   },
   // Teams: its account, the list, the messages, their notifications, how long they are kept
@@ -340,14 +399,16 @@ const SECTION_BODY = {
     ]);
     return [
       microsoftAccount(t("Chats and calls are your Microsoft account's, as in Teams.")),
-      group(t("Chat list"), null,
-        toggle(t("Show message previews"), t("The last message under each chat's name"), PREF.get("previews", "0") === "1", (on) => {
-          PREF.set("previews", on ? "1" : "0");
-          applyLook();
-        })),
-      group(t("Chat density"), null, choices("density", [
-        ["comfy", t("Comfy"), t("More space between messages")],
-        ["compact", t("Compact"), t("More messages on the screen")],
+      group(t("Chat list"), null, picChoices([
+        ["0", t("Names only"), mini(lookTheme(), { chat: false, rows: 5 })],
+        ["1", t("With the last message"), mini(lookTheme(), { chat: false, previews: true, rows: 5 })],
+      ], PREF.get("previews", "0"), (v) => {
+        PREF.set("previews", v);
+        applyLook();
+      })),
+      group(t("Chat density"), null, picChoices([
+        ["comfy", t("Comfy"), mini(lookTheme(), { list: false, density: "comfy" })],
+        ["compact", t("Compact"), mini(lookTheme(), { list: false, density: "compact" })],
       ], PREF.get("density", "comfy"), (v) => {
         PREF.set("density", v);
         applyLook();
