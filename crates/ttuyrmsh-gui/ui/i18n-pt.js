@@ -832,4 +832,6 @@ DICT.pt = {
   "Hide the left column": "Ocultar a coluna da esquerda",
   "Hide the right column": "Ocultar a coluna da direita",
   "Show the right column": "Mostrar a coluna da direita",
+  "Inbox": "Caixa de Entrada",
+  "Show folders": "Mostrar pastas",
 };
