@@ -331,7 +331,7 @@ impl Server {
 
     async fn agenda(&mut self, days: i64) -> Result<Value> {
         self.session.ensure_fresh(&self.http).await?;
-        let token = self.session.token_for(&self.http, share::GRAPH_RESOURCE).await?;
+        let token = self.session.token_for(&self.http, calendar::RESOURCE).await?;
         let now = chrono::Utc::now();
         let found = calendar::events(&self.http, &token, now - chrono::Duration::hours(12), now + chrono::Duration::days(days)).await?;
         let list: Vec<Value> = found
