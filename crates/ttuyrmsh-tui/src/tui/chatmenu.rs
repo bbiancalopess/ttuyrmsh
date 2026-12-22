@@ -314,7 +314,7 @@ impl App {
     /// The menu of the list's selected chat, by its row.
     pub(super) fn open_selected_chat_menu(&mut self) {
         let Some(id) = self.selected_id().filter(|id| !is_panel(id)) else { return };
-        let chips = self.forwarding.is_none() as u16;
+        let chips = self.forwarding.is_none() as u16 * 2;
         let row = self.list_state.selected().unwrap_or(0).saturating_sub(self.list_state.offset()) as u16;
         let y = self.list_area.y + 2 + chips + row;
         self.open_chat_menu(id, self.list_area.x + 4, y);

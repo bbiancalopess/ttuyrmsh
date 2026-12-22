@@ -1678,6 +1678,7 @@ impl App {
     pub(super) fn search_people(&mut self) {
         let q = match (&self.new_chat, &self.members) {
             (Some(n), _) if self.focus == Focus::NewChat => n.query.clone(),
+            _ if self.focus == Focus::Filter && self.forwarding.is_none() && !self.filter.starts_with('#') => self.filter.clone(),
             (_, Some(Members { mode: MembersMode::Add(q, _), .. })) if self.focus == Focus::Members => q.clone(),
             _ => match self.mention_query() {
                 Some((_, q)) if !q.starts_with('#') => q,
