@@ -742,6 +742,9 @@ body.sorting .chat:not(.lifted) { pointer-events: none; }
   height: 16px; font-size: 11px; color: var(--fg3);
 }
 .seen .ico { width: 16px; height: 16px; color: var(--brand); position: relative; right: -20px; }
+/* the last message in a frame of Claude's: under the frame, by its edge, not on its border */
+#msgs:has(> .item.f-bot:last-child) + .seen { margin-top: 4px; }
+#msgs:has(> .item.f-bot:last-child) + .seen .ico { right: -14px; }
 blockquote.quote[data-mid] { cursor: pointer; }
 blockquote.quote[data-mid]:hover { border-left-color: var(--brand); }
 @keyframes flash { from { background: var(--brand-bg); } to { background: transparent; } }
