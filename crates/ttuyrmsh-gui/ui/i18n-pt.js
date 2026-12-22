@@ -774,4 +774,6 @@ DICT.pt = {
   "GitHub account {0} added": "Conta do GitHub {0} adicionada",
   "Add a Jira account first": "Adicione uma conta do Jira primeiro",
   "Add a GitHub account first": "Adicione uma conta do GitHub primeiro",
+  "Jira": "Jira",
+  "GitHub": "GitHub",
 };
