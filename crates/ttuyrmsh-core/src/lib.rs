@@ -10,6 +10,7 @@ pub mod ai;
 pub mod backfill;
 pub mod cache;
 pub mod draft;
+pub mod keep;
 pub mod due;
 pub mod notify;
 pub mod shared;

@@ -196,6 +196,8 @@ MOCK = """
       ];
       case "frame_open": return { id: 9, conv: a.conv, first: a.msg, last: a.msg, session: "", sent: "", created: Date.now() };
       case "frame_span": case "frame_close": return null;
+      case "storage": return { keep: { chat_days: 0, mail_days: 365, history: true }, file: 298e6, parts: [["chats", 236e6], ["mail", 52e6], ["calendar", 0.6e6], ["other", 0.3e6], ["free", 8e6]], browser: 1.9e9, browser_cache: 1.4e9, pictures: 5.2e6 };
+      case "storage_keep": return { messages: 0, mails: 0 };
       case "frame_say": return { kind: "say", row: { id: 20, frame: a.id, ts: Date.now(), role: "me", markdown: a.text, html: "<p>" + a.text + "</p>" } };
       case "frame_answer": case "mail_frame_answer": return new Promise(() => {});  // stays "reading" in the picture
       case "frame_stop": return true;

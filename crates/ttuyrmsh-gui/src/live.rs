@@ -970,7 +970,12 @@ async fn history(h: AppHandle, b: Arc<Backend>) {
     let mut backoff = HISTORY_BACKOFF;
     loop {
         let quiet = (chrono::Utc::now().timestamp_millis() as u64).saturating_sub(b.last_input_ms.load(Ordering::Relaxed));
-        // the first start's list comes before any history (`list_chats`)
+        // the first start's list comes before any history (`list_chats`);
+        // none while you turned it off (Settings › Storage)
+        if !ttuyrmsh_core::keep::Keep::read(&app.cache).history {
+            tokio::time::sleep(HISTORY_RECHECK).await;
+            continue;
+        }
         if quiet < HISTORY_IDLE_MS || app.cache.meta(LISTED).ok().flatten().is_none() {
             tokio::time::sleep(HISTORY_PAUSE).await;
             continue;

@@ -1752,3 +1752,18 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .mail-pane:hover .pane-head .icon-btn, .tasks:hover .pane-head .icon-btn, .ag-body:hover .ag-nav .icon-btn,
 :is(#list-more, #filter-btn, #new-chat, .pane-head .icon-btn, .ag-nav .icon-btn):is(.on, :focus-visible) { opacity: 1; }
 .saved-mail .name .ico.over { color: #c4314b; }
+/* Settings › Storage: the cache as a bar by what holds it */
+.store-total { margin: 0 0 8px; }
+.store-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--chip-line); margin-bottom: 8px; }
+.store-bar > span { min-width: 2px; }
+.store-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; font-size: 12px; color: var(--fg2); }
+.store-legend .sl { display: inline-flex; align-items: center; gap: 6px; }
+.store-legend .sl b { font-weight: 600; color: var(--fg); }
+.store-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.sb-chats { background: #7f85f5; }
+.sb-mail { background: #2b88d8; }
+.sb-calendar { background: #e3008c; }
+.sb-other { background: #8a8886; }
+.sb-free { background: repeating-linear-gradient(45deg, #8a8886 0 2px, transparent 2px 5px); }
+.set-group .set-field { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--fg2); }
+.set-group .acct-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }

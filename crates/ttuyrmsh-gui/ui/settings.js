@@ -60,6 +60,7 @@ const SECTIONS = [
   ["notify", "bell", t("Notifications and activity")],
   ["keys", "keyboard", t("Keyboard shortcuts")],
   ["accounts", "identification-card", t("Accounts")],
+  ["storage", "database", t("Storage")],
   ["about", "info", t("About ttuyrmsh")],
 ];
 
@@ -306,6 +307,91 @@ const SECTION_BODY = {
         feature("github", t("Show GitHub lists")), github, add(t("Add a GitHub account"), addGithubAccount)),
       group(t("Claude"), t("Summaries, rewrites and questions about messages and e-mails."),
         feature("claude", t("Show Claude's features")), claude, add(t("Set an API key"), addClaudeKey)),
+    ];
+  },
+  // what this computer keeps, how long, and the room it takes
+  storage: () => {
+    const size = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString(LANG, { maximumFractionDigits: 1 })} GB` : fileSize(n));
+    const PERIODS = [[0, t("Everything")], [365, t("The last year")], [182, t("The last 6 months")], [91, t("The last 3 months")], [30, t("The last month")]];
+    const KINDS = { chats: t("Chats"), mail: t("E-mail"), calendar: t("Calendar"), other: t("Other"), free: t("Dropped, to give back") };
+    const bar = el("div", "store-bar");
+    const legend = el("div", "store-legend");
+    const total = el("p", "store-total", t("Loading…"));
+    const browser = el("div", "acct-list");
+    const chatPick = el("select", "field");
+    const mailPick = el("select", "field");
+    for (const pick of [chatPick, mailPick]) for (const [d, label] of PERIODS) pick.appendChild(Object.assign(el("option", null, label), { value: String(d) }));
+    let keep = null;
+    const history = el("div");
+    const draw = async () => {
+      let s;
+      try {
+        s = await invoke("storage");
+      } catch (e) {
+        return (total.textContent = t("Couldn't read them: {0}", { 0: e }));
+      }
+      keep = s.keep;
+      chatPick.value = String(keep.chat_days);
+      mailPick.value = String(keep.mail_days);
+      history.replaceChildren(toggle(t("Read every chat's history in the background"), t("So that search finds old messages and chats open at once: a page every few seconds, while you don't type."), keep.history, (on) => save({ history: on })));
+      const sum = s.parts.reduce((n, [, b]) => n + b, 0) || 1;
+      total.textContent = t("The cache takes {0} on the disk.", { 0: size(s.file) });
+      bar.replaceChildren(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => Object.assign(el("span", "sb-" + k), { title: `${KINDS[k]}: ${size(b)}`, style: `flex: ${b / sum}` })));
+      legend.replaceChildren(...s.parts.filter(([, b]) => b > 0).map(([k, b]) => {
+        const it = el("span", "sl");
+        it.append(el("i", "sb-" + k), el("span", null, KINDS[k]), el("b", null, size(b)));
+        return it;
+      }));
+      const row = el("div", "acct-row");
+      row.append(icon("globe"), el("span", "acct-name", t("The browser of the login")), el("span", "hint", t("{0}, of which {1} are Teams web's caches", { 0: size(s.browser), 1: size(s.browser_cache) })));
+      if (s.browser_cache > 0) {
+        const b = el("button", "btn small", t("Empty its caches"));
+        b.title = t("You stay signed in: only Teams web's offline copy goes, and comes back when it opens there.");
+        b.addEventListener("click", async () => {
+          try {
+            toast(t("Gave back {0}", { 0: size(await invoke("storage_clear_browser")) }));
+          } catch (e) {
+            toast(t("Couldn't: {0}", { 0: e }));
+          }
+          draw();
+        });
+        row.appendChild(b);
+      }
+      const pics = el("div", "acct-row");
+      pics.append(icon("smiley"), el("span", "acct-name", t("People's photos and emoji")), el("span", "hint", size(s.pictures)));
+      browser.replaceChildren(row, pics);
+    };
+    const save = async (change) => {
+      if (!keep) return;
+      keep = { ...keep, ...change };
+      try {
+        const p = await invoke("storage_keep", { keep });
+        if (p.messages || p.mails) toast(t("Dropped {0} messages and {1} e-mails from this computer", { 0: p.messages.toLocaleString(LANG), 1: p.mails.toLocaleString(LANG) }));
+      } catch (e) {
+        toast(t("Couldn't: {0}", { 0: e }));
+      }
+      draw();
+    };
+    chatPick.addEventListener("change", () => save({ chat_days: Number(chatPick.value) }));
+    mailPick.addEventListener("change", () => save({ mail_days: Number(mailPick.value) }));
+    const compact = el("button", "btn", t("Give the room back to the disk"));
+    compact.addEventListener("click", async () => {
+      compact.disabled = true;
+      try {
+        toast(t("Gave back {0}", { 0: size(await invoke("storage_compact")) }));
+      } catch (e) {
+        toast(t("Couldn't: {0}", { 0: e }));
+      }
+      compact.disabled = false;
+      draw();
+    });
+    draw();
+    return [
+      group(t("On this computer"), t("A copy of what you see, so the app opens at once and search works offline. Everything here can be read again from Microsoft's services."), total, bar, legend, compact, browser),
+      group(t("Chats"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."),
+        el("label", "set-field", t("Keep the messages of")), chatPick, history),
+      group(t("E-mail"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
+        el("label", "set-field", t("Keep the e-mails of")), mailPick),
     ];
   },
   about: () => {

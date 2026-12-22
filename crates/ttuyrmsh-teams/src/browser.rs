@@ -59,6 +59,45 @@ fn profile_dir() -> Result<PathBuf> {
     Ok(p)
 }
 
+/// What the login browser's caches hold (Teams web's offline copy, its
+/// scripts, pictures): what `clear_caches` would give back. Its sign-in
+/// (cookies, the site's own storage) is not counted.
+const CACHES: &[&str] = &["Default/Cache", "Default/Code Cache", "Default/GPUCache", "Default/Service Worker/CacheStorage", "Default/Service Worker/ScriptCache"];
+
+fn size_of(p: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(p) else { return 0 };
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| size_of(&e.path())).sum()).unwrap_or(0)
+}
+
+/// The login browser's profile on disk: (all of it, what its caches hold).
+pub fn profile_size() -> (u64, u64) {
+    let Ok(p) = cache_dir().map(|d| d.join("browser-profile")) else { return (0, 0) };
+    (size_of(&p), CACHES.iter().map(|c| size_of(&p.join(c))).sum())
+}
+
+/// Empties the login browser's caches (Teams web fills them again when it
+/// opens there), not its sign-in: you stay logged in. Refused while it
+/// runs. The bytes given back.
+pub fn clear_caches() -> Result<u64> {
+    let p = cache_dir()?.join("browser-profile");
+    if profile_in_use(&p) {
+        bail!("the browser of the login is open: close it first");
+    }
+    let mut freed = 0;
+    for c in CACHES {
+        let dir = p.join(c);
+        let n = size_of(&dir);
+        if n > 0 {
+            std::fs::remove_dir_all(&dir)?;
+            freed += n;
+        }
+    }
+    Ok(freed)
+}
+
 /// Origins that get camera and microphone access in the ttuyrmsh profile.
 const MEDIA_ORIGINS: &[&str] = &[
     "https://teams.microsoft.com:443,*",

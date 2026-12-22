@@ -57,10 +57,13 @@ type Next = Option<(String, Option<String>)>;
 fn plan(cache: &Cache) -> Result<(Progress, Next)> {
     let mut progress = Progress { done: 0, total: 0 };
     let mut next: Next = None;
+    // as far back as you keep (Settings › Storage): a chat is done there
+    let floor = crate::keep::Keep::read(cache).chat_floor(chrono::Utc::now().timestamp_millis());
     for c in cache.conversations(CHATS)?.into_iter().filter(|c| c.is_chat()) {
         progress.total += 1;
         match cache.chain(&c.id)? {
             Some(chain) if chain.link.is_none() => progress.done += 1,
+            Some(chain) if floor.is_some_and(|f| chain.floor <= f) => progress.done += 1,
             // never read: before any chat's older pages
             None if next.as_ref().is_none_or(|(_, link)| link.is_some()) => next = Some((c.id, None)),
             Some(chain) if next.is_none() => next = Some((c.id, chain.link)),
@@ -175,6 +178,23 @@ mod tests {
 
         c.set_chain("19:old@thread.v2", &Chain { floor: 5, link: Some("https://x/old".into()) }).unwrap();
         assert_eq!(plan(&c).unwrap().1, Some(("19:mid@thread.v2".into(), Some("https://x/older".into()))));
+    }
+
+    #[test]
+    fn a_chat_is_done_as_far_back_as_you_keep() {
+        let c = Cache::in_memory().unwrap();
+        c.put_conversations(&[json!({ "id": "19:a@thread.v2", "lastMessage": { "id": "100" } })]).unwrap();
+        let now = chrono::Utc::now().timestamp_millis() as u64;
+        // cut a day ago; you keep a week: more to read, from the cut
+        c.set_chain("19:a@thread.v2", &Chain { floor: now - 86_400_000, link: Some(crate::chatsvc::CUT.into()) }).unwrap();
+        crate::keep::Keep { chat_days: 7, ..Default::default() }.save(&c).unwrap();
+        assert_eq!(plan(&c).unwrap().0.done, 0);
+        // you keep a few hours: done
+        crate::keep::Keep { chat_days: 0, ..Default::default() }.save(&c).unwrap();
+        assert_eq!(plan(&c).unwrap().0.done, 0, "all: down to the start");
+        c.set_chain("19:a@thread.v2", &Chain { floor: now - 9 * 86_400_000, link: Some("https://x/older".into()) }).unwrap();
+        crate::keep::Keep { chat_days: 7, ..Default::default() }.save(&c).unwrap();
+        assert_eq!(plan(&c).unwrap().0.done, 1);
     }
 
     #[test]

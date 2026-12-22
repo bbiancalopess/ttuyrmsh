@@ -649,6 +649,80 @@ impl Cache {
         Ok(out)
     }
 
+    /// Chat messages older than `before` (ms) forgotten, with their search
+    /// rows and old versions; your own chats ("48:": notes, saved…) keep
+    /// theirs. A chat's chain that went below is cut there (`chatsvc::CUT`):
+    /// paging past it reads Teams again. A few thousand at a time, so the
+    /// apps reading the cache meanwhile don't wait. How many went.
+    pub fn prune_messages(&self, before: u64) -> Result<usize> {
+        const OWN: &str = "SELECT n FROM convs WHERE id LIKE '48:%'";
+        let before = before as i64;
+        let mut gone = 0;
+        loop {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let rows: Vec<i64> = tx
+                .prepare_cached(&format!("SELECT rowid FROM messages WHERE id < ?1 AND conv NOT IN ({OWN}) LIMIT 5000"))?
+                .query_map([before], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            for rowid in &rows {
+                tx.prepare_cached("DELETE FROM search WHERE rowid = ?1")?.execute([rowid])?;
+                tx.prepare_cached("DELETE FROM messages WHERE rowid = ?1")?.execute([rowid])?;
+            }
+            tx.commit()?;
+            gone += rows.len();
+            if rows.len() < 5000 {
+                break;
+            }
+        }
+        let conn = self.conn();
+        conn.execute(&format!("DELETE FROM message_versions WHERE id < ?1 AND conv NOT IN ({OWN})"), [before])?;
+        conn.execute(
+            "UPDATE chains SET floor = ?1, link = ?2 WHERE floor < ?1 AND conv NOT LIKE '48:%'",
+            params![before, crate::chatsvc::CUT],
+        )?;
+        Ok(gone)
+    }
+
+    /// E-mails received before `before` (ms) forgotten. How many.
+    pub fn prune_mail(&self, before: i64) -> Result<usize> {
+        Ok(self.conn().execute("DELETE FROM mail WHERE received < ?1", [before])?)
+    }
+
+    /// The file's space by what holds it: ("chats" | "mail" | "calendar" |
+    /// "other" | "free", bytes), the free pages being what was dropped and
+    /// not yet given back (`compact`).
+    pub fn usage(&self) -> Result<Vec<(&'static str, u64)>> {
+        let conn = self.conn();
+        let mut out: Vec<(&'static str, u64)> = vec![("chats", 0), ("mail", 0), ("calendar", 0), ("other", 0)];
+        let mut st = conn.prepare("SELECT name, SUM(pgsize) FROM dbstat GROUP BY name")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (name, bytes) = row?;
+            let name = name.strip_prefix("sqlite_autoindex_").unwrap_or(&name);
+            let kind = if ["messages", "message_versions", "search", "conversations", "convs", "chains"].iter().any(|t| name.starts_with(t)) {
+                0
+            } else if name.starts_with("mail") {
+                1
+            } else if name.starts_with("events") {
+                2
+            } else {
+                3
+            };
+            out[kind].1 += bytes as u64;
+        }
+        let free: i64 = conn.query_row("SELECT freelist_count * page_size FROM pragma_freelist_count, pragma_page_size", [], |r| r.get(0))?;
+        out.push(("free", free as u64));
+        Ok(out)
+    }
+
+    /// The space dropped given back to the disk (the file is written again:
+    /// about a second for 300 MB).
+    pub fn compact(&self) -> Result<()> {
+        self.conn().execute_batch("VACUUM;")?;
+        Ok(())
+    }
+
     /// The stored events that overlap `[from, to)` (ms), by start.
     pub fn events(&self, from: i64, to: i64) -> Result<Vec<Value>> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -1377,6 +1451,26 @@ mod tests {
         c.drop_mail("G", &["c".into()]).unwrap();
         assert_eq!(ids("G"), ["a"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pruning_keeps_what_is_recent_and_cuts_the_chain() {
+        let c = Cache::in_memory().unwrap();
+        let m = |conv: &str, id: u64| serde_json::json!({ "conversationid": conv, "id": id.to_string(), "messagetype": "Text", "content": format!("palavra{id}") });
+        c.put_messages(&[m("19:a@thread.v2", 100), m("19:a@thread.v2", 300), m("48:notes", 50)]).unwrap();
+        c.set_chain("19:a@thread.v2", &Chain { floor: 100, link: None }).unwrap();
+        assert_eq!(c.prune_messages(200).unwrap(), 1);
+        let ids = |conv: &str| c.messages_before(conv, None, 10).unwrap().iter().map(|m| m.sort_key().0).collect::<Vec<_>>();
+        assert_eq!(ids("19:a@thread.v2"), [300]);
+        assert_eq!(ids("48:notes"), [50], "your own notes stay");
+        assert_eq!(c.chain("19:a@thread.v2").unwrap(), Some(Chain { floor: 200, link: Some(crate::chatsvc::CUT.into()) }));
+        let found: i64 = c.conn().query_row("SELECT COUNT(*) FROM search WHERE search MATCH 'palavra100'", [], |r| r.get(0)).unwrap();
+        assert_eq!(found, 0, "its search row went with it");
+        c.put_mail(&[("x".into(), "F".into(), 1, serde_json::json!({})), ("y".into(), "F".into(), 9, serde_json::json!({}))]).unwrap();
+        assert_eq!(c.prune_mail(5).unwrap(), 1);
+        let usage = c.usage().unwrap();
+        assert!(usage.iter().any(|(k, b)| *k == "chats" && *b > 0));
+        c.compact().unwrap();
     }
 
     #[test]

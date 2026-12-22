@@ -718,6 +718,11 @@ pub async fn run(http: Client, notify: bool, mouse: bool, stats: bool, backfill:
             let _ = tx.send(Msg::Backfill(backfill::progress(&cache).ok()));
             let mut backoff = BACKFILL_BACKOFF;
             loop {
+                // turned off in the GUI's Settings › Storage: not here either
+                if !ttuyrmsh_core::keep::Keep::read(&cache).history {
+                    tokio::time::sleep(BACKFILL_RECHECK).await;
+                    continue;
+                }
                 if now_ms().saturating_sub(backend.last_input_ms.load(Ordering::Relaxed)) < BACKFILL_IDLE_MS {
                     tokio::time::sleep(BACKFILL_PAUSE).await;
                     continue;

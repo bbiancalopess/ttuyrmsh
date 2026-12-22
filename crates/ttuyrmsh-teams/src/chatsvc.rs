@@ -515,6 +515,9 @@ pub struct ThreadInfo {
     pub pinned: Vec<String>,
 }
 
+/// A chain's link once the store cut it at its floor (see `Chain`).
+pub const CUT: &str = "cut";
+
 /// Messages one forward can carry: the server allows 6 with a comment and
 /// fails (500) on a 6th message without one; Teams lets you pick 5.
 pub const FORWARD_MAX: usize = 5;
@@ -523,7 +526,9 @@ pub const FORWARD_MAX: usize = 5;
 /// from `floor` to the newest one stored. Below it, `link` is the service's
 /// link to the page before; `None` once the start of the conversation was
 /// reached. Messages stored below `floor` sit past a hole: not shown until
-/// paging from the service reaches them again.
+/// paging from the service reaches them again. `link` is `CUT` when the
+/// store dropped what is older than `floor` (how long you keep history):
+/// the page before is then found again from the latest one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chain {
     pub floor: u64,
@@ -701,9 +706,22 @@ impl ChatClient {
     }
 
     /// The page behind `link`; when it continues the cache's chain for
-    /// `conv_id`, the chain grows down to it.
+    /// `conv_id`, the chain grows down to it. `CUT`: the service's link
+    /// below the chain's floor is not known, so the pages are walked again
+    /// from the latest one down to the first that goes under it (the
+    /// store keeps them as they pass: the chain stays whole).
     pub async fn older_page_tracked(&self, conv_id: &str, link: &str) -> Result<Page> {
-        let page = self.older_page(link).await?;
+        let page = if link == CUT {
+            let floor = self.cache.as_ref().and_then(|c| c.chain(conv_id).ok().flatten()).map_or(0, |c| c.floor);
+            let mut page = self.latest_page(conv_id, 200).await?;
+            while page.messages.first().is_some_and(|m| m.sort_key().0 >= floor) {
+                let Some(older) = page.older.clone() else { break };
+                page = self.older_page(&older).await?;
+            }
+            page
+        } else {
+            self.older_page(link).await?
+        };
         if let Some(cache) = &self.cache {
             if cache.chain(conv_id).ok().flatten().is_some_and(|c| c.link.as_deref() == Some(link)) {
                 let floor = page.messages.first().map_or(0, |m| m.sort_key().0);

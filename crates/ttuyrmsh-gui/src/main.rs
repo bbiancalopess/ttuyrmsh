@@ -18,6 +18,7 @@ mod claude;
 mod find;
 mod list;
 mod mail;
+mod storage;
 mod panels;
 mod people;
 mod live;
@@ -921,6 +922,10 @@ fn main() {
             claude::frame_say,
             claude::frame_answer,
             claude::mail_frame_answer,
+            storage::storage,
+            storage::storage_keep,
+            storage::storage_compact,
+            storage::storage_clear_browser,
             claude::frame_stop,
             claude::frame_progress,
             claude::claude_end,
@@ -978,6 +983,7 @@ fn main() {
             mark("window built", None);
             live::start(a.handle().clone());
             mail::start(a.handle().clone());
+            storage::start(a.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())
