@@ -34,10 +34,11 @@ const MAIL_SKIP_NAMES = new Set([
   "Elementos eliminados", "Caixa de Saída", "Outbox", "Bandeja de salida",
 ]);
 
-// Outlook's own folders you chose to see or not (the block's … menu), by
-// their well-known name; one not chosen goes by the rules above
+// the folders you chose to see or not (the block's … menu): Outlook's own
+// by their well-known name, the others by id; one not chosen goes by the
+// rules above
 const mailShow = JSON.parse(localStorage.getItem("mailShow") || "{}");
-const MAIL_OWN = ["drafts", "sentitems", "scheduled", "archive", "junkemail", "deleteditems"];
+const showKey = (f) => f.well_known || f.id;
 
 // "⏰ Acompanhar" → "Acompanhar"
 const plainName = (n) => n.replace(/^[^\p{L}\p{N}]+/u, "").trim() || n;
@@ -50,8 +51,13 @@ function mailSections() {
   let inbox = null;
   for (const f of mailbox.folders) {
     if (skipDepth !== null && f.depth > skipDepth) continue;
-    const skip = f.well_known in mailShow
-      ? !mailShow[f.well_known]
+    // hidden by your choice: only it (what is inside it keeps its own)
+    if (showKey(f) in mailShow && !mailShow[showKey(f)]) {
+      skipDepth = null;
+      continue;
+    }
+    const skip = showKey(f) in mailShow
+      ? false
       : MAIL_SKIP.has(f.well_known) || (MAIL_IF_ANY.has(f.well_known) && !f.total) || (!f.well_known && MAIL_SKIP_NAMES.has(plainName(f.name)));
     skipDepth = skip ? f.depth : null;
     if (skipDepth !== null) continue;
@@ -302,16 +308,20 @@ $("mail-more").addEventListener("click", (e) => {
       mailbox.threads.clear();
       loadFolders();
     } },
-    { icon: "folder-simple", label: t("Show folders"), off: !mailbox.folders, sub: () => MAIL_OWN.map((k) => {
-      const f = mailbox.folders.find((x) => x.well_known === k);
-      if (!f) return null;
-      const on = mailSections().some((m) => m.key === "mail:" + f.id);
-      return { icon: on ? "check" : el("span", "ico"), label: plainName(f.name), act: () => {
-        mailShow[k] = !on;
-        localStorage.setItem("mailShow", JSON.stringify(mailShow));
-        drawMail();
-      } };
-    }).filter(Boolean) },
+    // every folder, as Outlook lists them (one inside another, indented)
+    { icon: "folder-simple", label: t("Show folders"), off: !mailbox.folders, sub: () => {
+      const shown = new Set(mailSections().map((m) => m.key));
+      return mailbox.folders.map((f) => {
+        const on = shown.has("mail:" + f.id);
+        const it = menuItem({ icon: on ? "check" : el("span", "ico"), label: plainName(f.name), act: () => {
+          mailShow[showKey(f)] = !on;
+          localStorage.setItem("mailShow", JSON.stringify(mailShow));
+          drawMail();
+        } }, el("div")); // a submenu's row: no submenu of its own
+        it.style.paddingLeft = 12 + 16 * f.depth + "px";
+        return it;
+      });
+    } },
     "-",
     { icon: "microsoft-outlook-logo", label: t("Open Outlook on the web"), act: () => invoke("open_url", { url: "https://outlook.office.com/mail/" }).catch((er) => toast(String(er))) },
   ], e.currentTarget);

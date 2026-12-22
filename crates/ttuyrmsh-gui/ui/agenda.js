@@ -104,7 +104,8 @@ async function loadAgenda(force) {
 // back by the top bar's last button
 function markRightFold() {
   $("right-fold").title = agenda.open ? t("Hide the right column") : t("Show the right column");
-  $("right-fold").classList.toggle("on", !agenda.open);
+  // open, it is the top bar's last; folded, the strip's head has it (drawAgenda)
+  if (agenda.open) document.querySelector(".top-right").appendChild($("right-fold"));
 }
 $("right-fold").addEventListener("click", () => setAgenda(!agenda.open));
 
@@ -232,6 +233,7 @@ FLY.ev = (key) => {
 function drawAgenda() {
   if (!agenda.open) {
     const head = el("div", "ag-head");
+    head.appendChild($("right-fold"));
     const list = agendaStrip();
     const back = el("button", "ag-today", "↑");
     back.id = "ag-today";

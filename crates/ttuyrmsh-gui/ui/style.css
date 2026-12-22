@@ -1014,7 +1014,7 @@ body.agenda-shut .ag-head { justify-content: flex-end; padding-left: 7px; }
 .agenda-fold .ico { transform: scaleX(-1); }
 /* its line meets the one under the conversation's header */
 .list > .chips { min-height: 61px; align-items: center; align-content: center; }
-body.list-shut .list > :not(.list-head, .strip), body:not(.list-shut) .list > .strip, body.list-shut .list > .list-head > * { display: none; }
+body.list-shut .list > :not(.list-head, .strip), body:not(.list-shut) .list > .strip, body.list-shut .list > .list-head > :not(#left-fold) { display: none; }
 body.list-shut .list > .list-head { padding: 8px 7px; }
 /* the columns' buttons, at the top bar's ends; the right one mirrored */
 .col-fold { flex: none; color: var(--fg-icon); }

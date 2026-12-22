@@ -153,7 +153,9 @@ function foldList(shut) {
   localStorage.setItem("listShut", shut ? "1" : "0");
   document.body.classList.toggle("list-shut", shut);
   $("left-fold").title = shut ? t("Show the left column") : t("Hide the left column");
-  $("left-fold").classList.toggle("on", shut);
+  // folded, the button goes to the top of the strip (its place there is empty)
+  if (shut) document.querySelector(".list > .list-head").appendChild($("left-fold"));
+  else document.querySelector(".top-left").prepend($("left-fold"));
   closeFly();
   drawStrip();
 }
