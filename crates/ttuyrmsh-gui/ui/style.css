@@ -971,12 +971,14 @@ body.split-drag, body.split-drag * { cursor: col-resize !important; -webkit-user
 }
 /* over the conversation, from the top bar down: a grid item, so that its
    greatest height follows the window whatever the zoom */
+/* at the calendar's foot, under its days: a line to drag between them */
+.ag-body { flex: 1; min-height: 120px; display: flex; flex-direction: column; position: relative; }
 .activity {
-  grid-area: conv; justify-self: end; align-self: start; z-index: 16;
-  display: flex; flex-direction: column; width: 380px; max-width: calc(100% - 32px); max-height: min(640px, 100% - 16px);
-  margin-right: 16px; overflow: hidden; background: var(--card); border-radius: 8px;
-  box-shadow: 0 0 2px rgba(0,0,0,calc(.12 * var(--shadow))), 0 8px 16px rgba(0,0,0,calc(.14 * var(--shadow)));
+  flex: none; height: var(--act-h, 45%); min-height: 120px; max-height: calc(100% - 160px); position: relative;
+  display: flex; flex-direction: column; overflow: hidden; border-top: 1px solid var(--line);
 }
+.activity .act-grip { position: absolute; top: -3px; left: 0; right: 0; height: 7px; cursor: row-resize; z-index: 2; }
+body.agenda-shut .activity { display: none; }
 .act-head { display: flex; align-items: center; flex: none; padding: 12px 12px 4px 16px; }
 .act-head h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 700; }
 .activity .chips { padding: 4px 16px 10px; }

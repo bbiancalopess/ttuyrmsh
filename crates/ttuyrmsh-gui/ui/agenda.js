@@ -226,7 +226,7 @@ function drawAgenda() {
     back.id = "ag-today";
     back.title = t("Today");
     back.addEventListener("click", () => showNow(list));
-    $("agenda").replaceChildren(head, list, back);
+    $("agenda-body").replaceChildren(head, list, back);
     showNow(list);
     // the weeks under it may make the room it needs
     followDays(list).then(() => list.at === list.auto && showNow(list));
@@ -234,7 +234,7 @@ function drawAgenda() {
     return;
   }
   if (agenda.detail) return drawDetail(agenda.detail);
-  const box = $("agenda");
+  const box = $("agenda-body");
   const head = el("div", "ag-head");
   const m = dateText(agenda.day, { month: "long", year: agenda.day.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   const month = el("h2", null, m.charAt(0).toUpperCase() + m.slice(1));
@@ -531,7 +531,7 @@ function openDetail(ev) {
 }
 
 function drawDetail(ev) {
-  const box = $("agenda");
+  const box = $("agenda-body");
   const head = el("div", "ag-head");
   const back = el("button", "icon-btn");
   back.title = t("Back");
