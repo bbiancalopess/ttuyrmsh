@@ -962,7 +962,7 @@ fn notify(m: &mail::Mail) {
         return;
     }
     let text = if preview { m.preview.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string() } else { "…".into() };
-    desktop_notify(&format!("✉ {}", mail::plain_subject(&m.subject)), &m.from.name, &text);
+    desktop_notify(&format!("mail:{}", m.conversation), &format!("✉ {}", mail::plain_subject(&m.subject)), &m.from.name, &text);
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 use ttuyrmsh_core::activity::Activity;
 use ttuyrmsh_core::calendar;
 use ttuyrmsh_core::chatsvc::{Conversation, ConversationKind, Message};
-use ttuyrmsh_core::notify::desktop_notify;
+use ttuyrmsh_core::notify::{desktop_alert, desktop_notify};
 use ttuyrmsh_core::profiles::Names;
 
 use crate::App;
@@ -81,7 +81,7 @@ pub fn ringing(h: &AppHandle, call: &ttuyrmsh_core::trouter::IncomingCall) {
     let kind = if call.video { "video call" } else { "call" };
     let quiet = PREFS.lock().map(|p| p.chats == "off" || p.dnd).unwrap_or(false);
     if on() && !quiet {
-        desktop_notify(&format!("📞 {name} is calling you"), "", &format!("{kind} · answer in Teams"));
+        desktop_alert(&format!("📞 {name} is calling you"), &format!("{kind} · answer in Teams"));
     }
     let conv = (!call.group).then(|| ttuyrmsh_core::chatsvc::one_on_one_id(&app.me, &call.from));
     let _ = h.emit("ring", serde_json::json!({ "name": name, "video": call.video, "conv": conv }));
@@ -100,7 +100,7 @@ pub fn message(app: &App, c: &Conversation, m: &Message) {
         if p.chats == "off" || ((p.chats == "mentions" || p.dnd) && !at_me) {
             return;
         }
-        desktop_notify(&title, &who, if p.preview { &text } else { "…" });
+        desktop_notify(&c.id, &title, &who, if p.preview { &text } else { "…" });
     }
 }
 
@@ -125,7 +125,9 @@ fn news(me: &str, names: &Names, c: &Conversation, m: &Message, looking: bool, s
     if c.is_muted() && !at_me {
         return None;
     }
-    Some((if at_me { format!("@ {title}") } else { title }, name_of(sender), m.preview()))
+    // in a 1:1 chat the title is the person: no name to repeat
+    let who = if c.kind() == ConversationKind::OneOnOne { String::new() } else { name_of(sender) };
+    Some((if at_me { format!("@ {title}") } else { title }, who, m.preview()))
 }
 
 /// Meetings about to begin, at their reminder: the next day's events from
@@ -163,7 +165,7 @@ pub async fn meetings(h: AppHandle) {
                 continue;
             }
             let left = (e.start - now).num_minutes().max(0) + 1;
-            desktop_notify(&format!("📅 {}", e.subject), "", &format!("in {left} min"));
+            desktop_alert(&format!("📅 {}", e.subject), &format!("in {left} min"));
         }
         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
     }
@@ -209,6 +211,15 @@ mod tests {
         let mut at_me = at_me;
         at_me.properties = json!({ "mentions": json!([{ "mri": ME, "itemid": "0" }]).to_string() });
         assert_eq!(news(ME, &names, &chat(true), &at_me, false, 100).map(|n| n.0), Some("@ Projeto".to_string()));
+    }
+
+    #[test]
+    fn a_one_to_one_chat_shows_no_sender_name_but_a_group_does() {
+        let names = Names::default();
+        let from_ana = msg(200, "8:orgid:ana", "<p>oi</p>");
+        let one_to_one: Conversation = serde_json::from_value(json!({ "id": "19:ana-bia@unq.gbl.spaces", "threadProperties": { "threadType": "chat" } })).unwrap();
+        assert_eq!(news(ME, &names, &one_to_one, &from_ana, false, 100).map(|n| n.1), Some(String::new()));
+        assert_eq!(news(ME, &names, &chat(false), &from_ana, false, 100).map(|n| n.1), Some("Ana".to_string()));
     }
 }
 

@@ -149,7 +149,7 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
     out
 }
 
-pub use ttuyrmsh_core::notify::desktop_notify;
+pub use ttuyrmsh_core::notify::{desktop_alert, desktop_notify};
 
 /// Puts `text` on the system clipboard with the first tool that works.
 /// Returns the tool's name. Never blocks the UI for more than ~0.5 s.

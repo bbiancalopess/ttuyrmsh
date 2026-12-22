@@ -141,7 +141,7 @@ impl App {
             let join = if e.join_url.is_some() { " · Alt+J join" } else { "" };
             self.status = format!("📅 {} in {left} min{join}", fit(&e.subject, 50).trim_end());
             if self.notify {
-                desktop_notify(&format!("📅 {}", e.subject), "", &format!("in {left} min{join}"));
+                desktop_alert(&format!("📅 {}", e.subject), &format!("in {left} min{join}"));
             }
         }
         if self.agenda.fetched.is_some_and(|t| t.elapsed() >= REFRESH) {
