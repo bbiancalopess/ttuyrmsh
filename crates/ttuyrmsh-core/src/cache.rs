@@ -719,7 +719,7 @@ impl Cache {
     /// The space dropped given back to the disk (the file is written again:
     /// about a second for 300 MB).
     pub fn compact(&self) -> Result<()> {
-        self.conn().execute_batch("VACUUM;")?;
+        self.conn().execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
     }
 
@@ -1138,7 +1138,9 @@ fn mail_by_number(conn: &mut Connection) -> Result<()> {
     }
     tx.execute_batch("DROP TABLE mail_text;")?;
     tx.commit()?;
-    let _ = conn.execute_batch("VACUUM;");
+    // in WAL mode the file is written again through the log: emptied after,
+    // or it keeps the size of the whole cache
+    let _ = conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     Ok(())
 }
 
