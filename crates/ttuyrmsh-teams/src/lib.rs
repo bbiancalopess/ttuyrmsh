@@ -52,6 +52,7 @@ pub mod sync;
 pub mod teams;
 pub mod trouter;
 pub mod upload;
+pub mod work;
 
 /// Re-exported so front-ends use the same HTTP client type.
 pub use reqwest;

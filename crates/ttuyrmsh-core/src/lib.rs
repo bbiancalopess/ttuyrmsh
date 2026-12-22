@@ -18,5 +18,5 @@ pub mod tomd;
 
 pub use ttuyrmsh_teams::{
     activity, auth, browser, calendar, calls, chatsvc, code, directory, emoji, feed, group_picture, html, links, mail, media, palette, photos, polls, profiles, reactions, reqwest,
-    scheduled, search, session, share, sync, teams, trouter, upload,
+    scheduled, search, session, share, sync, teams, trouter, upload, work,
 };

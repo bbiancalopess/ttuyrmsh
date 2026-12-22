@@ -23,6 +23,7 @@ mod people;
 mod live;
 mod marks;
 mod paste;
+mod work;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -873,6 +874,13 @@ fn main() {
             mail::mail_message_act,
             mail::mail_ignore,
             mail::mail_ask,
+            work::work_lists,
+            work::work_save_list,
+            work::work_remove_list,
+            work::work_items,
+            work::work_accounts,
+            work::work_set_jira,
+            work::work_set_github,
             mail::mail_saved,
             people::create_group,
             people::rename,

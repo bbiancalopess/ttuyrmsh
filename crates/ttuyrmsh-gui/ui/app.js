@@ -310,6 +310,8 @@ let chip = null;            // "unread" | "chats" | "meetings"
 // line between them. Not chosen yet: a chat section open; an e-mail one
 // folded (someone may have very many folders), but "E-mails", the inbox.
 const secOpen = JSON.parse(localStorage.getItem("sectionOpen") || "{}");
+// a section's kind, sorted among its own: Teams', Outlook's, Jira's and GitHub's
+const secGroup = (key) => (key.startsWith("mail:") ? "mail" : key.startsWith("work:") ? "work" : "chat");
 const isOpenSec = (key, byDefault) => (key in secOpen ? secOpen[key] : byDefault);
 function toggleSec(key, byDefault) {
   secOpen[key] = !isOpenSec(key, byDefault);
@@ -443,11 +445,14 @@ function drawChats() {
   // Teams' sections, a line, Outlook's: each in your order
   const chatItems = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
   const mailItems = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
-  const ordered = [...chatItems, ...mailItems];
+  // and your Jira and GitHub lists (work.js), after another line
+  const workItems = typeof workSections === "function" ? inOrder(workSections().map((w) => ({ key: w.key, mail: w }))) : [];
+  const ordered = [...chatItems, ...mailItems, ...workItems];
   ul.classList.add("secs");
   for (const it of ordered) {
     const isOpen = isOpenSec(it.key, it.chat ? true : it.mail.inbox);
     if (it === mailItems[0] && chatItems.length) frag.appendChild(el("li", "sec-line"));
+    if (it === workItems[0] && (chatItems.length || mailItems.length)) frag.appendChild(el("li", "sec-line"));
     const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
     frag.appendChild(head);
     if (!isOpen) continue;
@@ -541,8 +546,8 @@ document.addEventListener("pointermove", (e) => {
     document.body.classList.add("sorting");
   }
   // among its own kind: Teams' or Outlook's
-  const mail = secDrag.head.dataset.sec.startsWith("mail:");
-  const heads = [...$("chats").querySelectorAll(":scope > .sec")].filter((h) => h.dataset.sec.startsWith("mail:") === mail);
+  const mine = secGroup(secDrag.head.dataset.sec);
+  const heads = [...$("chats").querySelectorAll(":scope > .sec")].filter((h) => secGroup(h.dataset.sec) === mine);
   for (const h of heads) h.classList.remove("drop-above", "drop-below");
   const under = heads.find((h) => e.clientY < h.getBoundingClientRect().bottom) || heads[heads.length - 1];
   if (under && under !== secDrag.head) under.classList.add(e.clientY < under.getBoundingClientRect().top + under.offsetHeight / 2 ? "drop-above" : "drop-below");
@@ -556,7 +561,7 @@ document.addEventListener("pointerup", () => {
   document.body.classList.remove("sorting");
   const heads = [...$("chats").querySelectorAll(":scope > .sec")];
   const below = under && under.classList.contains("drop-below");
-  if (under && under.dataset.sec.startsWith("mail:") !== head.dataset.sec.startsWith("mail:")) return heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
+  if (under && secGroup(under.dataset.sec) !== secGroup(head.dataset.sec)) return heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
   heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
   // the click that ends a drag does not open it
   addEventListener("click", (e) => e.stopPropagation(), { capture: true, once: true });
@@ -668,6 +673,7 @@ function chatClick(e) {
   const more = e.target.closest(".more");
   const li = e.target.closest(".chat");
   if (li && li.row) return openThread(li.row, li.folder); // an e-mail (mail.js)
+  if (li && li.work) return openWork(li.work); // Jira's or GitHub's (work.js)
   if (more && li) return chatMenu(chats.find((c) => c.id === li.dataset.id), more);
   if (li) return openChat(li.dataset.id);
 }
@@ -677,7 +683,7 @@ $("chats").addEventListener("click", (e) => {
   if (sec) {
     const id = sec.dataset.sec;
     const more = e.target.closest(".more");
-    if (more) return id.startsWith("mail:") ? mailSectionMenu(id, more) : sectionMenu(sections.find((x) => x.id === id), more);
+    if (more) return id.startsWith("work:") ? workSectionMenu(id, more) : id.startsWith("mail:") ? mailSectionMenu(id, more) : sectionMenu(sections.find((x) => x.id === id), more);
     const mail = id.startsWith("mail:") && typeof mailSections === "function" && mailSections().find((m) => m.key === id);
     toggleSec(id, mail ? mail.inbox : true);
     return;
@@ -685,7 +691,7 @@ $("chats").addEventListener("click", (e) => {
 });
 function chatContext(e) {
   const li = e.target.closest(".chat");
-  if (!li || li.row) return;
+  if (!li || li.row || li.work) return;
   e.preventDefault();
   chatMenu(chats.find((c) => c.id === li.dataset.id), { x: e.clientX, y: e.clientY });
 }
@@ -694,6 +700,7 @@ $("chats").addEventListener("contextmenu", (e) => {
   const sec = e.target.closest(".sec");
   if (!sec) return;
   e.preventDefault();
+  if (sec.dataset.sec.startsWith("work:")) return workSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
   if (sec.dataset.sec.startsWith("mail:")) return mailSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
   if (LIVE) sectionMenu(sections.find((x) => x.id === sec.dataset.sec), { x: e.clientX, y: e.clientY });
 });
@@ -2853,6 +2860,8 @@ $("new-chat").addEventListener("click", (e) => {
       { icon: "envelope-simple", label: t("New e-mail"), act: () => newMail() },
       "-",
       { icon: "plus", label: t("New section"), act: () => newSection() },
+      { icon: "check-circle", label: t("New Jira list"), act: () => workListDialog("jira") },
+      { icon: "code", label: t("New GitHub list"), act: () => workListDialog("github") },
     ], e.currentTarget);
   }
   newChat();

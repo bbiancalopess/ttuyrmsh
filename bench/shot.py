@@ -131,6 +131,11 @@ MOCK = """
       case "mail_file": return "/home/mia/Downloads/orcamento-2027.xlsx";
       case "mail_message_act": return null;
       case "mail_ignore": return null;
+      case "work_lists": return [{ id: "jira-1", name: "Minhas issues", source: "jira", filter: "assignee = currentUser()" }, { id: "github-1", name: "PRs para revisar", source: "github", filter: "is:pr is:open review-requested:@me" }];
+      case "work_items": return a.id === "jira-1"
+        ? [[{ key: "LUME-42", title: "Tela de login some no tema escuro", url: "https://example.atlassian.net/browse/LUME-42", status: "Em andamento", state: "doing", who: "Ana Souza", ms: Date.now() - 3600e3, kind: "Bug" }, { key: "LUME-40", title: "Exportar orçamento em PDF", url: "https://example.atlassian.net/browse/LUME-40", status: "A fazer", state: "todo", who: "Ana Souza", ms: Date.now() - 26 * 3600e3, kind: "Tarefa" }, { key: "LUME-37", title: "Revisar textos do onboarding", url: "https://example.atlassian.net/browse/LUME-37", status: "Concluído", state: "done", who: "Ana Souza", ms: Date.now() - 80 * 3600e3, kind: "História" }], "https://example.atlassian.net/issues/?jql=x"]
+        : [[{ key: "acme/app#34", title: "Nova tela de agenda", url: "https://github.com/acme/app/pull/34", status: "open", state: "open", who: "bia", ms: Date.now() - 2 * 3600e3, kind: "pr" }, { key: "acme/app#31", title: "Rascunho: cache de fotos", url: "https://github.com/acme/app/pull/31", status: "draft", state: "draft", who: "caio", ms: Date.now() - 50 * 3600e3, kind: "pr" }], "https://github.com/issues?q=x"];
+      case "work_accounts": return { jira_site: "example.atlassian.net", jira_email: "ana@example.com", jira_token: true, github_token: false, github_gh: true };
       case "mail_ask": return ["<p>A Bia pede que revisem a parte de <b>viagens</b> do orçamento de 2027.</p>", "s1"];
       case "mail_saved": return [
         { id: "m1", conversation: "c1", folder: "F-inbox", subject: "Orçamento 2027", sender: "Bia Rocha", email: "bia@example.com", ms: Date.now() - 26 * 3600e3, preview: "Oi, pessoal! Segue a primeira versão do orçamento de 2027.", reminder_ms: Date.now() + 3 * 3600e3 },
