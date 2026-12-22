@@ -249,10 +249,33 @@ fn meeting_call(me: &str, c: &Conversation, m: &Message) -> Option<bool> {
     }
 }
 
+/// Whether a call is on from these messages: its newest start is newer
+/// than its newest end, by when each was sent (a start can come late,
+/// after its call ended, or come again changed).
+fn call_on<'a>(me: &str, c: &Conversation, recent: impl IntoIterator<Item = &'a Message>) -> Option<u64> {
+    let (mut start, mut end) = (None::<u64>, 0u64);
+    for m in recent {
+        let at = m.sort_key().0;
+        match meeting_call(me, c, m) {
+            Some(true) => start = Some(start.map_or(at, |s| s.max(at))),
+            Some(false) => end = end.max(at),
+            None => {}
+        }
+    }
+    start.filter(|&s| s > end)
+}
+
 /// A new message came: tells the page when it starts or ends a meeting's call.
 pub fn meeting_bar(h: &AppHandle, app: &App, c: &Conversation, m: &Message) {
     use tauri::Emitter;
     let Some(on) = meeting_call(&app.me, c, m) else { return };
+    // a start that came after its call's end: not on
+    if on {
+        let recent = app.cache.messages_before(&c.id, None, 40).unwrap_or_default();
+        if call_on(&app.me, c, recent.iter().chain([m])) != Some(m.sort_key().0) {
+            return;
+        }
+    }
     let Ok(names) = app.names.read() else { return };
     let _ = h.emit("meeting_call", MeetingOn { conv: c.id.clone(), title: c.title(&app.me, &names), at: m.sort_key().0, on });
 }
@@ -270,10 +293,8 @@ pub fn meetings_on(h: AppHandle) -> Vec<MeetingOn> {
         .filter(|c| c.kind() == ConversationKind::Meeting && now.saturating_sub(c.last_message_ms()) < CALL_ON_MS)
         .filter_map(|c| {
             let recent = app.cache.messages_before(&c.id, None, 40).ok()?;
-            // the newest start or end of its call
-            let (m, started) = recent.iter().rev().find_map(|m| meeting_call(&app.me, c, m).map(|s| (m, s)))?;
-            let at = m.sort_key().0;
-            (started && now.saturating_sub(at) < CALL_ON_MS).then(|| MeetingOn { conv: c.id.clone(), title: c.title(&app.me, &names), at, on: true })
+            let at = call_on(&app.me, c, &recent)?;
+            (now.saturating_sub(at) < CALL_ON_MS).then(|| MeetingOn { conv: c.id.clone(), title: c.title(&app.me, &names), at, on: true })
         })
         .collect();
     on.sort_by(|a, b| b.at.cmp(&a.at));
@@ -289,7 +310,10 @@ mod meeting_tests {
         serde_json::from_value(json!({ "id": id, "threadProperties": { "threadType": "meeting" } })).unwrap()
     }
     fn event(content: &str, from: &str) -> Message {
-        serde_json::from_value(json!({ "id": "1", "messagetype": "Event/Call", "content": content, "from": format!("https://x/v1/users/ME/contacts/{from}") })).unwrap()
+        event_at("1", content, from)
+    }
+    fn event_at(id: &str, content: &str, from: &str) -> Message {
+        serde_json::from_value(json!({ "id": id, "messagetype": "Event/Call", "content": content, "from": format!("https://x/v1/users/ME/contacts/{from}") })).unwrap()
     }
 
     #[test]
@@ -301,5 +325,17 @@ mod meeting_tests {
         assert_eq!(meeting_call("8:orgid:me", &meeting, &ended), Some(false));
         // one you started yourself: you are in it
         assert_eq!(meeting_call("8:orgid:a", &meeting, &started), None);
+    }
+
+    #[test]
+    fn a_start_that_comes_after_its_end_is_not_on() {
+        let start = |id| event_at(id, r#"<partlist type="started" alt=""><part identity="8:orgid:a"></part></partlist>"#, "8:orgid:a");
+        let end = |id| event_at(id, r#"<partlist type="ended" alt=""><part identity="8:orgid:a"><duration>60</duration></part></partlist><ended/>"#, "8:orgid:a");
+        let (me, c) = ("8:orgid:me", conv("19:meeting_x@thread.v2"));
+        // two starts, then the end; the second start arrives last
+        assert_eq!(call_on(me, &c, &[start("100"), end("300"), start("200")]), None);
+        // a start after the end: on again, from it
+        assert_eq!(call_on(me, &c, &[start("100"), end("300"), start("400")]), Some(400));
+        assert_eq!(call_on(me, &c, &[start("100")]), Some(100));
     }
 }
