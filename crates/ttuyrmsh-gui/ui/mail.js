@@ -79,9 +79,16 @@ function mailSection(f, name) {
       const unread = f.unread;
       const head = el("li", "sec" + (open ? "" : " shut") + (unread && !open ? " unread" : ""));
       head.dataset.sec = key;
+      tintHead(head, key);
       head.appendChild(icon("caret-down"));
       if (icons[key]) head.appendChild(Object.assign(icon(icons[key]), { classList: "ico own" }));
       head.appendChild(el("span", "t", name));
+      if (secView[key] === "unread") {
+        const only = el("span", "only");
+        only.title = t("Unread only");
+        only.appendChild(icon("funnel-simple"));
+        head.appendChild(only);
+      }
       if (LIVE) {
         const more = el("button", "icon-btn more");
         more.title = t("More options");
@@ -99,10 +106,11 @@ function mailSection(f, name) {
         if (!(rows instanceof Promise) && !e) loadThreads(f.id);
         return;
       }
-      if (!rows.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
       // a page at a time: a big folder doesn't push the others away
       const n = mailbox.shown.get(f.id) || MAIL_SHOWN;
-      for (const r of rows.slice(0, n)) ul.appendChild(mailRow(r, f.id));
+      const page = rows.slice(0, n).filter((r) => secView[key] !== "unread" || r.unread);
+      if (!page.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
+      for (const r of page) ul.appendChild(mailRow(r, f.id));
       const p = mailbox.paged.get(f.id);
       if (p && p.busy) ul.appendChild(el("li", "nothing", t("Loading…")));
       else if (p && p.more) {
@@ -150,7 +158,7 @@ function mailSectionMenu(key, anchor) {
   showMenu([
     { icon: "checks", label: t("Mark all as read"), off: !f || !f.unread, act: () => allRead(f) },
     "-",
-    { icon: icons[key] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(key) },
+    { icon: "pencil-simple", label: t("Edit section…"), off: !f, act: () => sectionDialog({ kind: "mail", folder: f, name: mailSections().find((m) => m.key === key)?.name || plainName(f.name) }) },
   ], anchor);
 }
 

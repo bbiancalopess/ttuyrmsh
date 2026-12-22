@@ -1737,3 +1737,16 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 /* a block's filter chips: under its search box, only while it shows */
 .filters .pane-chips { padding: 8px 0 4px; border: 0; }
 .list > .chips[hidden] { display: none; }
+/* a section's color (sections.js): its icon and name */
+.sec.tinted > .ico.own, .sec.tinted > .ico.svc, .sec.tinted .t { color: var(--sec-color) !important; }
+/* the sections' dialog */
+.sec-dialog { width: min(480px, calc(100vw - 48px)); max-height: calc(100vh - 64px); overflow-y: auto; }
+.sec-field { margin: 0 0 12px; }
+.sec-field > label { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg2); }
+.sec-field .icon-grid { grid-template-columns: repeat(10, 32px); }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; color: var(--fg2); padding: 0; }
+.swatch .ico { width: 12px; height: 12px; }
+.swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--brand); }
+.chips.seg { padding: 0; border: 0; }
+.sec-dialog .btns .sec-remove { margin-right: auto; }

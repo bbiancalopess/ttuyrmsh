@@ -324,7 +324,7 @@ const isOpenSec = (key, byDefault) => (key in secOpen ? secOpen[key] : byDefault
 function toggleSec(key, byDefault) {
   secOpen[key] = !isOpenSec(key, byDefault);
   localStorage.setItem("sectionOpen", JSON.stringify(secOpen));
-  if (key.startsWith("work:") && typeof drawWork === "function") return drawWork();
+  if (key.startsWith("work:") && typeof drawTasks === "function") return drawTasks();
   if (key.startsWith("mail:") && typeof drawMail === "function") return drawMail();
   drawChats();
 }
@@ -495,6 +495,7 @@ function chatSecHead(sec, list, shut) {
   const unread = shut ? list.filter((c) => c.unread).length : 0;
   const head = el("li", "sec" + (shut ? " shut" : "") + (unread ? " unread" : ""));
   head.dataset.sec = sec.id;
+  tintHead(head, sec.id);
   head.appendChild(icon("caret-down"));
   if (icons[sec.id]) head.appendChild(Object.assign(icon(icons[sec.id]), { classList: "ico own" }));
   head.appendChild(el("span", "t", secName(sec)));
@@ -914,25 +915,12 @@ async function loadSections() {
 
 // ---- a section's menu, as Teams': what it shows, its order, its name ---------
 // Chats has no name of its own nor an order to make: only what it shows.
+// name, icon, color, view and order: in the one dialog (sections.js)
 function sectionMenu(sec, anchor) {
   if (!sec) return;
-  const pick = (label, on, change) => ({ label, icon: on ? "check" : el("span", "ico"), act: () => on || changeSection(sec, change) });
-  const yours = sec.kind !== "recent";
   showMenu([
-    el("div", "mh", t("View")),
-    pick(t("All"), !sec.unread, { unread: false }),
-    pick(t("Unread only"), sec.unread, { unread: true }),
-    ...(yours ? [
-      el("div", "mh", t("Sort")),
-      pick(t("Custom"), sec.sort === "custom", { sort: "custom" }),
-      pick(t("Most recent"), sec.sort === "recent", { sort: "recent" }),
-    ] : []),
-    "-",
-    { icon: icons[sec.id] || "smiley-sticker", label: t("Icon"), sub: () => iconGrid(sec.id) },
-    ...(yours ? [
-      { icon: "pencil-simple", label: t("Rename section"), act: () => renameSection(sec) },
-      { icon: "trash", label: t("Remove section"), act: () => removeSection(sec) },
-    ] : []),
+    { icon: "pencil-simple", label: t("Edit section…"), act: () => sectionDialog({ kind: "chat", sec }) },
+    ...(sec.kind !== "recent" ? [{ icon: "trash", label: t("Remove section"), act: () => removeSection(sec) }] : []),
   ], anchor);
 }
 
@@ -951,23 +939,6 @@ async function changeSection(sec, change) {
     drawChats();
     toast(t("Couldn't do it: {0}", { 0: e }));
   }
-}
-
-function renameSection(sec) {
-  modal(t("Rename section"), (card, close) => {
-    const input = el("input", "field");
-    input.value = secName(sec);
-    input.maxLength = 50;
-    card.appendChild(input);
-    const ok = buttons(card, close, t("Save"), () => {
-      const name = input.value.trim();
-      if (name && name !== secName(sec)) changeSection(sec, { name });
-    });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") ok.click();
-    });
-    setTimeout(() => input.select(), 0);
-  });
 }
 
 function removeSection(sec) {

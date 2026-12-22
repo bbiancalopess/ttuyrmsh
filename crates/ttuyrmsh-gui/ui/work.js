@@ -17,7 +17,7 @@ async function loadWork() {
   } catch (e) {
     console.warn("work lists", e);
   }
-  drawWork();
+  drawTasks();
 }
 
 function keepWorkRows() {
@@ -37,7 +37,7 @@ async function readWork(id) {
   } catch (e) {
     workRows.set(id, { ...had, busy: false, error: String(e), at: Date.now() });
   }
-  drawWork();
+  drawTasks();
 }
 
 // what its search keeps: words, and chips (only one service, only open)
@@ -60,10 +60,17 @@ function workSections() {
       head: (open) => {
         const head = el("li", "sec" + (open ? "" : " shut"));
         head.dataset.sec = key;
+        tintHead(head, key);
         head.appendChild(icon("caret-down"));
         // its own icon, else its service's mark
         head.appendChild(Object.assign(icon(icons[key] || (l.source === "jira" ? "kanban" : "github-logo")), { classList: icons[key] ? "ico own" : "ico svc" }));
         head.appendChild(el("span", "t", l.name));
+        if (secView[key] === "open") {
+          const only = el("span", "only");
+          only.title = t("Only open");
+          only.appendChild(icon("funnel-simple"));
+          head.appendChild(only);
+        }
         const more = el("button", "icon-btn more");
         more.title = t("More options");
         more.appendChild(icon("dots-three"));
@@ -80,7 +87,7 @@ function workSections() {
           if (!got.error) ul.appendChild(el("li", "nothing", t("Loading…")));
           return;
         }
-        const kept = got.rows.filter(workKeeps);
+        const kept = got.rows.filter((r) => workKeeps(r) && (secView[key] !== "open" || !["done", "merged", "closed"].includes(r.state)));
         if (!kept.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
         for (const r of kept) ul.appendChild(workRow(r, l.source));
       },
@@ -89,7 +96,7 @@ function workSections() {
 }
 
 // the lists under the calendar, each folding as a chat section does
-function drawWork() {
+function drawTasks() {
   const lists = workSections();
   $("tasks").hidden = !workLists.some((l) => featureOn(l.source));
   for (const b of $("tasks-chips").children) b.classList.toggle("on", workView.only[b.dataset.f]);
@@ -128,11 +135,11 @@ $("tasks-find").addEventListener("click", () => {
     workView.words = "";
     workView.only = { jira: false, github: false, open: false };
   } else $("tasks-filter").focus();
-  drawWork();
+  drawTasks();
 });
 $("tasks-filter").addEventListener("input", () => {
   workView.words = $("tasks-filter").value;
-  drawWork();
+  drawTasks();
 });
 $("tasks-filter").addEventListener("keydown", (e) => e.key === "Escape" && $("tasks-find").click());
 $("tasks-new").addEventListener("click", (e) => showMenu([
@@ -142,7 +149,7 @@ $("tasks-new").addEventListener("click", (e) => showMenu([
 for (const b of $("tasks-chips").children)
   b.addEventListener("click", () => {
     workView.only[b.dataset.f] = !workView.only[b.dataset.f];
-    drawWork();
+    drawTasks();
   });
 
 $("work-list").addEventListener("click", (e) => {
@@ -210,19 +217,9 @@ function workSectionMenu(key, anchor) {
   showMenu([
     { icon: "arrows-clockwise", label: t("Refresh"), act: () => readWork(l.id) },
     got.page && { icon: "arrow-square-out", label: l.source === "jira" ? t("Open in Jira") : t("Open in GitHub"), act: () => invoke("open_url", { url: got.page }).catch(() => {}) },
-    { icon: "pencil-simple", label: t("Edit list"), act: () => workListDialog(l.source, l) },
-    { icon: "gear-six", label: t("Accounts"), act: () => openSettings("accounts") },
+    { icon: "pencil-simple", label: t("Edit section…"), act: () => sectionDialog({ kind: "work", source: l.source, list: l }) },
     "-",
-    { icon: "trash", label: t("Remove list"), act: () => confirmDialog(t("Remove the list {0}?", { 0: l.name }), t("Remove"), async () => {
-      try {
-        await invoke("work_remove_list", { id: l.id });
-      } catch (e) {
-        return toast(t("Couldn't: {0}", { 0: e }));
-      }
-      workRows.delete(l.id);
-      keepWorkRows();
-      loadWork();
-    }) },
+    { icon: "trash", label: t("Remove list"), act: () => removeWorkList(l) },
   ].filter(Boolean), anchor);
 }
 
@@ -232,66 +229,19 @@ const WORK_HINT = {
 };
 
 // a new list, or `l` changed: its name and filter; the account too, if missing
-async function workListDialog(source, l) {
-  if (!LIVE) return toast(t("Offline: showing the cache"));
-  const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [] }));
-  const accounts = source === "jira" ? acc.jira.map((a) => [a.key, `${a.email} · ${a.site.replace(/^https?:\/\//, "")}`]) : acc.github.map((a) => [a.login, a.login]);
-  if (!accounts.length) {
-    toast(source === "jira" ? t("Add a Jira account first") : t("Add a GitHub account first"));
-    return openSettings("accounts");
-  }
-  modal(l ? t("Edit list") : source === "jira" ? t("New Jira list") : t("New GitHub list"), (card, close) => {
-    card.classList.add("work-dialog");
-    const name = el("input", "field");
-    name.placeholder = t("Name the list");
-    name.maxLength = 60;
-    name.value = l ? l.name : "";
-    // whose account reads it: chosen when there is more than one
-    const account = el("select", "field");
-    for (const [v, label] of accounts) account.appendChild(Object.assign(el("option", null, label), { value: v }));
-    if (l && l.account) account.value = l.account;
-    account.hidden = accounts.length < 2;
-    const filter = el("textarea", "field");
-    filter.rows = 3;
-    filter.placeholder = source === "jira" ? "JQL" : "is:pr is:open review-requested:@me";
-    filter.value = l ? l.filter : "";
-    // GitHub's: which repository (yours offered as you type), unless the filter or its address says
-    let repo = null;
-    if (source === "github") {
-      repo = el("input", "field");
-      repo.placeholder = t("Repository (owner/name)");
-      repo.value = l ? l.repo || "" : "";
-      repo.setAttribute("list", "wk-repos");
-      const opts = el("datalist");
-      opts.id = "wk-repos";
-      const repos = () => invoke("work_github_repos", { account: account.value }).then((names) => opts.replaceChildren(...names.map((n) => Object.assign(el("option"), { value: n })))).catch(() => {});
-      repos();
-      account.addEventListener("change", repos);
-      card.append(repo, opts);
+// a new list, or one changed: the sections' dialog (sections.js)
+const workListDialog = (source, l) => sectionDialog({ kind: "work", source, list: l });
+
+function removeWorkList(l) {
+  confirmDialog(t("Remove the list {0}?", { 0: l.name }), t("Remove"), async () => {
+    try {
+      await invoke("work_remove_list", { id: l.id });
+    } catch (e) {
+      return toast(t("Couldn't: {0}", { 0: e }));
     }
-    const err = el("p", "hint fail");
-    err.hidden = true;
-    card.append(name, account, filter, el("p", "hint", t(WORK_HINT[source])), err);
-    if (repo) card.insertBefore(repo, account.nextSibling);
-    const row = el("div", "btns");
-    const cancel = el("button", "btn", t("Cancel"));
-    cancel.addEventListener("click", close);
-    const ok = el("button", "btn primary", l ? t("Save") : t("Create"));
-    row.append(cancel, ok);
-    card.appendChild(row);
-    ok.addEventListener("click", async () => {
-      try {
-        const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source, filter: filter.value, repo: repo ? repo.value : null, account: account.value });
-        close();
-        workRows.delete(id);
-        await loadWork();
-        readWork(id);
-      } catch (e) {
-        err.textContent = String(e);
-        err.hidden = false;
-      }
-    });
-    setTimeout(() => (l ? filter : name).focus(), 0);
+    workRows.delete(l.id);
+    keepWorkRows();
+    loadWork();
   });
 }
 
