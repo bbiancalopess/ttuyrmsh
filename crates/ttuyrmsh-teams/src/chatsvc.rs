@@ -495,6 +495,13 @@ pub struct Meeting {
     pub cancelled: bool,
 }
 
+/// The two people of a 1:1 chat's id ("19:<guid>_<guid>@unq.gbl.spaces").
+pub fn one_on_one_members(conv_id: &str) -> Option<[String; 2]> {
+    let (a, b) = conv_id.strip_prefix("19:")?.strip_suffix("@unq.gbl.spaces")?.split_once('_')?;
+    let guid = |g: &str| g.len() == 36 && g.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    (guid(a) && guid(b)).then(|| [format!("8:orgid:{a}"), format!("8:orgid:{b}")])
+}
+
 /// What `/v1/threads/{id}` tells about a conversation.
 #[derive(Debug, Clone, Default)]
 pub struct ThreadInfo {
@@ -1095,6 +1102,15 @@ impl ChatClient {
             .ok_or_else(|| anyhow!("new group: no id in the answer"))
     }
 
+    /// Makes the 1:1 chat of two people (as Teams does on the first
+    /// message: a fixed roster, its id made of theirs).
+    pub async fn create_one_on_one(&self, members: &[String; 2]) -> Result<()> {
+        let members: Vec<Value> = members.iter().map(|m| json!({ "id": m, "role": "Admin" })).collect();
+        let props = json!({ "threadType": "chat", "fixedRoster": true, "uniquerosterthread": true, "chatFilesIndexId": "2" });
+        let req = self.req(reqwest::Method::POST, "/v1/threads").json(&json!({ "members": members, "properties": props }));
+        self.ok(req, "a new chat").await
+    }
+
     /// Makes our 1:1 chat with Teams' test-call bot (Teams makes it on the
     /// first test call; a call adds the bot naming it). Only that bot.
     pub async fn create_echo_chat(&self, me: &str) -> Result<()> {
@@ -1209,11 +1225,17 @@ impl ChatClient {
             "properties": properties,
         });
         let path = format!("/v1/users/ME/conversations/{}/messages", encode(conv_id));
-        let resp = self
-            .req(reqwest::Method::POST, &path)
-            .json(&body)
-            .send()
-            .await?;
+        let mut resp = self.req(reqwest::Method::POST, &path).json(&body).send().await?;
+        // a 1:1 with someone you never wrote to is not there yet: Teams
+        // makes it on the first message, so do we, then send again
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            let text = resp.text().await.unwrap_or_default();
+            let Some(members) = text.contains("LocationLookupFailed").then(|| one_on_one_members(conv_id)).flatten() else {
+                bail!("send: HTTP 404 Not Found: {text}");
+            };
+            self.create_one_on_one(&members).await?;
+            resp = self.req(reqwest::Method::POST, &path).json(&body).send().await?;
+        }
         let status = resp.status();
         if !status.is_success() {
             bail!("send: HTTP {status}: {}", resp.text().await.unwrap_or_default());
@@ -1450,6 +1472,15 @@ fn parse_horizons(v: &Value) -> Vec<(String, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_one_on_one_id_names_its_two_people() {
+        let a = "11111111-2222-3333-4444-555555555555";
+        let b = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        assert_eq!(one_on_one_members(&format!("19:{a}_{b}@unq.gbl.spaces")), Some([format!("8:orgid:{a}"), format!("8:orgid:{b}")]));
+        assert_eq!(one_on_one_members("19:abc@thread.v2"), None);
+        assert_eq!(one_on_one_members("19:x_y@unq.gbl.spaces"), None);
+    }
 
     #[test]
     fn what_a_bot_answers_a_card() {
