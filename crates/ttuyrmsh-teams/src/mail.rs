@@ -207,7 +207,9 @@ impl Mail {
             html: body("UniqueBody").or_else(|| body("Body")).unwrap_or_default(),
             full: body("Body").unwrap_or_default(),
             files: v["Attachments"].as_array().into_iter().flatten().filter_map(MailFile::from_owa).collect(),
-            reminder: (v["ReminderIsSet"].as_bool() == Some(true))
+            // a flag's reminder: a meeting's invitation has its meeting's
+            // (before it starts), not one you set
+            reminder: (v["ReminderIsSet"].as_bool() == Some(true) && v["Flag"]["FlagStatus"] == "Flagged")
                 .then(|| v["ReminderDueBy"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()))
                 .flatten()
                 .map(|t| t.with_timezone(&Utc)),
@@ -1004,6 +1006,10 @@ pub enum Act {
     Remind(DateTime<Utc>),
     /// Your reaction, one of `REACTIONS` (it replaces yours); "" takes it off.
     React(String),
+    /// Outlook's "Mark complete": the flag done, its reminder gone.
+    Complete,
+    /// The reminder gone, the flag kept.
+    NoReminder,
 }
 
 /// Does `what` to each message, fifty to a request.
@@ -1047,6 +1053,8 @@ pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Resu
                 }
                 ("UpdateItem", set_all(&[("Flag", f), ("ReminderIsSet", json!(true)), ("ReminderDueBy", json!(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))]))
             }
+            Act::Complete => ("UpdateItem", set_all(&[("Flag", json!({ "__type": "FlagType:#Exchange", "FlagStatus": "Complete" })), ("ReminderIsSet", json!(false))])),
+            Act::NoReminder => ("UpdateItem", set_all(&[("ReminderIsSet", json!(false))])),
             Act::Move(to) => ("MoveItem", move_to(to)),
             Act::Delete => ("MoveItem", move_to("deleteditems")),
             Act::React(kind) => {

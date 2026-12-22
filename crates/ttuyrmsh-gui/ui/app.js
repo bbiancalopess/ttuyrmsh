@@ -1521,6 +1521,9 @@ async function loadSaved() {
   for (const [id, at] of unsaving) if (Date.now() - at > 60e3 || !list.some((s) => s.id === id)) unsaving.delete(id);
   list = list.filter((s) => !unsaving.has(s.id));
   savedIds = new Set([...list.map((s) => s.id), ...mails.map((s) => "mail:" + s.id)]);
+  // and Reminders: the e-mails with Outlook's reminder
+  mailReminders = mails.filter((s) => s.reminder_ms);
+  setReminders();
   quickRows();
   const today = new Date().toISOString().slice(0, 10);
   // with a due date first, soonest first; then newest saved
@@ -1670,13 +1673,16 @@ function drawMentions() {
 // Quick views show only what has something (or is open), as Teams'
 let remindersOpen = 0;
 let remindIds = new Set(); // messages with an open reminder: an alarm by their time
+let teamsReminders = []; // the chats' (Rust's list), as last read
+let mailReminders = []; // e-mails flagged with Outlook's reminder (mail_saved), as last read
 
 // the open reminders' count and marks, redrawn where they changed
-function setReminders(list) {
+function setReminders(list = teamsReminders) {
+  teamsReminders = list;
   const open = list.filter((r) => !r.done_ms);
   const was = remindIds;
-  remindIds = new Set(open.map((r) => String(r.id)));
-  remindersOpen = open.length;
+  remindIds = new Set([...open.map((r) => String(r.id)), ...mailReminders.map((s) => "mail:" + s.id)]);
+  remindersOpen = open.length + mailReminders.length;
   $("n-reminders").textContent = remindersOpen || "";
   quickRows();
   for (const m of msgs) if (was.has(String(m.id)) !== remindIds.has(String(m.id))) redrawMsg(m);
@@ -1720,7 +1726,10 @@ async function loadReminders() {
   }
   const now = Date.now();
   setReminders(list);
-  panelBody("reminders", null, list.map((r) => {
+  // the e-mails' too, by when, after a line (mail.js)
+  const mails = mailReminders.slice().sort((a, b) => a.reminder_ms - b.reminder_ms).map((s) => mailReminderRow(s, now));
+  if (mails.length && list.length) mails.unshift(el("li", "sv-line"));
+  panelBody("reminders", null, [...list.map((r) => {
     const li = el("li", "hit" + (r.done_ms ? " done" : ""));
     const head = el("div", "hit-head");
     const over = !r.done_ms && r.due_ms <= now;
@@ -1751,7 +1760,7 @@ async function loadReminders() {
     li.append(avatar(r.title, "group", r.conv), head, body);
     li.addEventListener("click", () => openAt(r.conv, r.title, r.id));
     return li;
-  }), t("No reminders. Set one from a message's menu."));
+  }), ...mails], t("No reminders. Set one from a message's menu."));
 }
 
 function laterItems() {

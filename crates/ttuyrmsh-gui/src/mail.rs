@@ -378,6 +378,8 @@ pub async fn mail_message_act(h: AppHandle, id: String, act: String, at_ms: Opti
         "flag" => mail::Act::Flag(true),
         "unflag" => mail::Act::Flag(false),
         "delete" => mail::Act::Delete,
+        "complete" => mail::Act::Complete,
+        "noremind" => mail::Act::NoReminder,
         "remind" => mail::Act::Remind(at_ms.and_then(chrono::DateTime::from_timestamp_millis).ok_or("no time to remind you at")?),
         // "react:heart", "react:" takes yours off
         other if other.starts_with("react:") => mail::Act::React(other["react:".len()..].to_string()),

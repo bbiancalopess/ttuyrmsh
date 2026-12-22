@@ -1411,6 +1411,13 @@ function savedMailRow(s) {
   li.addEventListener("click", () => {
     sideOn = "mail:" + s.id;
     for (const x of $("side").querySelectorAll(".sv")) x.classList.toggle("on", x === li);
+    openSavedMail(s);
+  });
+  return li;
+}
+
+// a saved e-mail's thread, at that message, lit a moment as a chat's jump
+function openSavedMail(s) {
     const row = { conversation: s.conversation, subject: s.subject, people: [s.sender], emails: [s.email], unread: 0, count: 1 };
     fromSide(async () => {
       await openThread(row, s.folder || null);
@@ -1423,6 +1430,36 @@ function savedMailRow(s) {
         setTimeout(() => item.classList.remove("flash"), 1600);
       }
     });
-  });
+}
+
+// an e-mail in Reminders, as a chat's: Done (Outlook's "Mark complete"),
+// Later ▸ and Remove (the reminder; it stays saved)
+function mailReminderRow(s, now) {
+  const li = el("li", "hit");
+  const head = el("div", "hit-head");
+  const over = s.reminder_ms <= now;
+  head.append(el("b", null, s.subject || t("(no subject)")), el("span", "hit-who", s.sender || s.email), el("span", "hit-when" + (over ? " over" : ""), dateLabel(s.reminder_ms)));
+  const body = el("div", "hit-body");
+  body.appendChild(el("span", "snip", s.preview || ""));
+  const tools = el("div", "hit-tools");
+  const run = (act, atMs, done) => async (e) => {
+    e && e.stopPropagation && e.stopPropagation();
+    try {
+      await invoke("mail_message_act", { id: s.id, act, atMs: atMs || null });
+      toast(done);
+      await loadSaved();
+      loadReminders();
+    } catch (err) {
+      toast(t("Couldn't: {0}", { 0: err }));
+    }
+  };
+  tools.append(
+    itemButton(t("Done"), t("Mark as completed"), run("complete", null, t("Completed"))),
+    itemButton(t("Later ▸"), t("Remind me later"), (e) => showMenu(laterItems().map(([label, ms]) => ({ label, act: run("remind", ms, t("I'll remind you {0}", { 0: dateLabel(ms) })) })), e.currentTarget)),
+    itemButton(t("Remove"), t("Remove the reminder"), run("noremind", null, t("Removed"))),
+  );
+  body.appendChild(tools);
+  li.append(avatar(s.sender || s.email, "one", null, s.email), head, body);
+  li.addEventListener("click", () => openSavedMail(s));
   return li;
 }
