@@ -558,6 +558,7 @@ async function openThread(r, folder) {
   if (!mailbox.open || mailbox.open.row !== r) return;
   mailbox.open.got = got;
   drawThread(got);
+  loadMailFrames();
   const n = mailCast(got).reduce((k, [, list]) => k + list.length, 0);
   $("mail-people").hidden = !n;
   $("mail-people-n").textContent = n || "";
@@ -709,15 +710,17 @@ function drawThread(got) {
       row.classList.add("quoted");
       row.querySelector(".meta")?.appendChild(el("span", "hist", t("from the history")));
     }
-    // a quoted one is no message of yours to act on: no bar
-    if (m.quoted || m.id.includes("#")) row.querySelectorAll("[data-acts]").forEach((b) => b.removeAttribute("data-acts"));
+    // a quoted one is no message in your mailbox: its bar has only what
+    // needs no message of Outlook's (Claude, its text)
     const wrap = el("div", "item");
+    wrap.mailRow = m;
     wrap.appendChild(row);
     frag.appendChild(wrap);
     last = m;
   }
   const box = $("mail-msgs");
   box.replaceChildren(frag);
+  decorateMailFrames();
   const scroller = box.closest(".messages");
   scroller.scrollTop = scroller.scrollHeight;
 }
@@ -797,8 +800,11 @@ function openMailFile(f) {
 // (docs/mail-actions.md) The same bar on hover and the same ⋯ menu, in the
 // same order and words; what only e-mail has, in its place in the menu.
 
-// the bar: answer, answer all, forward (as Outlook's), ⋯ (Claude on an
-// e-mail is still to come: its conversations live on a chat's messages)
+// a message only in another's history (quoted, or a part of one): not in
+// your mailbox, so nothing Outlook does on a message applies
+const mailQuoted = (r) => r.quoted || r.id.includes("#");
+
+// the bar: reactions, answer, answer all, forward (as Outlook's), Claude, ⋯
 function mailActions(m) {
   const r = m.mail;
   const bar = el("div", "actions");
@@ -810,6 +816,11 @@ function mailActions(m) {
     bar.appendChild(b);
     return b;
   };
+  if (mailQuoted(r)) {
+    if (featureOn("claude")) btn("sparkle", t("Ask Claude about this"), () => openMailFrame(r), "qr ai");
+    btn("dots-three", t("More options"), (e) => mailMessageMenu(m, e.currentTarget), "qr more");
+    return bar;
+  }
   // Outlook's reactions, the first four as Teams' bar has them
   for (const [key, emoji, pic] of MAIL_REACTIONS.slice(0, 4)) {
     const b = btn(null, key, () => mailReact(m, key));
@@ -821,7 +832,7 @@ function mailActions(m) {
   btn("arrow-bend-double-up-left", t("Reply all"), () => answerMail(r, "all"));
   btn("arrow-bend-up-right", t("Forward"), () => forwardDialog(m));
   bar.appendChild(el("span", "sep"));
-  btn("sparkle", t("Ask Claude about this"), () => askAboutMail(m), "qr ai");
+  if (featureOn("claude")) btn("sparkle", t("Ask Claude about this"), () => openMailFrame(r), "qr ai");
   btn("dots-three", t("More options"), (e) => mailMessageMenu(m, e.currentTarget), "qr more");
   return bar;
 }
@@ -878,56 +889,288 @@ function redrawMailThread() {
   scroller.scrollTop = top;
 }
 
-// Claude on this e-mail's conversation, up to this message: a question,
-// its answer, and more questions on the same
-function askAboutMail(m) {
-  const got = (mailbox.open && mailbox.open.got) || [m.mail];
-  const upTo = got.slice(0, got.indexOf(m.mail) + 1 || got.length).filter((r) => !r.quoted);
-  const thread = upTo.map((r) => `From: ${r.sender}${r.email ? ` <${r.email}>` : ""}\nDate: ${new Date(r.ms).toISOString()}\nSubject: ${r.subject || ""}\n\n${textOf({ html: r.html })}`).join("\n\n---\n\n");
-  modal(t("Ask Claude about this"), (card, close) => {
-    card.classList.add("ask-mail");
-    const log = el("div", "ask-log");
-    const input = el("textarea");
-    input.rows = 2;
-    input.placeholder = t("Ask Claude about these messages");
-    const row = el("div", "btns");
-    const shut = el("button", "btn", t("Close"));
-    shut.addEventListener("click", close);
-    const go = el("button", "btn primary", t("Ask"));
-    row.append(shut, go);
-    card.append(el("p", "hint", m.mail.subject || t("(no subject)")), log, input, row);
-    let session = null, busy = false;
-    const ask = async () => {
-      const q = input.value.trim();
-      if (!q || busy) return;
-      busy = go.disabled = true;
-      log.appendChild(el("div", "ask-q", q));
-      const wait = el("div", "ask-a wait", t("Claude is thinking…"));
-      log.appendChild(wait);
-      log.scrollTop = log.scrollHeight;
-      input.value = "";
-      try {
-        const [html, next] = await invoke("mail_ask", { thread, question: q, session });
-        session = next || session;
-        wait.className = "ask-a";
-        wait.innerHTML = html; // sanitized in Rust
-      } catch (e) {
-        wait.className = "ask-a fail";
-        wait.textContent = t("Couldn't: {0}", { 0: e });
-      }
-      busy = go.disabled = false;
-      log.scrollTop = log.scrollHeight;
-      input.focus();
-    };
-    go.addEventListener("click", ask);
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        ask();
-      }
-    });
-    setTimeout(() => input.focus(), 0);
+// ---- Claude: frames on an e-mail ------------------------------------------------
+// As a chat's (app.js): a conversation with Claude about some of the
+// thread's messages, never sent, opened on a message (its bar or its ⋯), a
+// frame around them pulled wider or narrower by its edges, your lines and
+// Claude's under them. Kept with the chats' (frames and private lines,
+// under "mail:<conversation>"), so it is there when the e-mail opens again.
+
+let mailFrames = [];
+let mailPrivates = [];
+const mailFeet = new Map();    // frame id -> its foot
+const mailHandles = new Map(); // frame id -> [top, bottom]
+
+const mailFrameKey = () => mailbox.open && mailbox.open.row && mailbox.open.row.conversation ? "mail:" + mailbox.open.row.conversation : null;
+const inMailFrame = (f, r) => !!r && r.ms >= f.first && r.ms <= f.last;
+
+// the open e-mail's frames and lines, from the cache
+async function loadMailFrames() {
+  const key = mailFrameKey();
+  mailFrames = [];
+  mailPrivates = [];
+  mailFeet.clear();
+  mailHandles.clear();
+  if (!key || !featureOn("claude")) return decorateMailFrames();
+  const [fs, ps] = await Promise.all([invoke("frames", { conv: key }).catch(() => []), invoke("privates", { conv: key }).catch(() => [])]);
+  if (mailFrameKey() !== key) return;
+  mailFrames = fs;
+  mailPrivates = ps;
+  decorateMailFrames();
+}
+
+// each message's wrapper in a frame or not, its edges and its foot; the
+// lines between two of a frame's messages (a day, people who came) in it too
+function decorateMailFrames() {
+  const box = $("mail-msgs");
+  if (!box) return;
+  const all = [...box.children];
+  const items = all.filter((n) => n.mailRow);
+  for (const n of all) {
+    n.classList.remove("framed", "f-top", "f-bot");
+    for (const c of [...n.children]) if (c.classList.contains("f-handle") || c.classList.contains("frame-foot")) c.remove();
+  }
+  items.forEach((w, i) => {
+    const r = w.mailRow;
+    const f = mailFrames.find((x) => inMailFrame(x, r));
+    if (!f) return;
+    const [top, bottom] = mailHandlesOf(f);
+    w.classList.add("framed");
+    if (!inMailFrame(f, items[i - 1]?.mailRow)) {
+      w.classList.add("f-top");
+      w.appendChild(top);
+    }
+    if (!inMailFrame(f, items[i + 1]?.mailRow)) {
+      w.classList.add("f-bot");
+      w.append(mailFootOf(f), bottom);
+    }
   });
+  let before = null;
+  all.forEach((n, i) => {
+    if (n.mailRow) return (before = n);
+    const after = all.slice(i + 1).find((x) => x.mailRow);
+    const f = before && after && mailFrames.find((x) => inMailFrame(x, before.mailRow) && inMailFrame(x, after.mailRow));
+    if (f) n.classList.add("framed");
+  });
+  for (const foot of mailFeet.values()) countMailFoot(foot);
+}
+
+function mailHandlesOf(f) {
+  if (!mailHandles.has(f.id)) mailHandles.set(f.id, [mailHandle(f, "top"), mailHandle(f, "bot")]);
+  return mailHandles.get(f.id);
+}
+
+// an edge you drag over the messages: the frame takes in what it passes
+function mailHandle(f, side) {
+  const h = el("div", "f-handle " + side);
+  h.title = side === "top" ? t("Drag up to take in earlier messages") : t("Drag down to take in later messages");
+  h.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const scroller = $("mail-msgs").closest(".messages");
+    let y = e.clientY;
+    document.body.classList.add("frame-drag");
+    const pick = () => {
+      const r = scroller.getBoundingClientRect();
+      if (y < r.top + 40) scroller.scrollTop -= 14;
+      else if (y > r.bottom - 40) scroller.scrollTop += 14;
+      const items = [...$("mail-msgs").children].filter((n) => n.mailRow);
+      let j = items.findIndex((n) => n.getBoundingClientRect().bottom > y);
+      if (j < 0) j = items.length - 1;
+      const at = items[j] && items[j].mailRow;
+      if (!at) return;
+      const ms = side === "top" ? Math.min(at.ms, f.last) : Math.max(at.ms, f.first);
+      if (ms === (side === "top" ? f.first : f.last)) return;
+      if (side === "top") f.first = ms;
+      else f.last = ms;
+      decorateMailFrames();
+    };
+    const timer = setInterval(pick, 60);
+    const move = (ev) => { y = ev.clientY; pick(); };
+    const up = () => {
+      clearInterval(timer);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("frame-drag");
+      invoke("frame_span", { id: f.id, first: f.first, last: f.last }).catch((err) => toast(String(err)));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  return h;
+}
+
+function mailFootOf(f) {
+  if (!mailFeet.has(f.id)) mailFeet.set(f.id, buildMailFoot(f));
+  return mailFeet.get(f.id);
+}
+
+function buildMailFoot(f) {
+  const foot = el("div", "frame-foot");
+  foot.frame = f;
+  const head = el("div", "ff-head");
+  const close = el("button", "ff-end");
+  close.title = t("End this conversation with Claude: it and its lines go");
+  close.append(icon("x"), el("span", null, t("End")));
+  close.addEventListener("click", () => closeMailFrame(f));
+  head.append(icon("sparkle"), el("b", null, "Claude"), el("span", "ff-count"), el("span", "ff-only", t("· only you see this")), close);
+  const lines = el("div", "ff-lines");
+  const box = el("div", "ff-box");
+  const input = el("textarea");
+  input.rows = 1;
+  input.placeholder = t("Ask Claude about these messages");
+  const fit = () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 140) + "px";
+  };
+  input.addEventListener("input", fit);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      mailFrameAsk(f, foot);
+    } else if (e.key === "Escape" && frameBusy.has(f.id)) invoke("frame_stop", { id: f.id });
+    else if (e.key === "Escape") input.blur();
+  });
+  const send = el("button", "icon-btn ff-send");
+  send.addEventListener("click", () => (frameBusy.has(f.id) ? invoke("frame_stop", { id: f.id }) : mailFrameAsk(f, foot)));
+  box.append(input, send);
+  foot.append(head, lines, box);
+  fillMailFoot(foot);
+  return foot;
+}
+
+function countMailFoot(foot) {
+  const got = (mailbox.open && mailbox.open.got) || [];
+  const n = got.filter((r) => inMailFrame(foot.frame, r)).length;
+  foot.querySelector(".ff-count").textContent = n === 1 ? t("about 1 message") : t("about {0} messages", { 0: n });
+}
+
+// a draft of Claude's goes to the box as an answer to all, on the newest
+// message of the frame that is in your mailbox
+const mailLineOpts = {
+  use: (p) => {
+    const got = (mailbox.open && mailbox.open.got) || [];
+    const f = mailFrames.find((x) => x.id === p.frame);
+    const to = [...got].reverse().find((r) => !mailQuoted(r) && (!f || inMailFrame(f, r))) || [...got].reverse().find((r) => !mailQuoted(r));
+    if (to) answerMail(to, "all");
+    setEditor(p.html);
+    compose.focus();
+  },
+  reload: async () => {
+    const key = mailFrameKey();
+    if (!key) return;
+    mailPrivates = await invoke("privates", { conv: key }).catch(() => []);
+    for (const foot of mailFeet.values()) fillMailFoot(foot);
+  },
+};
+
+function fillMailFoot(foot) {
+  const f = foot.frame;
+  const mine = mailPrivates.filter((p) => p.frame === f.id);
+  const lines = foot.querySelector(".ff-lines");
+  lines.replaceChildren(...mine.map((p) => frameLine(p, mailLineOpts)));
+  if (!mine.length && !frameBusy.has(f.id)) lines.appendChild(el("div", "ff-hint", t("Drag the frame's edges to take in the messages Claude should look at, then ask.")));
+  if (frameBusy.has(f.id)) {
+    const wait = el("div", "fl by-claude wait");
+    wait.append(sparkleAvatar(), el("div", "fw"));
+    drawWork(wait, f.id);
+    lines.appendChild(wait);
+  }
+  const send = foot.querySelector(".ff-send");
+  const busy = frameBusy.has(f.id);
+  send.classList.toggle("stop", busy);
+  send.title = busy ? t("Stop Claude") : t("Ask Claude (Enter)");
+  send.replaceChildren(icon(busy ? "stop" : "paper-plane-right"));
+  countMailFoot(foot);
+}
+
+// a new frame around message `r` alone (you pull it wider), or the box of
+// the one it is already in
+async function openMailFrame(r) {
+  const key = mailFrameKey();
+  if (!key || !r) return;
+  const had = mailFrames.find((x) => inMailFrame(x, r));
+  if (had) return mailFootOf(had).querySelector("textarea").focus();
+  try {
+    const f = await invoke("frame_open", { conv: key, msg: r.ms });
+    if (mailFrameKey() !== key) return;
+    mailFrames.push(f);
+    decorateMailFrames();
+    const foot = mailFootOf(f);
+    foot.scrollIntoView({ block: "nearest" });
+    foot.querySelector("textarea").focus();
+  } catch (e) {
+    toast(`✦ ${e}`);
+  }
+}
+
+function closeMailFrame(f) {
+  const go = async () => {
+    await invoke("frame_close", { id: f.id }).catch((e) => toast(String(e)));
+    mailFrames = mailFrames.filter((x) => x !== f);
+    mailFeet.delete(f.id);
+    mailHandles.delete(f.id);
+    mailPrivates = mailPrivates.filter((p) => p.frame !== f.id);
+    decorateMailFrames();
+  };
+  if (!mailPrivates.some((p) => p.frame === f.id)) return go();
+  confirmDialog(t("End this conversation with Claude? Its lines go with it."), t("End"), go);
+}
+
+// the framed messages as Claude reads them: "[time] Name: text"
+function mailTranscript(f) {
+  const got = (mailbox.open && mailbox.open.got) || [];
+  return got
+    .filter((r) => inMailFrame(f, r))
+    .map((r) => {
+      const d = new Date(r.ms);
+      const when = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      const who = r.email ? `${r.sender} <${r.email}>` : r.sender;
+      return `[${when}] ${who}: ${textOf({ html: r.html })}`;
+    })
+    .join("\n");
+}
+
+async function mailFrameAsk(f, foot) {
+  const input = foot.querySelector("textarea");
+  const text = input.value.trim();
+  const key = mailFrameKey();
+  if (!text || !key) return;
+  if (frameBusy.has(f.id)) return toast(t("✦ Claude is still answering"));
+  let said;
+  try {
+    said = await invoke("frame_say", { id: f.id, text });
+  } catch (e) {
+    return toast(`✦ ${e}`);
+  }
+  input.value = "";
+  input.style.height = "auto";
+  if (said.kind === "dir") return toast(t("✦ This chat's conversations with Claude run in {0}", { 0: said.note }));
+  if (said.kind === "dirall") return toast(t("✦ Talkbacks without a folder of their own run in {0}", { 0: said.note }));
+  if (said.kind === "new") return toast(t("✦ The next question starts a new conversation with Claude"));
+  const subject = (mailbox.open && mailbox.open.row.subject) || "";
+  frameBusy.add(f.id);
+  frameWork.set(f.id, { start: Date.now(), steps: [] });
+  mailPrivates.push(said.row);
+  fillMailFoot(foot);
+  const watch = setInterval(async () => {
+    const steps = await invoke("frame_progress", { id: f.id }).catch(() => null);
+    const w = frameWork.get(f.id);
+    if (!w || !frameBusy.has(f.id)) return;
+    if (steps) w.steps = steps;
+    const wait = mailFeet.get(f.id)?.querySelector(".fl.wait");
+    if (wait) drawWork(wait, f.id);
+  }, 700);
+  try {
+    const rows = await invoke("mail_frame_answer", { id: f.id, text, transcript: mailTranscript(f), subject });
+    if (mailFrameKey() === key) mailPrivates = rows || [];
+    else toast(t("✦ Claude answered about {0}", { 0: subject }));
+  } catch (e) {
+    toast(String(e) === "stopped" ? t("✦ Claude stopped") : `✦ ${e}`);
+  }
+  clearInterval(watch);
+  frameBusy.delete(f.id);
+  frameWork.delete(f.id);
+  if (mailFrameKey() === key) fillMailFoot(foot);
 }
 
 // Outlook's "Ignore": this conversation and what comes to it later go to
@@ -959,6 +1202,10 @@ function mailMessageMenu(m, anchor) {
   const r = m.mail;
   const id = "mail:" + r.id;
   const saved = savedIds.has(id);
+  if (mailQuoted(r)) return showMenu([
+    featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => openMailFrame(r) },
+    { icon: "file", label: t("Copy text"), act: () => copy(textOf(m)) },
+  ].filter(Boolean), anchor);
   const items = [
     { icon: "arrow-bend-up-left", label: t("Reply"), act: () => answerMail(r, "one") },
     { icon: "arrow-bend-double-up-left", label: t("Reply all"), act: () => answerMail(r, "all") },
@@ -974,7 +1221,7 @@ function mailMessageMenu(m, anchor) {
     { icon: "users-three", label: t("Chat with everyone"), act: () => chatAbout(r, true) },
     { icon: "video-camera", label: t("Meeting with everyone"), act: () => meetAbout(r) },
     "-",
-    featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => askAboutMail(m) },
+    featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => openMailFrame(r) },
     r.conversation && { icon: "bell-slash", label: t("Ignore conversation"), act: () => ignoreMail(r) },
     "-",
     { label: t("More actions"), sub: () => [

@@ -187,6 +187,22 @@ pub async fn frame_answer(h: AppHandle, id: i64, text: String) -> Result<Vec<Pri
     privates(h.clone(), frame.conv)
 }
 
+/// Claude's answer to your last line in frame `id` on an e-mail: the
+/// framed messages come from the page (`transcript`, "[time] Name: text"
+/// lines), as they are not in the chats' cache; the e-mail's private lines
+/// after it.
+#[tauri::command]
+pub async fn mail_frame_answer(h: AppHandle, id: i64, text: String, transcript: String, subject: String) -> Result<Vec<PrivateRow>, String> {
+    let app = h.state::<App>();
+    let frame = app.cache.frame(id).map_err(err)?.ok_or("that conversation with Claude was closed")?;
+    let me = app.names.read().map_err(|_| "names")?.get(&app.me).map(str::to_string).unwrap_or_else(|| "the user".into());
+    let exe = tui_exe().ok_or("Claude reads through the ttuyrmsh program: put it next to ttuyrmsh-gui or on the PATH")?;
+    let mcp = ai::mcp_config(&ttuyrmsh_core::session::config_dir().map_err(err)?, &exe, "talkback-mcp-gui.json").map_err(err)?;
+    let transcript = if transcript.ends_with('\n') { transcript } else { transcript + "\n" };
+    ai::talk_frame(&app.cache, id, text.trim(), &transcript, ai::mail_system(&me, &subject), mcp, std::env::home_dir()).await.map_err(err)?;
+    privates(h.clone(), frame.conv)
+}
+
 /// The TUI's program (its `mcp` serves the chat to Claude): next to this
 /// one, else on the PATH.
 fn tui_exe() -> Option<PathBuf> {

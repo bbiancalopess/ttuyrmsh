@@ -1334,10 +1334,10 @@ body.compact .chat .avatar { width: 28px; height: 28px; }
 
 /* a frame: a conversation with Claude about the messages it surrounds;
    its edges pull wider or narrower, its foot holds the lines and a box */
-#msgs > .item.framed { display: flow-root; position: relative; margin: 0 -14px; padding: 0 12px; background: var(--ai-frame); border: 2px solid var(--ai); border-top: 0; border-bottom: 0; }
-#msgs > .item.f-top { border-top: 2px solid var(--ai); border-radius: 10px 10px 0 0; margin-top: 12px; padding-top: 4px; }
-#msgs > .item.f-bot { border-bottom: 2px solid var(--ai); border-radius: 0 0 10px 10px; margin-bottom: 12px; padding-bottom: 12px; }
-#msgs > .item.f-top.f-bot { border-radius: 10px; }
+#msgs > .item.framed, #mail-msgs > .framed { display: flow-root; position: relative; margin: 0 -14px; padding: 0 12px; background: var(--ai-frame); border: 2px solid var(--ai); border-top: 0; border-bottom: 0; }
+#msgs > .item.f-top, #mail-msgs > .f-top { border-top: 2px solid var(--ai); border-radius: 10px 10px 0 0; margin-top: 12px; padding-top: 4px; }
+#msgs > .item.f-bot, #mail-msgs > .f-bot { border-bottom: 2px solid var(--ai); border-radius: 0 0 10px 10px; margin-bottom: 12px; padding-bottom: 12px; }
+#msgs > .item.f-top.f-bot, #mail-msgs > .f-top.f-bot { border-radius: 10px; }
 .f-handle { position: absolute; left: 50%; width: 56px; height: 14px; margin-left: -28px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; z-index: 3; }
 .f-handle::before { content: ""; width: 36px; height: 6px; border-radius: 3px; background: var(--ai); opacity: .7; box-shadow: 0 0 0 2px var(--bg); }
 .f-handle:hover::before { opacity: 1; }
@@ -1658,13 +1658,6 @@ button.pc-org:hover { background: var(--hover); }
 #side li.sv-line { height: 0; margin: 6px 12px; padding: 0; border-top: 1px solid var(--line); pointer-events: none; }
 
 /* Claude on an e-mail: the questions and answers, then the box */
-.card.ask-mail { width: min(640px, 92vw); }
-.ask-mail .ask-log { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
-.ask-mail .ask-log:empty { display: none; }
-.ask-mail .ask-q { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 8px; background: var(--mine, var(--hover)); white-space: pre-wrap; }
-.ask-mail .ask-a { max-width: 100%; overflow-wrap: anywhere; }
-.ask-mail .ask-a.wait, .ask-mail .ask-a.fail { color: var(--muted); font-style: italic; }
-.ask-mail textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--fg); background: var(--input, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 
 /* a Jira or GitHub row (work.js): its state's mark where a chat has its picture */
 /* two lines, as an e-mail's: the title, then its key, status and who */

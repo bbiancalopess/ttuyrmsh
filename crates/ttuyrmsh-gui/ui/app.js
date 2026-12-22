@@ -2193,7 +2193,8 @@ function sparkleAvatar() {
   return a;
 }
 
-function frameLine(p) {
+// `opts`: what "Use in the box" and a removal do elsewhere (an e-mail's)
+function frameLine(p, opts = {}) {
   const row = el("div", "fl by-" + p.role);
   const bubble = el("div", "fb");
   const body = el("div", "body");
@@ -2202,17 +2203,20 @@ function frameLine(p) {
   if (p.role === "draft") {
     bubble.appendChild(el("div", "fl-what", t("Draft by Claude")));
     tools.appendChild(itemButton(t("Use in the box"), t("Edit and send it yourself"), async () => {
-      setEditor(p.html);
-      compose.focus();
+      if (opts.use) opts.use(p);
+      else {
+        setEditor(p.html);
+        compose.focus();
+      }
       await invoke("remove_private", { id: p.id }).catch(() => {});
-      loadPrivates(current);
+      opts.reload ? opts.reload() : loadPrivates(current);
     }));
   }
   tools.append(
     itemButton(t("Copy"), t("Copy the text"), () => { copy(p.markdown); toast(t("Copied")); }),
     itemButton(t("Remove"), t("Remove this line"), async () => {
       await invoke("remove_private", { id: p.id }).catch((e) => toast(String(e)));
-      loadPrivates(current);
+      opts.reload ? opts.reload() : loadPrivates(current);
     }),
   );
   bubble.append(body, tools);

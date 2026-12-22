@@ -430,6 +430,14 @@ pub fn talk_system(name: &str, title: &str, conv: &str) -> String {
     )
 }
 
+/// The system prompt of a frame on an e-mail conversation (its messages
+/// come from the page: they are not in the chats' cache).
+pub fn mail_system(name: &str, subject: &str) -> String {
+    format!(
+        "You are {name}'s private assistant inside ttuyrmsh, a client for Microsoft Teams and Outlook. This conversation is about some messages of the e-mail conversation \"{subject}\": {name} framed them, and they come with the first question, and again whenever {name} changes the frame. Nothing you write is sent: only {name} sends. When you propose an answer to the e-mail, write it once between <reply> and </reply>, in Markdown, ready to send as {name}."
+    )
+}
+
 /// The tag a frame's ask runs under (see `stop`).
 pub fn frame_tag(id: i64) -> String {
     format!("frame:{id}")

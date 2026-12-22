@@ -197,7 +197,7 @@ MOCK = """
       case "frame_open": return { id: 9, conv: a.conv, first: a.msg, last: a.msg, session: "", sent: "", created: Date.now() };
       case "frame_span": case "frame_close": return null;
       case "frame_say": return { kind: "say", row: { id: 20, frame: a.id, ts: Date.now(), role: "me", markdown: a.text, html: "<p>" + a.text + "</p>" } };
-      case "frame_answer": return new Promise(() => {});  // stays "reading" in the picture
+      case "frame_answer": case "mail_frame_answer": return new Promise(() => {});  // stays "reading" in the picture
       case "frame_stop": return true;
       case "frame_progress": return [{tool: "Read", detail: "billing.rb"}, {tool: "Grep", detail: "leitura_anterior"}, {tool: "Bash", detail: "Run the invoice specs"}, {tool: "mcp__metabase__run_query", detail: "select id from faturas limit 5"}];
       case "rewrites": return [[0, "Rewrite, clearer"], [1, "Shorten"], [2, "More formal"], [3, "More casual"], [4, "Translate to English"], [5, "Translate to Portuguese"]];

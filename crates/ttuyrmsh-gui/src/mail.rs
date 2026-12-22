@@ -412,32 +412,6 @@ pub async fn mail_ignore(h: AppHandle, conversation: String, on: bool) -> Result
     mail::ignore(&b.http, &t, &conversation, on).await.map_err(err)
 }
 
-/// Claude's answer about an e-mail thread (`thread`: its text, as the page
-/// shows it), as HTML; `session` carries a follow-up on.
-#[tauri::command]
-pub async fn mail_ask(thread: String, question: String, session: Option<String>) -> Result<(String, Option<String>), String> {
-    use ttuyrmsh_core::ai;
-    if question.trim().is_empty() {
-        return Err("ask something first".into());
-    }
-    let resume = session.is_some();
-    let prompt = if resume {
-        question.trim().to_string()
-    } else {
-        format!("Here is an e-mail conversation, oldest first:\n\n<email>\n{}\n</email>\n\n{}", thread.trim(), question.trim())
-    };
-    let ask = ai::Ask {
-        session: Some((session.unwrap_or_else(ai::new_uuid), resume)),
-        system: Some("You help the user with the e-mail conversation they show you. Answer in the language of their question, short and to the point, in Markdown. Don't send or change anything.".into()),
-        ..ai::Ask::default()
-    };
-    let answer = ai::ask(&prompt, &ask).await.map_err(err)?;
-    if answer.text.trim().is_empty() {
-        return Err("Claude gave nothing back".into());
-    }
-    Ok((crate::live::outgoing(&ttuyrmsh_core::html::from_markdown(&answer.text)), answer.session))
-}
-
 /// An e-mail saved for later (flagged), as the Saved list shows it.
 #[derive(Serialize)]
 pub struct SavedMail {
