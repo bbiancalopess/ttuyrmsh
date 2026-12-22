@@ -30,6 +30,24 @@ pub struct Storage {
     browser_cache: u64,
     /// people's photos and the emoji pictures
     pictures: u64,
+    /// the chats' and the e-mails' days, for the picture of what a limit
+    /// keeps (what each holds, and what it held once it went)
+    chats: History,
+    mail: History,
+}
+
+#[derive(Serialize)]
+pub struct History {
+    /// [day since 1970, bytes held, bytes known], oldest first
+    days: Vec<(i64, u64, u64)>,
+    /// disk bytes per stored byte (indexes, search)
+    scale: f64,
+}
+
+fn history(cache: &ttuyrmsh_core::cache::Cache, kind: &str) -> Result<History, String> {
+    let days = cache.sizes(kind).map_err(err)?;
+    let scale = keep::scale(cache, kind, &days);
+    Ok(History { days: days.into_iter().map(|d| (d.day, d.held, d.known)).collect(), scale })
 }
 
 fn size_of(p: &std::path::Path) -> u64 {
@@ -55,6 +73,8 @@ pub async fn storage(h: AppHandle) -> Result<Storage, String> {
             browser,
             browser_cache,
             pictures: pics,
+            chats: history(&cache, "chats")?,
+            mail: history(&cache, "mail")?,
         })
     })
     .await
@@ -65,6 +85,13 @@ pub async fn storage(h: AppHandle) -> Result<Storage, String> {
 #[tauri::command]
 pub async fn storage_keep(h: AppHandle, keep: Keep) -> Result<Pruned, String> {
     let cache = h.state::<App>().cache.clone();
+    // e-mail kept longer: the folders read again from nothing, the mail
+    // dropped coming back (and what is still too old going again)
+    let was = Keep::read(&cache);
+    let wider = |new: u32, old: u32| old > 0 && (new == 0 || new > old);
+    if wider(keep.mail_days, was.mail_days) || wider(keep.mail_mb, was.mail_mb) {
+        cache.del_meta_prefix("owa_sync:").map_err(err)?;
+    }
     keep.save(&cache).map_err(err)?;
     tokio::task::spawn_blocking(move || keep::prune(&cache, chrono::Utc::now().timestamp_millis()))
         .await

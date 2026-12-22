@@ -152,6 +152,29 @@ CREATE TABLE IF NOT EXISTS own (
     PRIMARY KEY (kind, key, value)
 ) WITHOUT ROWID;";
 
+/// How much each day's chat messages and e-mails take ("chats" | "mail",
+/// day since the epoch, bytes stored): the most ever seen, kept after the
+/// day itself was dropped (how long you keep), so that keeping more can be
+/// told what it would take. Made when missing.
+const SIZES_SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS sizes (
+    kind  TEXT NOT NULL,
+    day   INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    PRIMARY KEY (kind, day)
+) WITHOUT ROWID;";
+
+/// A day of a kind in `Cache::sizes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct DaySize {
+    /// days since 1970-01-01 (UTC)
+    pub day: i64,
+    /// bytes stored now
+    pub held: u64,
+    /// the most ever stored for it (`held` or, once dropped, what it was)
+    pub known: u64,
+}
+
 /// A line only you see (see `PRIVATE_SCHEMA`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Private {
@@ -357,6 +380,7 @@ impl Cache {
             conn.execute_batch("ALTER TABLE private ADD COLUMN frame INTEGER;")?;
         }
         conn.execute_batch(OWN_SCHEMA)?;
+        conn.execute_batch(SIZES_SCHEMA)?;
         Ok(Self { conn: Mutex::new(conn), nums: Mutex::new(HashMap::new()) })
     }
 
@@ -919,6 +943,46 @@ impl Cache {
             .optional()?)
     }
 
+    /// Every meta key that starts with `prefix` gone.
+    pub fn del_meta_prefix(&self, prefix: &str) -> Result<()> {
+        self.conn().execute("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1", [prefix])?;
+        Ok(())
+    }
+
+    /// Chat messages ("chats") or e-mails ("mail") by day, oldest first:
+    /// what each day holds now, and the most it ever held (remembered
+    /// here as it is read). Bytes as stored (compressed), without indexes.
+    pub fn sizes(&self, kind: &str) -> Result<Vec<DaySize>> {
+        let now: Vec<(i64, i64)> = {
+            let conn = self.conn();
+            let sql = match kind {
+                "chats" => "SELECT id / 86400000, SUM(length(raw)) FROM messages WHERE id > 1000000000000 GROUP BY 1",
+                "mail" => "SELECT received / 86400000, SUM(length(raw)) FROM mail WHERE received > 0 GROUP BY 1",
+                _ => return Err(anyhow!("no such kind: {kind}")),
+            };
+            let mut st = conn.prepare(sql)?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+            rows
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (day, bytes) in &now {
+            tx.prepare_cached(
+                "INSERT INTO sizes (kind, day, bytes) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (kind, day) DO UPDATE SET bytes = MAX(bytes, excluded.bytes)",
+            )?
+            .execute(params![kind, day, bytes])?;
+        }
+        let held: HashMap<i64, i64> = now.into_iter().collect();
+        let out = tx
+            .prepare("SELECT day, bytes FROM sizes WHERE kind = ?1 ORDER BY day")?
+            .query_map([kind], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
+            .map(|r| r.map(|(day, known)| DaySize { day, held: held.get(&day).copied().unwrap_or(0) as u64, known: known as u64 }))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        tx.commit()?;
+        Ok(out)
+    }
+
     pub fn del_meta(&self, key: &str) -> Result<()> {
         self.conn().execute("DELETE FROM meta WHERE key = ?1", [key])?;
         Ok(())
@@ -1473,6 +1537,22 @@ mod tests {
         let usage = c.usage().unwrap();
         assert!(usage.iter().any(|(k, b)| *k == "chats" && *b > 0));
         c.compact().unwrap();
+    }
+
+    #[test]
+    fn a_day_s_size_is_remembered_after_it_went() {
+        let c = Cache::in_memory().unwrap();
+        let day = 20_000_i64; // 2024-10-03
+        let at = |d: i64| (d * 86_400_000 + 3_600_000) as u64;
+        let m = |id: u64| serde_json::json!({ "conversationid": "19:a@thread.v2", "id": id.to_string(), "messagetype": "Text", "content": "oi" });
+        c.put_messages(&[m(at(day)), m(at(day + 1))]).unwrap();
+        let before = c.sizes("chats").unwrap();
+        assert_eq!(before.iter().map(|d| d.day).collect::<Vec<_>>(), [day, day + 1]);
+        assert!(before.iter().all(|d| d.held > 0 && d.held == d.known));
+        c.prune_messages(((day + 1) * 86_400_000) as u64).unwrap();
+        let after = c.sizes("chats").unwrap();
+        assert_eq!(after[0], DaySize { day, held: 0, known: before[0].known });
+        assert_eq!(after[1], before[1]);
     }
 
     #[test]

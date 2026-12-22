@@ -311,18 +311,16 @@ const SECTION_BODY = {
   },
   // what this computer keeps, how long, and the room it takes
   storage: () => {
-    const size = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toLocaleString(LANG, { maximumFractionDigits: 1 })} GB` : fileSize(n));
-    const PERIODS = [[0, t("Everything")], [365, t("The last year")], [182, t("The last 6 months")], [91, t("The last 3 months")], [30, t("The last month")]];
+    const size = storeSize;
     const KINDS = { chats: t("Chats"), mail: t("E-mail"), calendar: t("Calendar"), other: t("Other"), free: t("Dropped, to give back") };
     const bar = el("div", "store-bar");
     const legend = el("div", "store-legend");
     const total = el("p", "store-total", t("Loading…"));
     const browser = el("div", "acct-list");
-    const chatPick = el("select", "field");
-    const mailPick = el("select", "field");
-    for (const pick of [chatPick, mailPick]) for (const [d, label] of PERIODS) pick.appendChild(Object.assign(el("option", null, label), { value: String(d) }));
-    let keep = null;
+    const chatBox = el("div", "store-kind");
+    const mailBox = el("div", "store-kind");
     const history = el("div");
+    let keep = null;
     const draw = async () => {
       let s;
       try {
@@ -331,8 +329,6 @@ const SECTION_BODY = {
         return (total.textContent = t("Couldn't read them: {0}", { 0: e }));
       }
       keep = s.keep;
-      chatPick.value = String(keep.chat_days);
-      mailPick.value = String(keep.mail_days);
       history.replaceChildren(toggle(t("Read every chat's history in the background"), t("So that search finds old messages and chats open at once: a page every few seconds, while you don't type."), keep.history, (on) => save({ history: on })));
       const sum = s.parts.reduce((n, [, b]) => n + b, 0) || 1;
       total.textContent = t("The cache takes {0} on the disk.", { 0: size(s.file) });
@@ -360,6 +356,8 @@ const SECTION_BODY = {
       const pics = el("div", "acct-row");
       pics.append(icon("smiley"), el("span", "acct-name", t("People's photos and emoji")), el("span", "hint", size(s.pictures)));
       browser.replaceChildren(row, pics);
+      chatBox.replaceChildren(storeKind("chats", s.chats, keep, (c) => save(c), keep.history));
+      mailBox.replaceChildren(storeKind("mail", s.mail, keep, (c) => save(c)));
     };
     const save = async (change) => {
       if (!keep) return;
@@ -370,10 +368,9 @@ const SECTION_BODY = {
       } catch (e) {
         toast(t("Couldn't: {0}", { 0: e }));
       }
+      if ("mail_days" in change && typeof loadFolders === "function") loadFolders();
       draw();
     };
-    chatPick.addEventListener("change", () => save({ chat_days: Number(chatPick.value) }));
-    mailPick.addEventListener("change", () => save({ mail_days: Number(mailPick.value) }));
     const compact = el("button", "btn", t("Give the room back to the disk"));
     compact.addEventListener("click", async () => {
       compact.disabled = true;
@@ -388,10 +385,8 @@ const SECTION_BODY = {
     draw();
     return [
       group(t("On this computer"), t("A copy of what you see, so the app opens at once and search works offline. Everything here can be read again from Microsoft's services."), total, bar, legend, compact, browser),
-      group(t("Chats"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."),
-        el("label", "set-field", t("Keep the messages of")), chatPick, history),
-      group(t("E-mail"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
-        el("label", "set-field", t("Keep the e-mails of")), mailPick),
+      group(t("Chats"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), chatBox, history),
+      group(t("E-mail"), t("Older e-mails leave this computer and its list; they stay in Outlook."), mailBox),
     ];
   },
   about: () => {
@@ -401,3 +396,187 @@ const SECTION_BODY = {
   },
 };
 
+// ---- Settings › Storage: a kind's room over time ----------------------------------
+// The chats' (or the e-mails') bytes piled up from their oldest day to today.
+// A limit, by time or by size, is a vertical line where it cuts: what it
+// drops dashed; days that already went (the cache remembers what they
+// took) grey, or hatched when the limit brings them back. Choosing only
+// shows it: Apply does it.
+
+const DAY = 86400e3;
+const storeSize = (n) => (n >= 1e9 ? `${(n / 1e9).toLocaleString(LANG, { maximumFractionDigits: 1 })} GB` : n >= 1e6 ? `${(n / 1e6).toLocaleString(LANG, { maximumFractionDigits: n < 10e6 ? 1 : 0 })} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+// the limits on offer: "0" none, "d<days>" by time, "m<MB>" by size
+const STORE_LIMITS = () => [
+  ["0", t("Everything")],
+  ["d365", t("The last year")], ["d182", t("The last 6 months")], ["d91", t("The last 3 months")], ["d30", t("The last month")],
+  ["m1000", t("Up to {0}", { 0: "1 GB" })], ["m500", t("Up to {0}", { 0: "500 MB" })], ["m250", t("Up to {0}", { 0: "250 MB" })], ["m100", t("Up to {0}", { 0: "100 MB" })], ["m50", t("Up to {0}", { 0: "50 MB" })],
+];
+
+const limitOf = (keep, kind) => {
+  const days = kind === "chats" ? keep.chat_days : keep.mail_days;
+  const mb = kind === "chats" ? keep.chat_mb : keep.mail_mb;
+  return mb ? "m" + mb : days ? "d" + days : "0";
+};
+const limitKeep = (kind, v) => {
+  const n = Number(v.slice(1)) || 0;
+  const days = v[0] === "d" ? n : 0, mb = v[0] === "m" ? n : 0;
+  return kind === "chats" ? { chat_days: days, chat_mb: mb } : { mail_days: days, mail_mb: mb };
+};
+
+// where limit `v` cuts (ms; null: nowhere), as Rust's keep.rs does
+function storeCut(h, v) {
+  if (v === "0") return null;
+  if (v[0] === "d") return Date.now() - Number(v.slice(1)) * DAY;
+  const limit = Number(v.slice(1)) * 1e6;
+  let sum = 0;
+  for (let i = h.days.length - 1; i >= 0; i--) {
+    sum += h.days[i][2] * h.scale;
+    if (sum > limit) return (h.days[i][0] + 1) * DAY;
+  }
+  return null;
+}
+
+// what limit `v` keeps, drops and brings back (bytes on the disk)
+function storeSums(h, cut) {
+  let kept = 0, drop = 0, back = 0;
+  for (const [day, held, known] of h.days) {
+    if (cut !== null && (day + 1) * DAY <= cut) drop += held * h.scale;
+    else (kept += known * h.scale), (back += (known - held) * h.scale);
+  }
+  return { kept, drop, back };
+}
+
+function storeKind(kind, h, keep, save, history) {
+  const box = el("div");
+  const now = limitOf(keep, kind);
+  let pick = now;
+  const select = el("select", "field");
+  for (const [v, label] of STORE_LIMITS()) select.appendChild(Object.assign(el("option", null, label), { value: v, selected: v === now }));
+  const head = el("div", "store-pick");
+  head.append(el("label", "set-field", kind === "chats" ? t("Keep the messages of") : t("Keep the e-mails of")), select);
+  const chart = el("div", "store-chart");
+  const note = el("p", "store-note");
+  const apply = el("button", "btn primary", t("Apply"));
+  apply.hidden = true;
+  const foot = el("div", "store-foot");
+  foot.append(note, apply);
+  box.append(head, chart, foot);
+  if (!h.days.length) {
+    chart.replaceWith(el("p", "hint", t("Nothing kept yet.")));
+    note.textContent = "";
+  }
+  const redraw = () => {
+    const cut = storeCut(h, pick);
+    if (h.days.length) chart.replaceChildren(...storeChart(h, cut));
+    const { kept, drop, back } = storeSums(h, cut);
+    const parts = [t("Keeps ≈ {0}", { 0: storeSize(kept) })];
+    if (cut !== null) parts.push(t("from {0}", { 0: dateText(new Date(cut), { day: "numeric", month: "short", year: "numeric" }) }));
+    if (drop > 0) parts.push(t("≈ {0} leave", { 0: storeSize(drop) }));
+    if (back > 1e5) parts.push(kind === "chats"
+      ? (history ? t("≈ {0} come back, little by little, from Teams", { 0: storeSize(back) }) : t("≈ {0} come back as you scroll to them", { 0: storeSize(back) }))
+      : t("≈ {0} come back, as the folders are read again", { 0: storeSize(back) }));
+    note.textContent = parts.join(" · ");
+    apply.hidden = pick === now;
+  };
+  select.addEventListener("change", () => {
+    pick = select.value;
+    redraw();
+  });
+  apply.addEventListener("click", () => save(limitKeep(kind, pick)));
+  redraw();
+  return box;
+}
+
+// the chart: [svg, its axis, the hover's guide]
+let storeCharts = 0;
+function storeChart(h, cut) {
+  const W = 1000, H = 120;
+  const uid = "st" + ++storeCharts + "-";
+  const days = h.days;
+  const first = days[0][0], last = Math.max(days[days.length - 1][0], Math.floor(Date.now() / DAY));
+  const span = Math.max(1, last - first);
+  const x = (day) => ((day - first) / span) * W;
+  // piled up from the oldest: [x, total so far]
+  let sum = 0;
+  const pts = [[x(first), 0]];
+  for (const [day, , known] of days) {
+    pts.push([x(day), sum]);
+    sum += known * h.scale;
+    pts.push([x(day + 1), sum]);
+  }
+  pts.push([W, sum]);
+  const y = (v) => H - (v / (sum || 1)) * (H - 6);
+  const line = pts.map(([a, b], i) => `${i ? "L" : "M"}${a.toFixed(1)},${y(b).toFixed(1)}`).join("");
+  const area = `${line}L${W},${H}L0,${H}Z`;
+  // where what is held begins (older: already gone, remembered)
+  const held = days.find((d) => d[1] > 0);
+  const hereX = held ? x(held[0]) : W;
+  const cutX = cut === null ? -1 : Math.max(0, Math.min(W, x(cut / DAY)));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  const add = (tag, attrs, parent = svg) => {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    parent.appendChild(n);
+    return n;
+  };
+  const defs = add("defs", {});
+  const hatch = add("pattern", { id: uid + "hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, defs);
+  add("rect", { width: 2, height: 6, class: "st-hatch" }, hatch);
+  // four kinds of day, each the area clipped to its stretch
+  const band = (x0, x1, cls) => {
+    if (x1 <= x0) return;
+    const id = uid + cls;
+    const clip = add("clipPath", { id }, defs);
+    add("rect", { x: x0, y: 0, width: x1 - x0, height: H }, clip);
+    add("path", { d: area, class: "st-area " + cls, "clip-path": `url(#${id})`, ...(cls === "s-back" ? { fill: `url(#${uid}hatch)` } : {}) });
+    add("path", { d: line, class: "st-line " + cls, "clip-path": `url(#${id})`, "vector-effect": "non-scaling-stroke" });
+  };
+  const lo = Math.min(cutX, hereX), hi = Math.max(cutX, hereX);
+  if (cutX < 0) {
+    band(0, hereX, "s-back");
+    band(hereX, W, "s-kept");
+  } else {
+    band(0, lo, "s-gone");
+    band(lo, hi, cutX < hereX ? "s-back" : "s-drop");
+    band(hi, W, "s-kept");
+  }
+  if (cutX >= 0) add("line", { x1: cutX, x2: cutX, y1: 0, y2: H, class: "st-cut", "vector-effect": "non-scaling-stroke" });
+  // the years along the bottom
+  const axis = el("div", "store-axis");
+  const y0 = new Date(first * DAY).getFullYear(), y1 = new Date(last * DAY).getFullYear();
+  for (let yr = y0 + 1; yr <= y1; yr++) {
+    const at = x(Date.UTC(yr, 0, 1) / DAY) / W;
+    if (at > 0.03 && at < 0.97) axis.appendChild(Object.assign(el("span", null, String(yr)), { style: `left: ${at * 100}%` }));
+  }
+  // over it: the day under the mouse, and what keeping from it would take
+  const top = el("span", "store-max", storeSize(sum));
+  const guide = el("div", "store-guide");
+  guide.hidden = true;
+  const wrap = el("div", "store-svg");
+  wrap.append(svg, top, guide);
+  if (cutX >= 0) wrap.appendChild(Object.assign(el("span", "store-cutlabel", t("cut")), { style: `left: ${(cutX / W) * 100}%` }));
+  wrap.addEventListener("mousemove", (e) => {
+    const r = wrap.getBoundingClientRect();
+    const at = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    const day = first + at * span;
+    let from = 0;
+    for (const [d, , known] of days) if (d >= Math.floor(day)) from += known * h.scale;
+    guide.hidden = false;
+    guide.style.left = at * 100 + "%";
+    guide.dataset.side = at > 0.6 ? "left" : "right";
+    guide.textContent = t("From {0}: ≈ {1}", { 0: dateText(new Date(day * DAY), { day: "numeric", month: "short", year: "numeric" }), 1: storeSize(from) });
+  });
+  wrap.addEventListener("mouseleave", () => (guide.hidden = true));
+  const legend = el("div", "store-legend small");
+  for (const [cls, label] of [["s-kept", t("Kept")], ["s-drop", t("Leaves")], ["s-back", t("Comes back")], ["s-gone", t("Already gone")]]) {
+    if (!svg.querySelector(".st-area." + cls)) continue;
+    const it = el("span", "sl");
+    it.append(el("i", "st-key " + cls), el("span", null, label));
+    legend.appendChild(it);
+  }
+  return [wrap, axis, legend];
+}

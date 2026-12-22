@@ -58,7 +58,7 @@ fn plan(cache: &Cache) -> Result<(Progress, Next)> {
     let mut progress = Progress { done: 0, total: 0 };
     let mut next: Next = None;
     // as far back as you keep (Settings › Storage): a chat is done there
-    let floor = crate::keep::Keep::read(cache).chat_floor(chrono::Utc::now().timestamp_millis());
+    let floor = crate::keep::chat_cut(cache, chrono::Utc::now().timestamp_millis());
     for c in cache.conversations(CHATS)?.into_iter().filter(|c| c.is_chat()) {
         progress.total += 1;
         match cache.chain(&c.id)? {
