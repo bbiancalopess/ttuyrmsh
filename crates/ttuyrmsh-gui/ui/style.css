@@ -1737,8 +1737,8 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 /* a block's filter chips: under its search box, only while it shows */
 .filters .pane-chips { padding: 8px 0 4px; border: 0; }
 .list > .chips[hidden] { display: none; }
-/* a section's color (sections.js): its icon and name */
-.sec.tinted > .ico.own, .sec.tinted > .ico.svc, .sec.tinted .t { color: var(--sec-color) !important; }
+/* a section's color (sections.js): its icon */
+.sec.tinted > .ico.own, .sec.tinted > .ico.svc { color: var(--sec-color) !important; }
 /* the sections' dialog */
 .sec-dialog { width: min(480px, calc(100vw - 48px)); max-height: calc(100vh - 64px); overflow-y: auto; }
 .sec-field { margin: 0 0 12px; }
