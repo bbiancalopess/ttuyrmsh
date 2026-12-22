@@ -83,12 +83,6 @@ function mailSection(f, name) {
       head.appendChild(icon("caret-down"));
       if (icons[key]) head.appendChild(Object.assign(icon(icons[key]), { classList: "ico own" }));
       head.appendChild(el("span", "t", name));
-      if (secView[key] === "unread") {
-        const only = el("span", "only");
-        only.title = t("Unread only");
-        only.appendChild(icon("funnel-simple"));
-        head.appendChild(only);
-      }
       if (LIVE) {
         const more = el("button", "icon-btn more");
         more.title = t("More options");
@@ -108,7 +102,7 @@ function mailSection(f, name) {
       }
       // a page at a time: a big folder doesn't push the others away
       const n = mailbox.shown.get(f.id) || MAIL_SHOWN;
-      const page = rows.slice(0, n).filter((r) => secView[key] !== "unread" || r.unread);
+      const page = rows.slice(0, n);
       if (!page.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
       for (const r of page) ul.appendChild(mailRow(r, f.id));
       const p = mailbox.paged.get(f.id);

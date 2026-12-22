@@ -759,13 +759,7 @@ const SEC_COLORS = ["", "#c4314b", "#e97548", "#c19c00", "#13a10e", "#038387", "
 function secColor(key) {
   return icons["color:" + key] || "";
 }
-// e-mail's and lists' "show": key → "unread" | "open" (localStorage, as their open state)
-const secView = JSON.parse(localStorage.getItem("sectionView") || "{}");
-function setSecView(key, v) {
-  if (v) secView[key] = v;
-  else delete secView[key];
-  localStorage.setItem("sectionView", JSON.stringify(secView));
-}
+localStorage.removeItem("sectionView"); // e-mail's and lists' "show", gone
 
 // a section head's color: its icon and name take it
 function tintHead(head, key) {

@@ -65,12 +65,6 @@ function workSections() {
         // its own icon, else its service's mark
         head.appendChild(Object.assign(icon(icons[key] || (l.source === "jira" ? "kanban" : "github-logo")), { classList: icons[key] ? "ico own" : "ico svc" }));
         head.appendChild(el("span", "t", l.name));
-        if (secView[key] === "open") {
-          const only = el("span", "only");
-          only.title = t("Only open");
-          only.appendChild(icon("funnel-simple"));
-          head.appendChild(only);
-        }
         const more = el("button", "icon-btn more");
         more.title = t("More options");
         more.appendChild(icon("dots-three"));
@@ -87,7 +81,7 @@ function workSections() {
           if (!got.error) ul.appendChild(el("li", "nothing", t("Loading…")));
           return;
         }
-        const kept = got.rows.filter((r) => workKeeps(r) && (secView[key] !== "open" || !["done", "merged", "closed"].includes(r.state)));
+        const kept = got.rows.filter(workKeeps);
         if (!kept.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
         for (const r of kept) ul.appendChild(workRow(r, l.source));
       },

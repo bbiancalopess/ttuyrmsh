@@ -3,15 +3,15 @@
 // Outlook folder (mail.js) or a Jira or GitHub list (work.js). Each field
 // shows where it means something:
 //
-//              name   icon  color  show            order   query
-//   Teams      yours  ✓     ✓      all/unread      yours   -
-//   Outlook    -      ✓     ✓      all/unread      -       -
-//   lists      ✓      ✓     ✓      all/only open   -       filter, repo, account
+//              name   icon  color  order   query
+//   Teams      yours  ✓     ✓      yours   -
+//   Outlook    -      ✓     ✓      -       -
+//   lists      ✓      ✓     ✓      -       filter, repo, account
 //
-// Icon, color and the e-mail's and lists' "show" are kept only here (the
-// own table); a Teams section's name, show and order go to Teams.
+// Icon and color are kept only here (the own table); a Teams section's
+// name and order go to Teams.
 
-// (the colors, the "show" and tintHead are in app.js: the list is drawn
+// (the colors and tintHead are in app.js: the list is drawn
 // before this file runs)
 
 // what: {kind: "chat", sec} | {kind: "mail", folder, name} | {kind: "work", source, list?}
@@ -77,10 +77,7 @@ async function sectionDialog(what) {
       });
       swatches.appendChild(b);
     }
-    field(t("Color"), swatches, el("p", "hint", t("Only you see the icon and the color, only here.")));
-    // show: all, or the unread (Teams', Outlook's) or the open (a list's)
-    const narrow = what.kind === "work" ? "open" : "unread";
-    let show = what.kind === "chat" ? (what.sec.unread ? "unread" : "") : key ? secView[key] || "" : "";
+    field(t("Color"), swatches);
     const choice = (options, now, set) => {
       const box = el("div", "chips seg");
       for (const [v, label] of options) {
@@ -94,7 +91,6 @@ async function sectionDialog(what) {
       }
       return box;
     };
-    field(t("Show"), choice([["", t("All")], [narrow, narrow === "open" ? t("Only open") : t("Unread only")]], show, (v) => (show = v)));
     // order: a section of yours
     let sort = yours ? what.sec.sort : null;
     if (yours) field(t("Sort"), choice([["custom", t("Custom")], ["recent", t("Most recent")]], sort, (v) => (sort = v)));
@@ -153,17 +149,15 @@ async function sectionDialog(what) {
           const change = {};
           const n = name.value.trim();
           if (n && n !== secName(what.sec)) change.name = n;
-          if ((show === "unread") !== !!what.sec.unread) change.unread = show === "unread";
           if (sort !== what.sec.sort) change.sort = sort;
           if (Object.keys(change).length) changeSection(what.sec, change);
-        } else if (what.kind === "chat" && (show === "unread") !== !!what.sec.unread) changeSection(what.sec, { unread: show === "unread" });
+        }
       } catch (e) {
         err.textContent = String(e);
         err.hidden = false;
         return;
       }
       close();
-      if (what.kind !== "chat") setSecView(k, show);
       // only here: the icon and the color
       const saves = [];
       if ((icons[k] || "") !== pickedIcon) saves.push(setIcon(k, pickedIcon));
