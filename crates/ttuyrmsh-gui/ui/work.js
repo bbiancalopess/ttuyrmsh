@@ -108,7 +108,7 @@ function workSectionMenu(key, anchor) {
     { icon: "arrows-clockwise", label: t("Refresh"), act: () => readWork(l.id) },
     got.page && { icon: "arrow-square-out", label: l.source === "jira" ? t("Open in Jira") : t("Open in GitHub"), act: () => invoke("open_url", { url: got.page }).catch(() => {}) },
     { icon: "pencil-simple", label: t("Edit list"), act: () => workListDialog(l.source, l) },
-    { icon: "gear-six", label: l.source === "jira" ? t("Jira account") : t("GitHub account"), act: () => workAccountDialog(l.source) },
+    { icon: "gear-six", label: t("Accounts"), act: () => openSettings("accounts") },
     "-",
     { icon: "trash", label: t("Remove list"), act: () => confirmDialog(t("Remove the list {0}?", { 0: l.name }), t("Remove"), async () => {
       try {
@@ -131,15 +131,23 @@ const WORK_HINT = {
 // a new list, or `l` changed: its name and filter; the account too, if missing
 async function workListDialog(source, l) {
   if (!LIVE) return toast(t("Offline: showing the cache"));
-  const acc = await invoke("work_accounts").catch(() => ({}));
-  const needs = source === "jira" ? !acc.jira_token : !acc.github_token && !acc.github_gh;
-  if (needs) return workAccountDialog(source, () => workListDialog(source, l));
+  const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [] }));
+  const accounts = source === "jira" ? acc.jira.map((a) => [a.key, `${a.email} · ${a.site.replace(/^https?:\/\//, "")}`]) : acc.github.map((a) => [a.login, a.login]);
+  if (!accounts.length) {
+    toast(source === "jira" ? t("Add a Jira account first") : t("Add a GitHub account first"));
+    return openSettings("accounts");
+  }
   modal(l ? t("Edit list") : source === "jira" ? t("New Jira list") : t("New GitHub list"), (card, close) => {
     card.classList.add("work-dialog");
     const name = el("input", "field");
     name.placeholder = t("Name the list");
     name.maxLength = 60;
     name.value = l ? l.name : "";
+    // whose account reads it: chosen when there is more than one
+    const account = el("select", "field");
+    for (const [v, label] of accounts) account.appendChild(Object.assign(el("option", null, label), { value: v }));
+    if (l && l.account) account.value = l.account;
+    account.hidden = accounts.length < 2;
     const filter = el("textarea", "field");
     filter.rows = 3;
     filter.placeholder = source === "jira" ? "JQL" : "is:pr is:open review-requested:@me";
@@ -153,13 +161,15 @@ async function workListDialog(source, l) {
       repo.setAttribute("list", "wk-repos");
       const opts = el("datalist");
       opts.id = "wk-repos";
-      invoke("work_github_repos").then((names) => opts.replaceChildren(...names.map((n) => Object.assign(el("option"), { value: n })))).catch(() => {});
+      const repos = () => invoke("work_github_repos", { account: account.value }).then((names) => opts.replaceChildren(...names.map((n) => Object.assign(el("option"), { value: n })))).catch(() => {});
+      repos();
+      account.addEventListener("change", repos);
       card.append(repo, opts);
     }
     const err = el("p", "hint fail");
     err.hidden = true;
-    card.append(name, filter, el("p", "hint", t(WORK_HINT[source])), err);
-    if (repo) card.insertBefore(repo, name.nextSibling);
+    card.append(name, account, filter, el("p", "hint", t(WORK_HINT[source])), err);
+    if (repo) card.insertBefore(repo, account.nextSibling);
     const row = el("div", "btns");
     const cancel = el("button", "btn", t("Cancel"));
     cancel.addEventListener("click", close);
@@ -168,7 +178,7 @@ async function workListDialog(source, l) {
     card.appendChild(row);
     ok.addEventListener("click", async () => {
       try {
-        const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source, filter: filter.value, repo: repo ? repo.value : null });
+        const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source, filter: filter.value, repo: repo ? repo.value : null, account: account.value });
         close();
         workRows.delete(id);
         await loadWork();
@@ -182,26 +192,21 @@ async function workListDialog(source, l) {
   });
 }
 
-// Jira: its site, your e-mail and an API token; GitHub: a token, or gh's
-async function workAccountDialog(source, then) {
-  const acc = await invoke("work_accounts").catch(() => ({}));
-  modal(source === "jira" ? t("Jira account") : t("GitHub account"), (card, close) => {
+// a Jira account (Settings ▸ Accounts): its site, your e-mail and an API
+// token, checked with Jira; `then` once added
+function addJiraAccount(then) {
+  modal(t("Add a Jira account"), (card, close) => {
     card.classList.add("work-dialog");
-    const fields = [];
-    const field = (ph, value, type = "text") => {
+    const field = (ph, type = "text") => {
       const i = el("input", "field");
       i.placeholder = ph;
-      i.value = value || "";
       i.type = type;
       card.appendChild(i);
-      fields.push(i);
       return i;
     };
-    let site, email, token;
-    if (source === "jira") {
-      site = field("acme.atlassian.net", acc.jira_site);
-      email = field(t("Your e-mail in Jira"), acc.jira_email);
-      token = field(acc.jira_token ? t("API token (set; blank keeps it)") : t("API token"), "", "password");
+    const site = field("acme.atlassian.net");
+    const email = field(t("Your e-mail in Jira"));
+    const token = field(t("API token"), "password");
       // how to make one, as Atlassian says: the page, then the steps
       const how = el("div", "hint wk-how");
       const page = el("a", "link", "id.atlassian.com/manage-profile/security/api-tokens");
@@ -221,33 +226,53 @@ async function workAccountDialog(source, then) {
       ]) steps.appendChild(el("li", null, t(s)));
       how.append(p1, steps);
       card.appendChild(how);
-    } else {
-      token = field(acc.github_token ? t("Token (set; blank uses gh's)") : t("Token"), "", "password");
-      card.appendChild(el("p", "hint", acc.github_gh ? t("Without a token of its own, the app uses the gh program's login, as now.") : t("A token from github.com → Settings → Developer settings, with read access to issues and pull requests; or log in with the gh program.")));
-    }
-    const err = el("p", "hint fail");
-    err.hidden = true;
-    card.appendChild(err);
-    const row = el("div", "btns");
-    const cancel = el("button", "btn", t("Cancel"));
-    cancel.addEventListener("click", close);
-    const ok = el("button", "btn primary", t("Save"));
-    row.append(cancel, ok);
-    card.appendChild(row);
-    ok.addEventListener("click", async () => {
-      try {
-        if (source === "jira") await invoke("work_set_jira", { site: site.value, email: email.value, token: token.value });
-        else await invoke("work_set_github", { token: token.value });
-        close();
-        for (const l of workLists) if (l.source === source) workRows.delete(l.id);
-        drawChats();
-        if (then) then();
-      } catch (e) {
-        err.textContent = String(e);
-        err.hidden = false;
-      }
+    workDialogButtons(card, close, async () => {
+      await invoke("work_add_jira", { site: site.value, email: email.value, token: token.value });
+      toast(t("Jira account added"));
+      if (then) then();
     });
-    setTimeout(() => fields[0].focus(), 0);
+    setTimeout(() => site.focus(), 0);
+  });
+}
+
+// a GitHub account by a token (Settings ▸ Accounts); gh's come by themselves
+function addGithubAccount(then) {
+  modal(t("Add a GitHub token"), (card, close) => {
+    card.classList.add("work-dialog");
+    const token = el("input", "field");
+    token.type = "password";
+    token.placeholder = t("Token");
+    card.append(token, el("p", "hint", t("A token from github.com → Settings → Developer settings, with read access to issues and pull requests; or log in with the gh program.")));
+    workDialogButtons(card, close, async () => {
+      const login = await invoke("work_add_github", { token: token.value });
+      toast(t("GitHub account {0} added", { 0: login }));
+      if (then) then();
+    });
+    setTimeout(() => token.focus(), 0);
+  });
+}
+
+// Cancel and Save; what Save does fails in the card, not closing it
+function workDialogButtons(card, close, save) {
+  const err = el("p", "hint fail");
+  err.hidden = true;
+  card.appendChild(err);
+  const row = el("div", "btns");
+  const cancel = el("button", "btn", t("Cancel"));
+  cancel.addEventListener("click", close);
+  const ok = el("button", "btn primary", t("Save"));
+  row.append(cancel, ok);
+  card.appendChild(row);
+  ok.addEventListener("click", async () => {
+    ok.disabled = true;
+    try {
+      await save();
+      close();
+    } catch (e) {
+      err.textContent = String(e);
+      err.hidden = false;
+    }
+    ok.disabled = false;
   });
 }
 

@@ -1677,3 +1677,10 @@ button.pc-org:hover { background: var(--hover); }
 .work-dialog .wk-how ol { margin: 4px 0 8px; padding-left: 0; list-style: none; counter-reset: wk 1; }
 .work-dialog .wk-how ol li { counter-increment: wk; margin: 2px 0; }
 .work-dialog .wk-how ol li::before { content: counter(wk) ". "; }
+/* Settings ▸ Accounts */
+.acct-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.acct-row { display: flex; align-items: center; gap: 10px; }
+.acct-row .acct-name { font-weight: 600; }
+.acct-row .btn { margin-left: auto; }
+.acct-row .hint { margin: 0; }
+.work-dialog select.field { background-color: Field; color: FieldText; }

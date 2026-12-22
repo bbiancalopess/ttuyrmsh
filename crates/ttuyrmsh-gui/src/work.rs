@@ -34,6 +34,9 @@ pub struct WorkList {
     /// GitHub's: the repo it is about ("owner/repo"), if the filter doesn't say
     #[serde(default)]
     repo: String,
+    /// GitHub's: whose account reads it (a login); empty: the first
+    #[serde(default)]
+    account: String,
 }
 
 impl WorkList {
@@ -58,12 +61,25 @@ fn repo_name(s: &str) -> String {
 /// Your accounts, without their tokens: what Settings shows.
 #[derive(Serialize, Default)]
 pub struct Accounts {
-    jira_site: String,
-    jira_email: String,
-    jira_token: bool,
-    github_token: bool,
-    /// no token of its own, but the gh program's
-    github_gh: bool,
+    /// Jira's accounts, one per site and e-mail
+    jira: Vec<JiraAccount>,
+    /// GitHub's accounts: the gh program's and those with a token here
+    github: Vec<GithubAccount>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct GithubAccount {
+    login: String,
+    /// "gh" (the gh program's login) or "token" (one pasted here)
+    from: &'static str,
+}
+
+#[derive(Serialize, Clone)]
+pub struct JiraAccount {
+    /// how a list names it
+    key: String,
+    site: String,
+    email: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -83,19 +99,71 @@ fn put<T: Serialize>(app: &App, kind: &str, key: &str, v: Option<&T>) -> Result<
     app.cache.set_own(kind, key, &values).map_err(err)
 }
 
-fn jira(app: &App) -> Option<Jira> {
-    get::<Jira>(app, ACCOUNT, "jira").filter(|j| !j.token.is_empty())
+/// Jira's accounts with their tokens, by key.
+fn jiras(app: &App) -> Vec<(String, Jira)> {
+    app.cache
+        .own(ACCOUNT)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("jira:"))
+        .filter_map(|(k, v)| Some((k, serde_json::from_str::<Jira>(&v).ok()?)))
+        .filter(|(_, j)| !j.token.is_empty())
+        .collect()
 }
 
-/// Your own GitHub token, else the gh program's (`gh auth token`).
-fn github(app: &App) -> Option<String> {
-    get::<String>(app, ACCOUNT, "github").filter(|t| !t.is_empty()).or_else(gh_token)
+/// A list's Jira account: the one it names, else the one for its site,
+/// else the first.
+fn jira(app: &App, key: &str, site: Option<&str>) -> Option<Jira> {
+    let all = jiras(app);
+    let host = |s: &str| s.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
+    let at = all.iter().position(|(k, _)| k == key).or_else(|| site.and_then(|s| all.iter().position(|(_, j)| host(&j.site) == host(s)))).unwrap_or(0);
+    all.into_iter().nth(at).map(|(_, j)| j)
 }
 
-fn gh_token() -> Option<String> {
-    let out = std::process::Command::new("gh").args(["auth", "token"]).output().ok()?;
-    let t = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (out.status.success() && !t.is_empty()).then_some(t)
+/// The gh program, as you'd run it: its own logins, not a token the
+/// environment gives it.
+fn gh(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("gh").args(args).env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN").output().ok()?;
+    let s = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (out.status.success() && !s.is_empty()).then_some(s)
+}
+
+/// GitHub's accounts: the tokens pasted here, then gh's logins.
+fn github_accounts(app: &App) -> Vec<GithubAccount> {
+    let mut out: Vec<GithubAccount> = app.cache.own(ACCOUNT).unwrap_or_default().into_iter().filter_map(|(k, _)| k.strip_prefix("github:").map(|l| GithubAccount { login: l.to_string(), from: "token" })).collect();
+    let listed: serde_json::Value = gh(&["auth", "status", "--json", "hosts"]).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    for a in listed["hosts"]["github.com"].as_array().into_iter().flatten() {
+        if let Some(login) = a["login"].as_str() {
+            if !out.iter().any(|x| x.login == login) {
+                out.push(GithubAccount { login: login.to_string(), from: "gh" });
+            }
+        }
+    }
+    out
+}
+
+/// Account `login`'s token (empty: the first account's).
+fn github(app: &App, login: &str) -> Option<String> {
+    let login = if login.is_empty() { github_accounts(app).into_iter().next()?.login } else { login.to_string() };
+    get::<String>(app, ACCOUNT, &format!("github:{login}")).filter(|t| !t.is_empty()).or_else(|| gh(&["auth", "token", "--user", &login]))
+}
+
+async fn github_get(token: &str, path: &str, query: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+    let r = http()
+        .get(format!("https://api.github.com{path}"))
+        .query(query)
+        .bearer_auth(token)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "ttuyrmsh")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = r.status();
+    let body: serde_json::Value = r.json().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("GitHub: HTTP {}: {}", status.as_u16(), body["message"].as_str().unwrap_or("")));
+    }
+    Ok(body)
 }
 
 #[tauri::command]
@@ -108,7 +176,7 @@ pub fn work_lists(h: AppHandle) -> Vec<WorkList> {
 
 /// A list made or changed (no id: a new one); its id.
 #[tauri::command]
-pub fn work_save_list(h: AppHandle, id: Option<String>, name: String, source: String, filter: String, repo: Option<String>) -> Result<String, String> {
+pub fn work_save_list(h: AppHandle, id: Option<String>, name: String, source: String, filter: String, repo: Option<String>, account: Option<String>) -> Result<String, String> {
     let src = Source::parse(&source).ok_or("a list is of Jira or GitHub")?;
     let repo = repo.map(|r| repo_name(&r)).unwrap_or_default();
     if !repo.is_empty() && !repo.contains('/') {
@@ -119,7 +187,7 @@ pub fn work_save_list(h: AppHandle, id: Option<String>, name: String, source: St
         return Err("name the list".into());
     }
     let id = id.unwrap_or_else(|| format!("{source}-{}", chrono::Utc::now().timestamp_millis()));
-    let list = WorkList { id: id.clone(), name: name.to_string(), source, filter: filter.trim().to_string(), repo };
+    let list = WorkList { id: id.clone(), name: name.to_string(), source, filter: filter.trim().to_string(), repo, account: account.unwrap_or_default() };
     // read now: a filter that can't be read is said at once
     work::query(src, &list.text()).map_err(err)?;
     put(&h.state::<App>(), LIST, &id, Some(&list))?;
@@ -152,8 +220,8 @@ pub async fn work_items(h: AppHandle, id: String) -> Result<(Vec<ItemRow>, Optio
     let list = get::<WorkList>(&app, LIST, &id).ok_or("that list is gone")?;
     let src = Source::parse(&list.source).ok_or("a list is of Jira or GitHub")?;
     let q = work::query(src, &list.text()).map_err(err)?;
-    let j = jira(&app);
-    let gh = if src == Source::Github { github(&app) } else { None };
+    let j = if src == Source::Jira { jira(&app, &list.account, q.site.as_deref()) } else { None };
+    let gh = if src == Source::Github { github(&app, &list.account) } else { None };
     let auth = j.as_ref().map(|j| work::JiraAuth { site: &j.site, email: &j.email, token: &j.token });
     let items = work::items(http(), &q, auth, gh.as_deref(), MAX).await.map_err(err)?;
     let page = work::web_page(&q, j.as_ref().map(|j| j.site.as_str()));
@@ -167,44 +235,71 @@ pub async fn work_items(h: AppHandle, id: String) -> Result<(Vec<ItemRow>, Optio
 /// Your GitHub repositories ("owner/repo"), the latest pushed first: to
 /// pick a list's.
 #[tauri::command]
-pub async fn work_github_repos(h: AppHandle) -> Result<Vec<String>, String> {
-    let token = github(&h.state::<App>()).ok_or("set your GitHub token first")?;
-    let r = http()
-        .get("https://api.github.com/user/repos")
-        .query(&[("per_page", "100"), ("sort", "pushed")])
-        .bearer_auth(token)
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "ttuyrmsh")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let body: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
+pub async fn work_github_repos(h: AppHandle, account: Option<String>) -> Result<Vec<String>, String> {
+    let token = github(&h.state::<App>(), account.as_deref().unwrap_or("")).ok_or("set your GitHub token first")?;
+    let body = github_get(&token, "/user/repos", &[("per_page", "100"), ("sort", "pushed")]).await?;
     Ok(body.as_array().into_iter().flatten().filter_map(|r| r["full_name"].as_str().map(str::to_string)).collect())
 }
 
 #[tauri::command]
 pub fn work_accounts(h: AppHandle) -> Accounts {
     let app = h.state::<App>();
-    let j = get::<Jira>(&app, ACCOUNT, "jira").unwrap_or_default();
-    let own = get::<String>(&app, ACCOUNT, "github").is_some_and(|t| !t.is_empty());
-    Accounts { jira_site: j.site, jira_email: j.email, jira_token: !j.token.is_empty(), github_token: own, github_gh: !own && gh_token().is_some() }
+    let jira = jiras(&app).into_iter().map(|(key, j)| JiraAccount { key, site: j.site, email: j.email }).collect();
+    Accounts { jira, github: github_accounts(&app) }
 }
 
-/// Jira's account; an empty token keeps the one set.
+/// A Jira account: its site, your e-mail and an API token, checked with
+/// Jira; its key.
 #[tauri::command]
-pub fn work_set_jira(h: AppHandle, site: String, email: String, token: String) -> Result<(), String> {
-    let app = h.state::<App>();
+pub async fn work_add_jira(h: AppHandle, site: String, email: String, token: String) -> Result<String, String> {
     let site = site.trim().trim_end_matches('/');
-    let site = if site.is_empty() || site.starts_with("http") { site.to_string() } else { format!("https://{site}") };
-    let token = if token.trim().is_empty() { get::<Jira>(&app, ACCOUNT, "jira").map(|j| j.token).unwrap_or_default() } else { token.trim().to_string() };
-    put(&app, ACCOUNT, "jira", Some(&Jira { site, email: email.trim().to_string(), token }))
+    let site = if site.starts_with("http") { site.to_string() } else { format!("https://{site}") };
+    let (email, token) = (email.trim().to_string(), token.trim().to_string());
+    if site.len() <= "https://".len() || email.is_empty() || token.is_empty() {
+        return Err("the site, your e-mail and the token".into());
+    }
+    let basic = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, format!("{email}:{token}"));
+    let r = http()
+        .get(format!("{site}/rest/api/3/myself"))
+        .header("Authorization", format!("Basic {basic}"))
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("Jira didn't take it (HTTP {}): check the site, the e-mail and the token", r.status().as_u16()));
+    }
+    let host = site.rsplit('/').next().unwrap_or(&site).to_lowercase();
+    let key = format!("jira:{host}:{}", email.to_lowercase());
+    put(&h.state::<App>(), ACCOUNT, &key, Some(&Jira { site, email, token }))?;
+    Ok(key)
 }
 
-/// Your GitHub token; empty: the gh program's again.
 #[tauri::command]
-pub fn work_set_github(h: AppHandle, token: String) -> Result<(), String> {
+pub fn work_remove_jira(h: AppHandle, key: String) -> Result<(), String> {
+    if !key.starts_with("jira:") {
+        return Err("not a Jira account".into());
+    }
+    put::<Jira>(&h.state::<App>(), ACCOUNT, &key, None)
+}
+
+/// A GitHub account by its token: kept under its login, which it returns.
+#[tauri::command]
+pub async fn work_add_github(h: AppHandle, token: String) -> Result<String, String> {
     let token = token.trim().to_string();
-    put(&h.state::<App>(), ACCOUNT, "github", (!token.is_empty()).then_some(&token))
+    if token.is_empty() {
+        return Err("paste the token".into());
+    }
+    let me = github_get(&token, "/user", &[]).await?;
+    let login = me["login"].as_str().ok_or("GitHub didn't say whose token that is")?.to_string();
+    put(&h.state::<App>(), ACCOUNT, &format!("github:{login}"), Some(&token))?;
+    Ok(login)
+}
+
+/// A GitHub account's token pasted here, forgotten (gh's stay gh's).
+#[tauri::command]
+pub fn work_remove_github(h: AppHandle, login: String) -> Result<(), String> {
+    put::<String>(&h.state::<App>(), ACCOUNT, &format!("github:{login}"), None)
 }
 
 #[cfg(test)]
@@ -213,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_github_list_searches_its_repo() {
-        let l = |filter: &str, repo: &str| WorkList { id: "x".into(), name: "x".into(), source: "github".into(), filter: filter.into(), repo: repo_name(repo) };
+        let l = |filter: &str, repo: &str| WorkList { id: "x".into(), name: "x".into(), source: "github".into(), filter: filter.into(), repo: repo_name(repo), account: String::new() };
         assert_eq!(l("is:pr is:open", "https://github.com/acme/app").text(), "is:pr is:open repo:acme/app");
         assert_eq!(l("", "acme/app").text(), "is:open repo:acme/app");
         assert_eq!(l("is:pr repo:acme/web", "acme/app").text(), "is:pr repo:acme/web");

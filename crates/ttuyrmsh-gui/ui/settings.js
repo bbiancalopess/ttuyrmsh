@@ -59,6 +59,7 @@ const SECTIONS = [
   ["look", "paint-brush", t("Appearance and accessibility")],
   ["notify", "bell", t("Notifications and activity")],
   ["keys", "keyboard", t("Keyboard shortcuts")],
+  ["accounts", "identification-card", t("Accounts")],
   ["about", "info", t("About ttuyrmsh")],
 ];
 
@@ -241,6 +242,46 @@ const SECTION_BODY = {
       tbl.appendChild(tr);
     }
     return [group(t("Keyboard shortcuts"), null, tbl)];
+  },
+  // Jira's and GitHub's, for the lists in the chat list (work.js): as many as you have
+  accounts: () => {
+    const jira = el("div", "acct-list");
+    const github = el("div", "acct-list");
+    const draw = async () => {
+      const acc = await invoke("work_accounts").catch(() => ({ jira: [], github: [] }));
+      const line = (label, detail, remove) => {
+        const row = el("div", "acct-row");
+        row.append(el("span", "acct-name", label), el("span", "hint", detail));
+        if (remove) {
+          const x = el("button", "btn small", t("Remove"));
+          x.addEventListener("click", () => confirmDialog(t("Remove the account {0}?", { 0: label }), t("Remove"), async () => {
+            try {
+              await remove();
+            } catch (e) {
+              return toast(t("Couldn't: {0}", { 0: e }));
+            }
+            draw();
+            if (typeof loadWork === "function") loadWork();
+          }));
+          row.appendChild(x);
+        }
+        return row;
+      };
+      jira.replaceChildren(...acc.jira.map((a) => line(a.email, a.site.replace(/^https?:\/\//, ""), () => invoke("work_remove_jira", { key: a.key }))));
+      if (!acc.jira.length) jira.appendChild(el("p", "hint", t("No Jira account yet.")));
+      github.replaceChildren(...acc.github.map((a) => line(a.login, a.from === "gh" ? t("from the gh program") : t("token here"), a.from === "token" ? () => invoke("work_remove_github", { login: a.login }) : null)));
+      if (!acc.github.length) github.appendChild(el("p", "hint", t("No GitHub account yet.")));
+    };
+    draw();
+    const add = (label, run) => {
+      const b = el("button", "btn", label);
+      b.addEventListener("click", () => run(draw));
+      return b;
+    };
+    return [
+      group(t("Jira"), t("For your Jira lists: one account per site and e-mail."), jira, add(t("Add a Jira account"), addJiraAccount)),
+      group(t("GitHub"), t("For your GitHub lists. The gh program's logins come by themselves (gh auth login adds another); a token pasted here is one more."), github, add(t("Add a GitHub token"), addGithubAccount)),
+    ];
   },
   about: () => {
     const v = el("p", null, "…");
