@@ -1651,3 +1651,12 @@ button.pc-org:hover { background: var(--hover); }
 
 /* Saved: the e-mails under the chats' messages, a line between */
 #side li.sv-line { height: 0; margin: 6px 12px; padding: 0; border-top: 1px solid var(--line); pointer-events: none; }
+
+/* Claude on an e-mail: the questions and answers, then the box */
+.card.ask-mail { width: min(640px, 92vw); }
+.ask-mail .ask-log { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.ask-mail .ask-log:empty { display: none; }
+.ask-mail .ask-q { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 8px; background: var(--mine, var(--hover)); white-space: pre-wrap; }
+.ask-mail .ask-a { max-width: 100%; overflow-wrap: anywhere; }
+.ask-mail .ask-a.wait, .ask-mail .ask-a.fail { color: var(--muted); font-style: italic; }
+.ask-mail textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--fg); background: var(--input, transparent); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }

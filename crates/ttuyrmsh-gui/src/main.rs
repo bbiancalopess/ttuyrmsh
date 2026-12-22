@@ -564,6 +564,30 @@ pub(crate) fn emoji_src(id: &str) -> Option<String> {
 
 /// A reaction's picture. The reaction `like` shows the thumb, whose emoji is
 /// `yes`; the emoji `like` is a face with its thumb up.
+/// An e-mail's reaction (Outlook's), as a chat's: `people` as (name,
+/// address), `mine` among them yours.
+pub(crate) fn mail_reaction_row(key: &str, people: Vec<(String, String)>, mine: bool, me: &str) -> ReactionRow {
+    // Outlook's names for them; the pictures Teams has for the same
+    let (emoji, picture) = match key {
+        "like" => ("👍", "like"),
+        "heart" => ("❤️", "heart"),
+        "laugh" => ("😆", "laugh"),
+        "surprised" => ("😮", "surprised"),
+        "sad" => ("😢", "sad"),
+        "celebrate" => ("🎉", "party"),
+        _ => ("👍", "like"),
+    };
+    ReactionRow {
+        n: people.len(),
+        who: people.iter().map(|(name, email)| if email.eq_ignore_ascii_case(me) { "You".to_string() } else { name.clone() }).collect(),
+        mris: people.into_iter().map(|(_, email)| email).collect(),
+        emoji: emoji.to_string(),
+        picture: reaction_src(picture),
+        mine,
+        key: key.to_string(),
+    }
+}
+
 pub(crate) fn reaction_src(key: &str) -> Option<String> {
     emoji_src(if key == "like" { "yes" } else { key })
 }
@@ -847,6 +871,8 @@ fn main() {
             mail::mail_sync,
             mail::mail_file,
             mail::mail_message_act,
+            mail::mail_ignore,
+            mail::mail_ask,
             mail::mail_saved,
             people::create_group,
             people::rename,

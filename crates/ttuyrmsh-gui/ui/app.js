@@ -3607,7 +3607,7 @@ function drawMessage(m, first) {
       const add = el("button", "react add");
       add.title = t("More reactions");
       add.appendChild(icon("smiley"));
-      add.addEventListener("click", (e) => emojiPicker(e.currentTarget, (x) => toggleReaction(m, x[0], x[1], x[5])));
+      add.addEventListener("click", (e) => (m.mail ? mailReactMenu(m, e.currentTarget) : emojiPicker(e.currentTarget, (x) => toggleReaction(m, x[0], x[1], x[5]))));
       r.appendChild(add);
     }
     reacts = r;
@@ -3757,6 +3757,7 @@ function redrawMsg(m) {
 const reactionUrl = (key) => emojiUrl(key === "like" ? "yes" : key);
 
 async function toggleReaction(m, key, emoji = key, picture = reactionUrl(key)) {
+  if (m.mail) return mailReact(m, key);
   const had = m.reactions.find((r) => r.key === key);
   const add = !(had && had.mine);
   const before = m.reactions.map((r) => ({ ...r }));

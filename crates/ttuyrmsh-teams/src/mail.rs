@@ -103,6 +103,29 @@ pub struct Mail {
     pub files: Vec<MailFile>,
     /// when Outlook reminds you of it (a flag with a reminder)
     pub reminder: Option<DateTime<Utc>>,
+    /// Outlook's reactions (read with a thread): one each, of `REACTIONS`
+    pub reactions: Vec<MailReaction>,
+    /// yours among them
+    pub my_reaction: Option<String>,
+}
+
+/// The reactions Outlook has: one person, one of these.
+pub const REACTIONS: [&str; 6] = ["like", "heart", "laugh", "surprised", "sad", "celebrate"];
+
+/// One kind of reaction on a message, and who left it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MailReaction {
+    pub kind: String,
+    pub people: Vec<Address>,
+}
+
+/// A message's address in Outlook on the web (Outlook's own "copy link").
+pub fn web_link(id: &str) -> String {
+    let id: String = owa_id(id).bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect();
+    format!("https://outlook.office.com/owa/?ItemID={id}&exvsurl=1&viewmodel=ReadMessageItem")
 }
 
 /// A file sent with a message.
@@ -188,6 +211,14 @@ impl Mail {
                 .then(|| v["ReminderDueBy"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()))
                 .flatten()
                 .map(|t| t.with_timezone(&Utc)),
+            reactions: v["Reactions"].as_array().into_iter().flatten().filter_map(|r| {
+                let people: Vec<Address> = r["Reactors"].as_array().into_iter().flatten().map(|p| {
+                    let (name, email) = (p["ReactorEmail"]["Name"].as_str().unwrap_or(""), p["ReactorEmail"]["EmailAddress"].as_str().unwrap_or(""));
+                    Address { name: if name.trim().is_empty() { email } else { name }.to_string(), email: email.to_string() }
+                }).collect();
+                Some(MailReaction { kind: r["ReactionType"].as_str()?.to_string(), people })
+            }).filter(|r| !r.people.is_empty()).collect(),
+            my_reaction: v["OwnerReactionType"].as_str().filter(|k| !k.is_empty()).map(str::to_string),
         })
     }
 
@@ -224,6 +255,8 @@ impl Mail {
             full: v["body"]["content"].as_str().map(without_tip).unwrap_or_default(),
             files: Vec::new(),
             reminder: None,
+            reactions: Vec::new(),
+            my_reaction: None,
         })
     }
 }
@@ -593,8 +626,8 @@ fn searched(v: &Value) -> Option<Mail> {
 }
 
 /// What a thread reads of each message.
-const THREAD: [&str; 22] = [
-    "ReminderIsSet", "ReminderDueBy", "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
+const THREAD: [&str; 24] = [
+    "Reactions", "OwnerReactionType", "ReminderIsSet", "ReminderDueBy", "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
     "Importance", "Flag", "Categories", "ConversationId", "UniqueBody", "Body", "InferenceClassification", "ItemClass",
 ];
 
@@ -969,6 +1002,8 @@ pub enum Act {
     /// Flagged, with Outlook's reminder at that time (it rings in Outlook
     /// too); due that day.
     Remind(DateTime<Utc>),
+    /// Your reaction, one of `REACTIONS` (it replaces yours); "" takes it off.
+    React(String),
 }
 
 /// Does `what` to each message, fifty to a request.
@@ -1014,10 +1049,34 @@ pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Resu
             }
             Act::Move(to) => ("MoveItem", move_to(to)),
             Act::Delete => ("MoveItem", move_to("deleteditems")),
+            Act::React(kind) => {
+                if !kind.is_empty() && !REACTIONS.contains(&kind.as_str()) {
+                    bail!("Outlook has no reaction {kind}");
+                }
+                ("ReactToItem", json!({ "__type": "ReactToItemRequest:#Exchange", "ItemIds": items, "ReactionType": kind }))
+            }
         };
         let body = owa::call(http, token, action, req).await.context("changing mail")?;
         owa::answers(&body, "changing mail")?;
     }
+    Ok(())
+}
+
+/// Outlook's "Ignore": the conversation (`conversation`, as `Mail`'s) and
+/// whatever comes to it later go to Deleted Items; `false` stops that.
+pub async fn ignore(http: &Client, token: &str, conversation: &str, on: bool) -> Result<()> {
+    let req = json!({
+        "__type": "ApplyConversationActionRequest:#Exchange",
+        "ConversationActions": [{
+            "__type": "ConversationAction:#Exchange",
+            "Action": "AlwaysDelete",
+            "ConversationId": { "__type": "ItemId:#Exchange", "Id": owa_id(conversation) },
+            "EnableAlwaysDelete": on,
+            "ProcessRightAway": true,
+        }],
+    });
+    let body = owa::call(http, token, "ApplyConversationAction", req).await.context("ignoring the conversation")?;
+    owa::answers(&body, "ignoring the conversation")?;
     Ok(())
 }
 
@@ -1457,6 +1516,11 @@ mod tests {
             "DisplayTo": "Bia Rocha; Caio Lima", "DateTimeReceived": "2026-12-21T10:00:00Z", "IsRead": false,
             "InferenceClassification": "Other", "Importance": "High", "Flag": { "FlagStatus": "Flagged" },
             "UniqueBody": { "BodyType": "HTML", "Value": "<p>Só isto</p>" }, "Body": { "BodyType": "HTML", "Value": "<p>Só isto</p><img src=\"cid:logo@x\"><hr>De: Bia" },
+            "Reactions": [{ "ReactionType": "heart", "Count": 2, "Reactors": [
+                { "ReactorEmail": { "Name": "Bia Rocha", "EmailAddress": "bia@example.com" }, "ReactionTime": "2026-01-02T10:00:00Z", "SkinTone": 0 },
+                { "ReactorEmail": { "Name": "", "EmailAddress": "caio@example.com" }, "ReactionTime": "2026-01-02T10:01:00Z", "SkinTone": 0 },
+            ] }],
+            "OwnerReactionType": "",
             "Attachments": [
                 { "__type": "FileAttachment:#Exchange", "AttachmentId": { "Id": "A1" }, "Name": "logo.png", "ContentType": "image/png", "IsInline": true, "ContentId": "<logo@x>", "Size": 10 },
                 { "__type": "FileAttachment:#Exchange", "AttachmentId": { "Id": "A2" }, "Name": "plano.pdf", "ContentType": "application/pdf", "IsInline": false, "Size": 2048 },
@@ -1471,6 +1535,10 @@ mod tests {
         assert!(m.full.contains("De: Bia"));
         let shown: Vec<_> = m.shown_files().iter().map(|f| f.name.as_str()).collect();
         assert_eq!(shown, ["plano.pdf", "Re: visita.eml"]);
+        assert_eq!(m.reactions.len(), 1);
+        assert_eq!((m.reactions[0].kind.as_str(), m.reactions[0].people[1].name.as_str()), ("heart", "caio@example.com"));
+        assert_eq!(m.my_reaction, None);
+        assert!(web_link("AA-b_c=").ends_with("?ItemID=AA%2Bb%2Fc%3D&exvsurl=1&viewmodel=ReadMessageItem"));
         assert_eq!((m.files[0].cid.as_str(), m.files[1].size, m.files[2].message), ("logo@x", 2048, true));
     }
 

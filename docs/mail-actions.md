@@ -26,7 +26,7 @@ tried yet.
 
 | Outlook | Teams | ttuyrmsh on an e-mail | API |
 |---|---|---|---|
-| Reactions (☺) | Reactions (👍 ❤️ 😂 😮 😢 😡) | The chat's bar, same six | OWA mail reactions: to probe |
+| Reactions (☺) | Reactions (👍 ❤️ 😂 😮 😢 😡) | The chat's bar: Outlook's six (👍 ❤️ 😆 😮 😢 🎉), one each, as Outlook has them | done: `ReactToItem` (ItemIds, ReactionType; "" takes yours off); `Reactions`, `OwnerReactionType` on GetItem |
 | Reply | Reply (a quote of it in the box) | ↩ Reply: the box answers **this** message ("Replying to …", as chats) | `ReplyToItem` (done) |
 | Reply all | (none: a chat is everyone) | ↩↩ Reply all: the default, as Outlook | `ReplyAllToItem` (done) |
 | Forward | Forward (F) | → Forward: the box, with this message below | `ForwardItem` (done) |
@@ -55,10 +55,10 @@ Each row gives Outlook's item, what Teams has for it, and the proposal.
 | Immersive reader | Immersive reader | Left out, in both | |
 | View ▸ message details, source | (none) | **Message details**: headers, the route it took (`Outlook ▸`) | `GetItem` InternetMessageHeaders: to probe |
 | Download ▸ as .eml | (none) | **Save as file** (.eml) | `GetItem` MimeContent: to probe (would open attached e-mails too) |
-| Advanced actions ▸ Ignore conversation | Mute (a chat's menu) | **Mute**, on the thread's row as on a chat's: what comes later goes straight to Deleted Items | `ApplyConversationAction` AlwaysDelete: to probe |
+| Advanced actions ▸ Ignore conversation | Mute (a chat's menu) | **Mute**, on the thread's row as on a chat's: what comes later goes straight to Deleted Items | done: `ApplyConversationAction` AlwaysDelete, in the message's menu (Ignore conversation) |
 | Advanced actions ▸ Create rule | (none) | Later | `UpdateInboxRules`: to probe |
-| (none) | Copy link | **Copy link**: Outlook web's link to this message | none (the deep link) |
-| (none) | Ask Claude about this | **Ask Claude about this**: the same | done (chats) |
+| (none) | Copy link | **Copy link**: Outlook web's link to this message | done: `owa/?ItemID=…&viewmodel=ReadMessageItem` (not yet opened in a browser) |
+| (none) | Ask Claude about this | **Ask Claude about this**: the same | done: a dialog on the thread up to that message, with follow-ups (no frame: frames live on a chat's messages) |
 | (none) | Copy text | **Copy text** (under "More actions") | none |
 | (none) | Pin for everyone (P) | **Pin** the thread to the top of its section, as a chat's pin. Yours only: e-mail has no "everyone" | Outlook's pin (`RenewTime`): to probe |
 | (none) | Edit, edit history, read by | None: a sent e-mail can't be changed. Read receipts are left out | |
@@ -85,10 +85,13 @@ with the sender, Chat with everyone, Meeting with everyone, "-", More
 actions ▸ Copy text. Checked live on a test mail: remind (flag, reminder
 at the time asked), unflag (reminder gone), unread; delete as a thread's.
 
-Still to do: Ask Claude on an e-mail (its conversations live on a chat's
-messages), Copy link (Outlook's link: to check), reactions (to probe),
-forward as attachment, send again, junk, phishing, block, details, save
-as .eml, print, mute.
+Then reactions (the bar's first four and ☺ for all six; a chip toggles
+yours), Copy link, Ask Claude (the bar's ✦ and the menu) and Ignore
+conversation. Checked live on a test mail: each reaction (Outlook
+refuses "angry"), changing and removing yours, ignore on and off.
+
+Still to do: stop ignoring (from Deleted Items), forward as attachment,
+send again, junk, phishing, block, details, save as .eml, print.
 
 ## The order, as Teams'
 

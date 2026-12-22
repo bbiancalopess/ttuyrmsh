@@ -251,6 +251,12 @@ pub struct MailRow {
     /// saved (Outlook's flag), and when Outlook reminds you of it
     flagged: bool,
     reminder_ms: Option<i64>,
+    /// Outlook's reactions, as a chat's
+    reactions: Vec<crate::ReactionRow>,
+    /// its address in Outlook on the web
+    link: String,
+    /// for Outlook's "Ignore conversation"
+    conversation: String,
 }
 
 /// A file sent with a message, as the page draws a chat's.
@@ -373,10 +379,46 @@ pub async fn mail_message_act(h: AppHandle, id: String, act: String, at_ms: Opti
         "unflag" => mail::Act::Flag(false),
         "delete" => mail::Act::Delete,
         "remind" => mail::Act::Remind(at_ms.and_then(chrono::DateTime::from_timestamp_millis).ok_or("no time to remind you at")?),
+        // "react:heart", "react:" takes yours off
+        other if other.starts_with("react:") => mail::Act::React(other["react:".len()..].to_string()),
         other => return Err(format!("unknown: {other}")),
     };
     let (b, t) = token(&h).await?;
     mail::act(&b.http, &t, &[id], &what).await.map_err(err)
+}
+
+/// Outlook's "Ignore conversation": it and what comes to it later go to
+/// Deleted Items (`on` false: stop ignoring it).
+#[tauri::command]
+pub async fn mail_ignore(h: AppHandle, conversation: String, on: bool) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    mail::ignore(&b.http, &t, &conversation, on).await.map_err(err)
+}
+
+/// Claude's answer about an e-mail thread (`thread`: its text, as the page
+/// shows it), as HTML; `session` carries a follow-up on.
+#[tauri::command]
+pub async fn mail_ask(thread: String, question: String, session: Option<String>) -> Result<(String, Option<String>), String> {
+    use ttuyrmsh_core::ai;
+    if question.trim().is_empty() {
+        return Err("ask something first".into());
+    }
+    let resume = session.is_some();
+    let prompt = if resume {
+        question.trim().to_string()
+    } else {
+        format!("Here is an e-mail conversation, oldest first:\n\n<email>\n{}\n</email>\n\n{}", thread.trim(), question.trim())
+    };
+    let ask = ai::Ask {
+        session: Some((session.unwrap_or_else(ai::new_uuid), resume)),
+        system: Some("You help the user with the e-mail conversation they show you. Answer in the language of their question, short and to the point, in Markdown. Don't send or change anything.".into()),
+        ..ai::Ask::default()
+    };
+    let answer = ai::ask(&prompt, &ask).await.map_err(err)?;
+    if answer.text.trim().is_empty() {
+        return Err("Claude gave nothing back".into());
+    }
+    Ok((crate::live::outgoing(&ttuyrmsh_core::html::from_markdown(&answer.text)), answer.session))
 }
 
 /// An e-mail saved for later (flagged), as the Saved list shows it.
@@ -544,6 +586,16 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
                 files: file_rows(&m),
                 flagged: m.flagged,
                 reminder_ms: m.reminder.map(|t| t.timestamp_millis()),
+                reactions: m
+                    .reactions
+                    .iter()
+                    .map(|r| {
+                        let mine = m.my_reaction.as_deref() == Some(r.kind.as_str());
+                        crate::mail_reaction_row(&r.kind, r.people.iter().map(|p| (p.name.clone(), p.email.clone())).collect(), mine, me())
+                    })
+                    .collect(),
+                link: mail::web_link(m.id.split('#').next().unwrap_or(&m.id)),
+                conversation: m.conversation.clone(),
                 to: names(&m.to),
                 cc: names(&m.cc),
                 subject: m.subject,

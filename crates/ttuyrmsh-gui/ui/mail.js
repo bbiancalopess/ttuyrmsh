@@ -553,7 +553,7 @@ function drawThread(got) {
     if (m.reminder_ms && m.reminder_ms > Date.now()) remindIds.add("mail:" + m.id);
     else remindIds.delete("mail:" + m.id);
     const first = !last || last.email !== m.email || m.ms - last.ms > 10 * 60e3;
-    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: [], files: mailFiles(m), links: [], mail: m }, first);
+    const row = drawMessage({ id: "mail:" + m.id, mine: m.mine, sender: m.sender, sender_mri: m.email, ms: m.ms, html: m.html || "<p></p>", reactions: m.reactions || [], files: mailFiles(m), links: [], mail: m }, first);
     row.classList.add("mail");
     // beside its time: its sensitivity label and its importance, as tags
     const meta = row.querySelector(".meta");
@@ -681,12 +681,140 @@ function mailActions(m) {
     bar.appendChild(b);
     return b;
   };
+  // Outlook's reactions, the first four as Teams' bar has them
+  for (const [key, emoji, pic] of MAIL_REACTIONS.slice(0, 4)) {
+    const b = btn(null, key, () => mailReact(m, key));
+    b.replaceChildren(emojiImg(pic, emoji, reactionUrl(pic)));
+  }
+  btn("smiley", t("More reactions"), (e) => mailReactMenu(m, e.currentTarget));
+  bar.appendChild(el("span", "sep"));
   btn("arrow-bend-up-left", t("Reply"), () => answerMail(r, "one"));
   btn("arrow-bend-double-up-left", t("Reply all"), () => answerMail(r, "all"));
   btn("arrow-bend-up-right", t("Forward"), () => forwardDialog(m));
   bar.appendChild(el("span", "sep"));
+  btn("sparkle", t("Ask Claude about this"), () => askAboutMail(m), "qr ai");
   btn("dots-three", t("More options"), (e) => mailMessageMenu(m, e.currentTarget), "qr more");
   return bar;
+}
+
+// Outlook's six (one each): its name, the emoji, Teams' picture of it
+const MAIL_REACTIONS = [["like", "👍", "like"], ["heart", "❤️", "heart"], ["laugh", "😆", "laugh"], ["surprised", "😮", "surprised"], ["sad", "😢", "sad"], ["celebrate", "🎉", "party"]];
+
+function mailReactMenu(m, anchor) {
+  const mine = (m.reactions || []).find((x) => x.mine)?.key;
+  showMenu(MAIL_REACTIONS.map(([key, emoji]) => ({ label: `${emoji}  ${t(key)}${key === mine ? " ✓" : ""}`, act: () => mailReact(m, key) })), anchor);
+}
+
+// yours, in Outlook too: one, as Outlook has it (another replaces it), the
+// same again takes it off
+async function mailReact(m, key) {
+  const before = (m.reactions || []).map((x) => ({ ...x, who: [...(x.who || [])], mris: [...(x.mris || [])] }));
+  const mine = before.find((x) => x.mine)?.key;
+  const set = key === mine ? "" : key;
+  let list = before.map((x) => ({ ...x, who: [...x.who], mris: [...x.mris] }));
+  const old = list.find((x) => x.mine);
+  if (old) {
+    const i = old.who.indexOf("You");
+    if (i >= 0) old.who.splice(i, 1), old.mris.splice(i, 1);
+    old.n -= 1;
+    old.mine = false;
+  }
+  if (set) {
+    const [, emoji, pic] = MAIL_REACTIONS.find((x) => x[0] === set);
+    let x = list.find((y) => y.key === set);
+    if (!x) list.push((x = { key: set, emoji, picture: reactionUrl(pic), n: 0, who: [], mris: [] }));
+    x.n += 1;
+    x.mine = true;
+    x.who.unshift("You");
+    x.mris.unshift("");
+  }
+  m.reactions = m.mail.reactions = list.filter((x) => x.n > 0);
+  redrawMailThread();
+  try {
+    await invoke("mail_message_act", { id: m.mail.id, act: "react:" + set, atMs: null });
+  } catch (e) {
+    m.reactions = m.mail.reactions = before;
+    redrawMailThread();
+    toast(t("Couldn't react: {0}", { 0: e }));
+  }
+}
+
+// the open thread again, where it was scrolled
+function redrawMailThread() {
+  const got = mailbox.open && mailbox.open.got;
+  if (!got) return;
+  const scroller = $("mail-msgs").closest(".messages");
+  const top = scroller.scrollTop;
+  drawThread(got);
+  scroller.scrollTop = top;
+}
+
+// Claude on this e-mail's conversation, up to this message: a question,
+// its answer, and more questions on the same
+function askAboutMail(m) {
+  const got = (mailbox.open && mailbox.open.got) || [m.mail];
+  const upTo = got.slice(0, got.indexOf(m.mail) + 1 || got.length).filter((r) => !r.quoted);
+  const thread = upTo.map((r) => `From: ${r.sender}${r.email ? ` <${r.email}>` : ""}\nDate: ${new Date(r.ms).toISOString()}\nSubject: ${r.subject || ""}\n\n${textOf({ html: r.html })}`).join("\n\n---\n\n");
+  modal(t("Ask Claude about this"), (card, close) => {
+    card.classList.add("ask-mail");
+    const log = el("div", "ask-log");
+    const input = el("textarea");
+    input.rows = 2;
+    input.placeholder = t("Ask Claude about these messages");
+    const row = el("div", "btns");
+    const shut = el("button", "btn", t("Close"));
+    shut.addEventListener("click", close);
+    const go = el("button", "btn primary", t("Ask"));
+    row.append(shut, go);
+    card.append(el("p", "hint", m.mail.subject || t("(no subject)")), log, input, row);
+    let session = null, busy = false;
+    const ask = async () => {
+      const q = input.value.trim();
+      if (!q || busy) return;
+      busy = go.disabled = true;
+      log.appendChild(el("div", "ask-q", q));
+      const wait = el("div", "ask-a wait", t("Claude is thinking…"));
+      log.appendChild(wait);
+      log.scrollTop = log.scrollHeight;
+      input.value = "";
+      try {
+        const [html, next] = await invoke("mail_ask", { thread, question: q, session });
+        session = next || session;
+        wait.className = "ask-a";
+        wait.innerHTML = html; // sanitized in Rust
+      } catch (e) {
+        wait.className = "ask-a fail";
+        wait.textContent = t("Couldn't: {0}", { 0: e });
+      }
+      busy = go.disabled = false;
+      log.scrollTop = log.scrollHeight;
+      input.focus();
+    };
+    go.addEventListener("click", ask);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        ask();
+      }
+    });
+    setTimeout(() => input.focus(), 0);
+  });
+}
+
+// Outlook's "Ignore": this conversation and what comes to it later go to
+// Deleted Items, in Outlook too
+function ignoreMail(r) {
+  confirmDialog(t("Ignore this conversation? It and whatever comes to it later go to Deleted Items."), t("Ignore"), async () => {
+    try {
+      await invoke("mail_ignore", { conversation: r.conversation, on: true });
+    } catch (e) {
+      return toast(t("Couldn't: {0}", { 0: e }));
+    }
+    toast(t("Ignored: it goes to Deleted Items"));
+    const folder = mailbox.open && mailbox.open.folder;
+    closeMail();
+    if (folder) syncMail(folder);
+  });
 }
 
 // the box answers this message (not the newest), "Replying to …" on top
@@ -706,6 +834,7 @@ function mailMessageMenu(m, anchor) {
     { icon: "arrow-bend-up-left", label: t("Reply"), act: () => answerMail(r, "one") },
     { icon: "arrow-bend-double-up-left", label: t("Reply all"), act: () => answerMail(r, "all") },
     { icon: "arrow-bend-up-right", label: t("Forward"), hint: "F", act: () => forwardDialog(m) },
+    r.link && { icon: "link-simple", label: t("Copy link"), act: () => copy(r.link) },
     { icon: saved ? "bookmark-simple-fill" : "bookmark-simple", label: saved ? t("Remove from saved") : t("Save this message"), hint: "S", act: () => mailMark(m, saved ? "unflag" : "flag") },
     { icon: "alarm", label: t("Remind me"), sub: () => remindTimes((ms) => mailMark(m, "remind", ms)) },
     { icon: "trash", label: t("Delete"), hint: "Del", act: () => confirmDialog(t("Delete this message?"), t("Delete"), () => mailMark(m, "delete")) },
@@ -715,6 +844,9 @@ function mailMessageMenu(m, anchor) {
     !r.mine && { icon: "chat-circle-text", label: t("Chat with {0}", { 0: r.sender.split(" ")[0] }), act: () => chatAbout(r, false) },
     { icon: "users-three", label: t("Chat with everyone"), act: () => chatAbout(r, true) },
     { icon: "video-camera", label: t("Meeting with everyone"), act: () => meetAbout(r) },
+    "-",
+    { icon: "sparkle", label: t("Ask Claude about this"), act: () => askAboutMail(m) },
+    r.conversation && { icon: "bell-slash", label: t("Ignore conversation"), act: () => ignoreMail(r) },
     "-",
     { label: t("More actions"), sub: () => [
       { icon: "file", label: t("Copy text"), act: () => copy(textOf(m)) },
