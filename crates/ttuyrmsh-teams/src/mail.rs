@@ -107,6 +107,139 @@ pub struct Mail {
     pub reactions: Vec<MailReaction>,
     /// yours among them
     pub my_reaction: Option<String>,
+    /// the meeting it invites to, changes, cancels or answers (read with a
+    /// thread)
+    pub meeting: Option<Meeting>,
+}
+
+/// What a meeting's e-mail is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MeetingKind {
+    #[default]
+    Invite,
+    Update,
+    Cancelled,
+    /// the answers of who was invited
+    Accepted,
+    Tentative,
+    Declined,
+}
+
+impl MeetingKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MeetingKind::Invite => "invite",
+            MeetingKind::Update => "update",
+            MeetingKind::Cancelled => "cancelled",
+            MeetingKind::Accepted => "accepted",
+            MeetingKind::Tentative => "tentative",
+            MeetingKind::Declined => "declined",
+        }
+    }
+}
+
+/// A start and an end.
+pub type Span = (DateTime<Utc>, DateTime<Utc>);
+
+/// The meeting of a meeting's e-mail, as that e-mail has it (the calendar
+/// may have changed since), and what it changed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Meeting {
+    pub kind: MeetingKind,
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    /// whole days: from midnight to midnight here
+    pub all_day: bool,
+    pub location: String,
+    /// a whole series (`start` is its first), or one meeting of a series
+    pub series: bool,
+    pub occurrence: bool,
+    /// a later e-mail took its place
+    pub outdated: bool,
+    /// when and where it was, if this e-mail changed it (no place: "")
+    pub before: Option<Span>,
+    pub before_location: Option<String>,
+    /// its description changed
+    pub text_changed: bool,
+    /// the time an answer proposes
+    pub proposed: Option<Span>,
+    /// which meeting: the event's id, and its place in a series
+    uid: String,
+    recurrence: String,
+}
+
+impl Meeting {
+    fn from_owa(v: &Value) -> Option<Meeting> {
+        let class = v["ItemClass"].as_str()?.strip_prefix("IPM.Schedule.Meeting.")?;
+        let kind = match class {
+            "Canceled" => MeetingKind::Cancelled,
+            "Resp.Pos" => MeetingKind::Accepted,
+            "Resp.Tent" => MeetingKind::Tentative,
+            "Resp.Neg" => MeetingKind::Declined,
+            "Request" if matches!(v["MeetingRequestType"].as_str(), Some("FullUpdate" | "InformationalUpdate" | "SilentUpdate")) => MeetingKind::Update,
+            "Request" => MeetingKind::Invite,
+            _ => return None,
+        };
+        let time = |v: &Value| DateTime::parse_from_rfc3339(v.as_str()?).ok().map(|t| t.with_timezone(&Utc));
+        let (start, end) = (time(&v["Start"])?, time(&v["End"])?);
+        let days = whole_days(start, end, v["IsAllDayEvent"] == true);
+        let (start, end) = days.unwrap_or((start, end));
+        let location = v["Location"]["DisplayName"].as_str().unwrap_or("").trim().to_string();
+        // ChangeHighlights: each value as it was before (only what changed)
+        let was = &v["ChangeHighlights"];
+        let update = kind == MeetingKind::Update;
+        let before = (time(&was["Start"]), time(&was["End"]));
+        let before = (update && before != (None, None)).then(|| (before.0.unwrap_or(start), before.1.unwrap_or(end))).filter(|b| *b != (start, end));
+        let series = v["CalendarItemType"] == "RecurringMaster";
+        Some(Meeting {
+            kind,
+            start,
+            end,
+            all_day: days.is_some(),
+            before,
+            before_location: (update && was["HasLocationChanged"] == true).then(|| was["Location"].as_str().unwrap_or("").trim().to_string()).filter(|l| *l != location),
+            text_changed: update && was["HasBodyChanged"] == true,
+            location,
+            series,
+            occurrence: !series && (v["IsRecurring"] == true || v["RecurrenceId"].is_string()),
+            outdated: v["IsOutOfDate"] == true,
+            proposed: time(&v["ProposedStart"]).zip(time(&v["ProposedEnd"])),
+            uid: v["UID"].as_str().unwrap_or("").to_string(),
+            recurrence: v["RecurrenceId"].as_str().unwrap_or("").to_string(),
+        })
+    }
+}
+
+/// A meeting of whole days, from midnight to midnight here: Outlook seldom
+/// says it is one in an e-mail (`said`), and then its days may be UTC's.
+pub fn whole_days(start: DateTime<Utc>, end: DateTime<Utc>, said: bool) -> Option<Span> {
+    use chrono::{Local, NaiveTime, TimeZone};
+    let midnight = |t: NaiveTime| t == NaiveTime::MIN;
+    let here = (start.with_timezone(&Local), end.with_timezone(&Local));
+    if end > start && midnight(here.0.time()) && midnight(here.1.time()) {
+        return Some((start, end));
+    }
+    if !said || !midnight(start.time()) || !midnight(end.time()) {
+        return None;
+    }
+    let same_date = |t: DateTime<Utc>| Local.from_local_datetime(&t.naive_utc()).earliest().map(|d| d.with_timezone(&Utc));
+    same_date(start).zip(same_date(end))
+}
+
+/// An update that doesn't say what it changed: compared to the invitation
+/// or update of the same meeting before it in the thread (oldest first).
+fn with_changes(thread: &mut [Mail]) {
+    for i in 0..thread.len() {
+        let (held, rest) = thread.split_at_mut(i);
+        let Some(m) = rest[0].meeting.as_mut() else { continue };
+        if m.kind != MeetingKind::Update || m.uid.is_empty() || m.before.is_some() || m.before_location.is_some() || m.text_changed {
+            continue;
+        }
+        let same = |p: &&Meeting| matches!(p.kind, MeetingKind::Invite | MeetingKind::Update) && p.uid == m.uid && p.recurrence == m.recurrence;
+        let Some(p) = held.iter().rev().filter_map(|h| h.meeting.as_ref()).find(same) else { continue };
+        m.before = Some((p.start, p.end)).filter(|b| *b != (m.start, m.end));
+        m.before_location = Some(p.location.clone()).filter(|l| *l != m.location);
+    }
 }
 
 /// The reactions Outlook has: one person, one of these.
@@ -221,6 +354,7 @@ impl Mail {
                 Some(MailReaction { kind: r["ReactionType"].as_str()?.to_string(), people })
             }).filter(|r| !r.people.is_empty()).collect(),
             my_reaction: v["OwnerReactionType"].as_str().filter(|k| !k.is_empty()).map(str::to_string),
+            meeting: Meeting::from_owa(v),
         })
     }
 
@@ -259,6 +393,7 @@ impl Mail {
             reminder: None,
             reactions: Vec::new(),
             my_reaction: None,
+            meeting: None,
         })
     }
 }
@@ -635,9 +770,11 @@ fn searched(v: &Value) -> Option<Mail> {
 }
 
 /// What a thread reads of each message.
-const THREAD: [&str; 24] = [
+const THREAD: [&str; 37] = [
     "Reactions", "OwnerReactionType", "ReminderIsSet", "ReminderDueBy", "Attachments", "Subject", "From", "ToRecipients", "CcRecipients", "BccRecipients", "DateTimeReceived", "IsRead", "HasAttachments", "Preview", "ParentFolderId", "IsDraft",
     "Importance", "Flag", "Categories", "ConversationId", "UniqueBody", "Body", "InferenceClassification", "ItemClass",
+    // a meeting's e-mail: when, where and what it changed
+    "Start", "End", "Location", "IsAllDayEvent", "CalendarItemType", "IsRecurring", "MeetingRequestType", "ChangeHighlights", "IsOutOfDate", "ProposedStart", "ProposedEnd", "UID", "RecurrenceId",
 ];
 
 /// A conversation's messages as Outlook web has them (not in Deleted
@@ -666,6 +803,7 @@ async fn conversation_items(http: &Client, token: &str, conversation: &str, prop
 pub async fn thread(http: &Client, token: &str, conversation: &str) -> Result<Vec<Mail>> {
     let mut out: Vec<Mail> = conversation_items(http, token, conversation, &THREAD).await?.iter().filter_map(Mail::from_owa).filter(|m| !m.draft).collect();
     out.sort_by(|a, b| a.received.cmp(&b.received));
+    with_changes(&mut out);
     Ok(out)
 }
 
@@ -1582,6 +1720,77 @@ mod tests {
             read: true,
             ..Mail::default()
         }
+    }
+
+    #[test]
+    fn a_meeting_mail_says_when_and_what_changed() {
+        let item = |class: &str, more: Value| {
+            let mut v = json!({
+                "ItemId": { "Id": "A" }, "ConversationId": { "Id": "C" }, "Subject": "Refino", "DateTimeReceived": "2027-01-02T10:00:00Z",
+                "ItemClass": format!("IPM.Schedule.Meeting.{class}"), "Start": "2027-01-07T18:00:00Z", "End": "2027-01-07T19:00:00Z",
+                "Location": { "DisplayName": "Sala 3" }, "CalendarItemType": "Single", "UID": "u1",
+            });
+            v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            Mail::from_owa(&v).unwrap()
+        };
+        let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+        let m = item("Request", json!({ "MeetingRequestType": "FullUpdate", "ChangeHighlights": { "HasStartTimeChanged": true, "Start": "2027-01-06T17:00:00Z", "HasLocationChanged": true, "Location": "Sala 1", "HasBodyChanged": true } })).meeting.unwrap();
+        assert_eq!((m.kind, m.start, m.location.as_str(), m.all_day), (MeetingKind::Update, at("2027-01-07T18:00:00Z"), "Sala 3", false));
+        // the end it doesn't name stayed as it is
+        assert_eq!(m.before, Some((at("2027-01-06T17:00:00Z"), at("2027-01-07T19:00:00Z"))));
+        assert_eq!((m.before_location.as_deref(), m.text_changed), (Some("Sala 1"), true));
+        // no place before; a "change" to the same hour is none
+        let m = item("Request", json!({ "MeetingRequestType": "InformationalUpdate", "ChangeHighlights": { "HasStartTimeChanged": true, "Start": "2027-01-07T18:00:00Z", "HasLocationChanged": true } })).meeting.unwrap();
+        assert_eq!((m.before, m.before_location.as_deref()), (None, Some("")));
+        let m = item("Request", json!({ "MeetingRequestType": "NewMeetingRequest", "CalendarItemType": "RecurringMaster", "IsOutOfDate": true })).meeting.unwrap();
+        assert_eq!((m.kind, m.series, m.occurrence, m.outdated), (MeetingKind::Invite, true, false, true));
+        let m = item("Canceled", json!({ "RecurrenceId": "2027-01-07T18:00:00Z" })).meeting.unwrap();
+        assert_eq!((m.kind, m.occurrence), (MeetingKind::Cancelled, true));
+        for (class, kind) in [("Resp.Pos", MeetingKind::Accepted), ("Resp.Tent", MeetingKind::Tentative), ("Resp.Neg", MeetingKind::Declined)] {
+            assert_eq!(item(class, json!({})).meeting.unwrap().kind, kind);
+        }
+        let m = item("Resp.Tent", json!({ "ProposedStart": "2027-01-08T18:00:00Z", "ProposedEnd": "2027-01-08T19:00:00Z" })).meeting.unwrap();
+        assert_eq!(m.proposed, Some((at("2027-01-08T18:00:00Z"), at("2027-01-08T19:00:00Z"))));
+        // an ordinary message, or one without its times: no card
+        assert_eq!(item("Request", json!({ "ItemClass": "IPM.Note" })).meeting, None);
+        assert_eq!(item("Request", json!({ "Start": null })).meeting, None);
+    }
+
+    #[test]
+    fn a_whole_day_meeting_keeps_its_dates() {
+        use chrono::{Local, TimeZone};
+        let midnight = |d: u32| Local.with_ymd_and_hms(2027, 1, d, 0, 0, 0).unwrap().with_timezone(&Utc);
+        assert_eq!(whole_days(midnight(7), midnight(9), false), Some((midnight(7), midnight(9))));
+        assert_eq!(whole_days(midnight(7), midnight(7) + chrono::Duration::hours(1), false), None);
+        assert_eq!(whole_days(midnight(7) + chrono::Duration::hours(1), midnight(8) + chrono::Duration::hours(1), false), None);
+        // said to be one, in UTC: the same dates here
+        let utc = |d: u32| Utc.with_ymd_and_hms(2027, 1, d, 0, 0, 0).unwrap();
+        assert_eq!(whole_days(utc(7), utc(8), true), Some((midnight(7), midnight(8))));
+    }
+
+    #[test]
+    fn an_update_without_its_changes_is_compared_to_the_one_before() {
+        let at = |h: i64| DateTime::from_timestamp(1_800_000_000 + h * 3600, 0).unwrap();
+        let of = |kind, uid: &str, h: i64, place: &str| {
+            let meeting = Meeting { kind, start: at(h), end: at(h + 1), location: place.into(), uid: uid.into(), ..Meeting::default() };
+            Mail { meeting: Some(meeting), ..mail("1", "a", "ana@c.com", "Refino", h) }
+        };
+        let mut got = vec![
+            of(MeetingKind::Invite, "u1", 1, "Sala 1"),
+            of(MeetingKind::Invite, "u2", 5, "Sala 9"),
+            of(MeetingKind::Accepted, "u1", 7, "Sala 7"),
+            of(MeetingKind::Update, "u1", 2, "Sala 1"),
+            of(MeetingKind::Update, "u3", 3, "Sala 3"),
+        ];
+        with_changes(&mut got);
+        let m = got[3].meeting.as_ref().unwrap();
+        assert_eq!((m.before, m.before_location.as_deref()), (Some((at(1), at(2))), None));
+        assert_eq!(got[4].meeting.as_ref().unwrap().before, None);
+        // Outlook said what changed (the text alone): nothing is added
+        let mut got = vec![of(MeetingKind::Invite, "u1", 1, "Sala 1"), of(MeetingKind::Update, "u1", 2, "Sala 1")];
+        got[1].meeting.as_mut().unwrap().text_changed = true;
+        with_changes(&mut got);
+        assert_eq!(got[1].meeting.as_ref().unwrap().before, None);
     }
 
     #[test]

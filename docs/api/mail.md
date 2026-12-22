@@ -172,6 +172,25 @@ mailbox (sent threads: every quoted message matched one held, none missed)
 and on a test mail with two Gmail quotes. Answers to invitations
 ("Aceito: …") have no body: a line in the thread, not a bubble.
 
+## Meetings' e-mails
+
+An `ItemClass` of `IPM.Schedule.Meeting.*` (`Request`, `Canceled`,
+`Resp.Pos`, `Resp.Tent`, `Resp.Neg`) is a meeting's e-mail. The thread's
+`GetConversationItems` asks for its meeting too (checked on the real
+mailbox, shapes only, 2026-12-22):
+
+- `Start`, `End`, `Location.DisplayName`, `UID`; `RecurrenceId` on one
+  meeting of a series, `CalendarItemType: RecurringMaster` on the series;
+- `MeetingRequestType`: `NewMeetingRequest`, `FullUpdate`,
+  `InformationalUpdate`;
+- `ChangeHighlights`: `HasStartTimeChanged`, `HasEndTimeChanged`,
+  `HasLocationChanged`, `HasBodyChanged`, with `Start`, `End` and `Location`
+  **as they were before**, only those that changed;
+- `IsOutOfDate`: a later e-mail took its place;
+- `IsAllDayEvent` never came: whole days are told by their midnights;
+- `ProposedStart` and `ProposedEnd` (an answer's own time) are asked for,
+  but no answer in the mailbox had them: not seen yet.
+
 ## Answering and forwarding
 
 `CreateItem` with a `ReplyAllToItem` (or `ReplyToItem`, `ForwardItem`):

@@ -696,6 +696,52 @@ function closeMail() {
   markMailRows();
 }
 
+// a meeting's days and hours: "Thu, Jan 7 · 3:00 PM – 4:00 PM"; whole days
+// without hours (their end is the midnight after the last)
+function meetingWhen(from, to, allDay) {
+  const a = new Date(from), b = new Date(allDay ? to - 1 : to);
+  const day = (d) => dateText(d, { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  if (allDay) return (sameDay(a, b) ? day(a) : `${day(a)} – ${day(b)}`) + " · " + t("All day");
+  return sameDay(a, b) ? `${day(a)} · ${hm(from)} – ${hm(to)}` : `${day(a)}, ${hm(from)} – ${day(b)}, ${hm(to)}`;
+}
+
+// midnight to midnight here
+const wholeDays = ([from, to]) => to > from && [from, to].every((ms) => new Date(ms).getHours() + new Date(ms).getMinutes() === 0);
+
+// a meeting's e-mail, atop its words: what it is, when, where, and what
+// it changed (the old value beside the new)
+function meetingCard(m) {
+  const x = m.meeting;
+  const who = m.sender || m.email;
+  const answers = m.mine
+    ? { accepted: t("You accepted the meeting"), tentative: t("You may attend the meeting"), declined: t("You declined the meeting") }
+    : { accepted: t("{0} accepted the meeting", [who]), tentative: t("{0} may attend the meeting", [who]), declined: t("{0} declined the meeting", [who]) };
+  const card = el("div", "meet-card " + x.kind + (x.outdated ? " outdated" : ""));
+  const head = el("div", "meet-kind");
+  head.append(icon("calendar-blank"), el("span", null, answers[x.kind] || { update: t("Meeting updated"), cancelled: t("Meeting cancelled") }[x.kind] || t("Meeting invitation")));
+  if (x.outdated) {
+    const old = el("span", "meet-old", t("Out of date"));
+    old.title = t("A later e-mail changed or cancelled this meeting");
+    head.appendChild(old);
+  }
+  card.append(head, el("div", "meet-title", m.subject));
+  const line = (cls, name, text, was) => {
+    const row = el("div", "meet-line " + cls);
+    const what = el("div");
+    what.appendChild(el("div", "meet-now", text));
+    if (was != null) what.appendChild(el("div", "meet-was", t("Before: {0}", [was])));
+    row.append(icon(name), what);
+    card.appendChild(row);
+  };
+  const long = x.all_day ? "" : ` (${span(x.end_ms - x.start_ms)})`;
+  line("when" + (x.before ? " changed" : ""), "clock", meetingWhen(x.start_ms, x.end_ms, x.all_day) + long, x.before ? meetingWhen(...x.before, wholeDays(x.before)) : null);
+  if (x.proposed) line("changed", "clock", t("Proposes: {0}", [meetingWhen(...x.proposed, wholeDays(x.proposed))]));
+  if (x.location || x.before_location) line(x.before_location != null ? "changed" : "", "map-pin", x.location || t("No place"), x.before_location != null ? x.before_location || t("No place") : null);
+  if (x.series || x.occurrence) line("", "arrows-clockwise", x.series ? t("Recurring series; the first is on this date") : t("One meeting of a series"));
+  if (x.text_changed) line("", "note-pencil", t("The description changed"));
+  return card;
+}
+
 function drawThread(got) {
   const frag = document.createDocumentFragment();
   let people = null, last = null, day = null;
@@ -718,7 +764,8 @@ function drawThread(got) {
       people = now;
     }
     // nothing written (an answer to an invitation: "Aceito: Daily"): a line
-    if (!/<img|\S/.test((m.html || "").replace(/<(?!img)[^>]*>|&nbsp;/g, ""))) {
+    const empty = !/<img|\S/.test((m.html || "").replace(/<(?!img)[^>]*>|&nbsp;/g, ""));
+    if (empty && !m.meeting) {
       frag.appendChild(mailLine(`${m.sender} · ${m.subject}`, "calendar-blank"));
       continue;
     }
@@ -749,6 +796,11 @@ function drawThread(got) {
     if (m.designed) {
       row.querySelector(".bubble")?.classList.add("paper");
       if (document.documentElement.dataset.theme === "dark") requestAnimationFrame(() => darkMail(row.querySelector(".body")));
+    }
+    if (m.meeting) {
+      const body = row.querySelector(".body");
+      body.before(meetingCard(m));
+      body.hidden = empty;
     }
     // only in another's history (from before you were in it, or sent elsewhere)
     if (m.quoted) {

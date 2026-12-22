@@ -144,6 +144,20 @@ MOCK = """
       ];
       case "mail_thread": {
         const n = Date.now();
+        // a meeting: the invitation, an answer, two updates, the cancellation
+        if (a.conversation === "meet") {
+          const at = (d, h) => new Date(2027, 0, d, h).getTime(), addr = [{ name: "Mia Prado", email: "mia@example.com" }];
+          const one = (id, ago, html, meeting, kw = {}) => Object.assign({ id, mine: false, sender: "Bia Rocha", email: "bia@example.com", ms: n - ago * 3600e3, subject: "Refino semanal", html, to: ["Mia Prado"], cc: [], to_addr: addr, cc_addr: [], attachments: false, read: true, conversation: "meet",
+            meeting: Object.assign({ kind: "update", start_ms: at(7, 15), end_ms: at(7, 16), all_day: false, location: "Sala 3", series: false, occurrence: false, outdated: false, before: null, before_location: null, text_changed: false, proposed: null }, meeting) }, kw);
+          return [
+            one("i1", 9, "<p>Vamos rever o backlog de janeiro.</p>", { kind: "invite", start_ms: at(6, 14), end_ms: at(6, 15), location: "Sala 1", outdated: true }),
+            one("i2", 8, "", { kind: "tentative", start_ms: at(6, 14), end_ms: at(6, 15), location: "Sala 1", proposed: [at(7, 15), at(7, 16)] }, { sender: "Caio Lima", email: "caio@example.com" }),
+            one("i3", 7, "<p>Vamos rever o backlog de janeiro.</p>", { before: [at(6, 14), at(6, 15)], before_location: "Sala 1", occurrence: true }),
+            one("i4", 6, "", { kind: "accepted" }, { mine: true, sender: "Mia Prado", email: "mia@example.com" }),
+            one("i5", 5, "<p>Agora o dia todo, com a pauta anexa.</p>", { start_ms: at(7, 0), end_ms: at(9, 0), all_day: true, before: [at(7, 15), at(7, 16)], location: "", before_location: "Sala 3", text_changed: true }),
+            one("i6", 1, "<p>Fica para fevereiro.</p>", { kind: "cancelled", series: true }),
+          ];
+        }
         // a newsletter, laid out by its sender (shown on paper)
         if (a.conversation === "c4") return [{ id: "nl1", mine: false, designed: true, important: true, label: "USO INTERNO", sender: "Boletim Lume", email: "boletim@example.com", ms: n - 26 * 3600e3, subject: "Novidades de dezembro", to: ["Mia Prado"], cc: [], to_addr: [], cc_addr: [], attachments: false, read: true,
           html: '<div style="display:none;max-height:0;overflow:hidden">As melhores dicas para fechar o ano</div><table width="100%" bgcolor="#f0eee6" cellpadding="0" cellspacing="0"><tbody><tr><td align="center" style="padding:24px"><table width="560" bgcolor="#ffffff" cellpadding="0" cellspacing="0" style="border-radius:8px"><tbody><tr><td align="center" style="padding:24px 24px 8px"><span style="font-size:28px;font-weight:bold;color:#5b5fc7">Lume</span><span style="display:none">Lume (tema escuro)</span></td></tr><tr><td style="padding:8px 32px;color:#333;font-size:15px;line-height:22px"><h2 style="margin:0 0 8px;color:#111">Feche o ano com calma</h2>Três dicas para dezembro: revise as metas, celebre o time e tire uns dias de folga.<ul><li>Revise as metas</li><li>Celebre o time</li></ul></td></tr><tr><td align="center" style="padding:16px"><a href="https://example.com" style="background-color:#5b5fc7;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none">Ler mais</a></td></tr><tr><td align="center" style="padding:16px;color:#888;font-size:12px">© 2026 Lume</td></tr></tbody></table></td></tr></tbody></table>' }];
@@ -498,6 +512,16 @@ SCENES = {
   { const h = document.querySelector('[data-sec="mail:F-inbox"]'); if (h.classList.contains('shut')) h.click(); }
   await new Promise((r) => setTimeout(r, 300));
   document.querySelector("#chats .chat.mail").click();
+  await new Promise((r) => setTimeout(r, 300));
+  return true;
+})()
+""",
+    # a meeting's e-mails: when it is and what each one changed
+    "mail-meeting": """
+(async () => {
+  closeMention();
+  await new Promise((r) => setTimeout(r, 1800));
+  await openThread({ conversation: "meet", subject: "Refino semanal", people: ["Bia Rocha"], emails: ["bia@example.com"], ms: Date.now(), count: 6, unread: 0, categories: [] }, "F-inbox");
   await new Promise((r) => setTimeout(r, 300));
   return true;
 })()
