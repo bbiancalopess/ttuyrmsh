@@ -66,13 +66,76 @@ fn shown(all: Vec<mail::Folder>) -> Vec<(mail::Folder, String)> {
     out
 }
 
+/// "Thu 07/01/2027 15:00–16:00"; whole days without hours (their end is
+/// the midnight after the last).
+fn meeting_when((from, to): mail::Span) -> String {
+    let (a, b) = (from.with_timezone(&chrono::Local), to.with_timezone(&chrono::Local));
+    let day = |d: chrono::NaiveDate| d.format("%a %d/%m/%Y").to_string();
+    if mail::whole_days(from, to, false).is_some() {
+        let (first, last) = (a.date_naive(), b.date_naive().pred_opt().unwrap_or(b.date_naive()));
+        return if first == last { format!("{}, all day", day(first)) } else { format!("{} – {}, all day", day(first), day(last)) };
+    }
+    if a.date_naive() == b.date_naive() {
+        format!("{} {}–{}", day(a.date_naive()), a.format("%H:%M"), b.format("%H:%M"))
+    } else {
+        format!("{} {} – {} {}", day(a.date_naive()), a.format("%H:%M"), day(b.date_naive()), b.format("%H:%M"))
+    }
+}
+
+/// A meeting's e-mail, atop its words, as the GUI's card: what it is,
+/// when, where, and what it changed.
+fn meeting_lines(m: &Mail, x: &mail::Meeting, mine: bool) -> String {
+    use mail::MeetingKind as K;
+    let who = if mine { "You" } else { m.from.name.as_str() };
+    let what = match x.kind {
+        K::Invite => "Meeting invitation".to_string(),
+        K::Update => "Meeting updated".to_string(),
+        K::Cancelled => "Meeting cancelled".to_string(),
+        K::Accepted => format!("{who} accepted the meeting"),
+        K::Tentative => format!("{who} may attend the meeting"),
+        K::Declined => format!("{who} declined the meeting"),
+    };
+    let esc = |t: &str| html::escape(t).to_string();
+    let place = |l: &str| if l.is_empty() { "no place".to_string() } else { esc(l) };
+    let when = meeting_when((x.start, x.end));
+    let mut lines = vec![
+        format!("📅 <i>{}{}</i>", esc(&what), if x.outdated { " (out of date)" } else { "" }),
+        format!("<b>{}</b>", esc(&m.subject)),
+        if x.kind == K::Cancelled { format!("<s>{when}</s>") } else { format!("<b>{when}</b>") },
+    ];
+    if let Some(b) = x.before {
+        lines.push(format!("<i>before: {}</i>", meeting_when(b)));
+    }
+    if let Some(p) = x.proposed {
+        lines.push(format!("proposes: <b>{}</b>", meeting_when(p)));
+    }
+    if !x.location.is_empty() || x.before_location.is_some() {
+        lines.push(format!("at {}", place(&x.location)));
+    }
+    if let Some(b) = &x.before_location {
+        lines.push(format!("<i>before: {}</i>", place(b)));
+    }
+    if x.series {
+        lines.push("recurring series; the first is on this date".into());
+    } else if x.occurrence {
+        lines.push("one meeting of a series".into());
+    }
+    if x.text_changed {
+        lines.push("the description changed".into());
+    }
+    format!("<p>{}</p>", lines.join("<br>"))
+}
+
 /// A message as a chat line, for the bubbles: yours as yours.
 fn as_message(m: &Mail, me_mri: &str, me_mail: &str) -> Message {
     let mine = !m.from.email.is_empty() && m.from.email.eq_ignore_ascii_case(me_mail);
     let who = if mine { me_mri.to_string() } else { format!("mail:{}", m.from.email) };
     let ms = m.received.timestamp_millis();
     let quoted = if m.id.contains("#q") { "<p><i>(from the history)</i></p>" } else { "" };
-    let html = if m.html.trim().is_empty() { format!("<p><i>{}</i></p>", html::escape(&m.subject)) } else { format!("{quoted}{}", m.html) };
+    let html = if let Some(x) = &m.meeting {
+        let words = if html::to_plain(&m.html).trim().is_empty() { "" } else { m.html.as_str() };
+        format!("{}{words}", meeting_lines(m, x, mine))
+    } else if m.html.trim().is_empty() { format!("<p><i>{}</i></p>", html::escape(&m.subject)) } else { format!("{quoted}{}", m.html) };
     Message {
         id: Some(ms.to_string()),
         messagetype: Some("RichText/Html".into()),
@@ -394,5 +457,30 @@ mod tests {
         ]);
         let names: Vec<&str> = got.iter().map(|(_, n)| n.as_str()).collect();
         assert_eq!(names, ["Erros", "Lixo Eletrônico", "Projetos", "E-mails"]);
+    }
+
+    #[test]
+    fn a_meeting_mail_says_when_and_what_changed() {
+        use chrono::TimeZone;
+        let at = |d: u32, h: u32| chrono::Local.with_ymd_and_hms(2027, 1, d, h, 0, 0).unwrap().with_timezone(&chrono::Utc);
+        let mut x = mail::Meeting::default();
+        x.kind = mail::MeetingKind::Update;
+        (x.start, x.end, x.location) = (at(7, 15), at(7, 16), "Sala <3>".into());
+        (x.before, x.before_location) = (Some((at(6, 14), at(6, 15))), Some(String::new()));
+        let mut m = Mail { subject: "Refino".into(), html: "<p>Pauta</p>".into(), meeting: Some(x), ..Mail::default() };
+        m.from = mail::Address { name: "Bia".into(), email: "bia@example.com".into() };
+        let text = |m: &Mail| html::to_plain(as_message(m, "8:me", "mia@example.com").content.as_deref().unwrap());
+        let got = text(&m);
+        for want in ["Meeting updated", "Refino", "Thu 07/01/2027 15:00–16:00", "before: Wed 06/01/2027 14:00–15:00", "at Sala <3>", "before: no place", "Pauta"] {
+            assert!(got.contains(want), "{want} in {got}");
+        }
+        // an answer without words is its lines alone; whole days, their own dates
+        m.html = "<div>&nbsp;</div>".into();
+        let x = m.meeting.as_mut().unwrap();
+        (x.kind, x.before, x.before_location) = (mail::MeetingKind::Accepted, None, None);
+        (x.start, x.end) = (at(7, 0), at(9, 0));
+        let got = text(&m);
+        assert!(got.contains("Bia accepted the meeting") && got.contains("Thu 07/01/2027 – Fri 08/01/2027, all day"), "{got}");
+        assert!(!got.contains("before"));
     }
 }

@@ -1641,6 +1641,23 @@ button.pc-org:hover { background: var(--hover); }
 .meta .mail-tag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; line-height: 18px; color: var(--fg2); text-transform: none; }
 .meta .mail-tag .ico { width: 12px; height: 12px; }
 .meta .mail-tag.important { color: #e5484d; border-color: color-mix(in srgb, #e5484d 50%, transparent); }
+/* a meeting's e-mail: when, where and what changed, atop its words */
+.meet-card { display: flex; flex-direction: column; gap: 4px; min-width: 260px; max-width: 480px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 6px; background: var(--card); color: var(--fg); line-height: 1.43; }
+.meet-card:has(+ .body:not([hidden])) { margin-bottom: 8px; }
+.meet-card .ico { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--fg2); }
+.meet-kind { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--fg2); }
+.meet-kind .ico { margin-top: 0; }
+.meet-old { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; white-space: nowrap; }
+.meet-title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.meet-line { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.meet-line.when .meet-now, .meet-line.changed .meet-now { font-weight: 600; }
+.meet-was { font-size: 12px; color: var(--fg2); }
+.meet-card.cancelled, .meet-card.declined { border-left-color: var(--red); }
+.meet-card.accepted { border-left-color: var(--green); }
+.meet-card.cancelled .meet-kind { color: var(--red); }
+.meet-card.cancelled .when .meet-now { text-decoration: line-through; font-weight: 400; }
+.meet-card.outdated { border-left-color: var(--line); }
+.meet-card.outdated .meet-now { color: var(--fg2); font-weight: 400; }
 
 /* an e-mail's people: sections, each person's address under their name */
 .mail-people { max-height: min(70vh, 560px); overflow-y: auto; width: 280px; }

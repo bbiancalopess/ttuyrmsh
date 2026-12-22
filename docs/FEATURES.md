@@ -71,6 +71,7 @@ server (`ttuyrmsh mcp`, Teams for Claude Code and other agents). The CLI
 | Agenda, the meeting on now, Join                | ✅ | ✅ | ✅ | ✅ `agenda` |
 | "Meeting started" bar, Join                     | ✅ | — | ✅ | — |
 | Answer invitations, new Teams meeting           | ✅ | ✅ | ✅ | — |
+| A meeting's e-mail: when it is and what changed | — Outlook | ✅ | ✅ | — |
 | Call history                                    | ✅ | ✅ | ✅ | — |
 | Calls and meetings (audio, video, screen)       | ✅ | 🌐 | 🌐 | 🌐 |
 | Desktop notifications (messages, calls, meetings) | ✅ | ✅ | ✅ | — |

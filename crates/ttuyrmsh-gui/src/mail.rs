@@ -258,6 +258,48 @@ pub struct MailRow {
     link: String,
     /// for Outlook's "Ignore conversation"
     conversation: String,
+    /// a meeting's e-mail: when it is and what changed
+    meeting: Option<MeetingRow>,
+}
+
+/// The meeting of an e-mail, for its card. Times are in ms; whole days
+/// start and end at midnight here.
+#[derive(Serialize)]
+pub struct MeetingRow {
+    /// invite, update, cancelled, accepted, tentative or declined
+    kind: &'static str,
+    start_ms: i64,
+    end_ms: i64,
+    all_day: bool,
+    location: String,
+    series: bool,
+    occurrence: bool,
+    outdated: bool,
+    /// what it was, only if this e-mail changed it
+    before: Option<(i64, i64)>,
+    before_location: Option<String>,
+    text_changed: bool,
+    proposed: Option<(i64, i64)>,
+}
+
+impl From<&mail::Meeting> for MeetingRow {
+    fn from(m: &mail::Meeting) -> MeetingRow {
+        let ms = |(a, b): mail::Span| (a.timestamp_millis(), b.timestamp_millis());
+        MeetingRow {
+            kind: m.kind.as_str(),
+            start_ms: m.start.timestamp_millis(),
+            end_ms: m.end.timestamp_millis(),
+            all_day: m.all_day,
+            location: m.location.clone(),
+            series: m.series,
+            occurrence: m.occurrence,
+            outdated: m.outdated,
+            before: m.before.map(ms),
+            before_location: m.before_location.clone(),
+            text_changed: m.text_changed,
+            proposed: m.proposed.map(ms),
+        }
+    }
 }
 
 /// A file sent with a message, as the page draws a chat's.
@@ -577,6 +619,7 @@ pub async fn mail_thread(h: AppHandle, conversation: String) -> Result<Vec<MailR
                 cc_addr: m.cc.iter().map(Person::from).collect(),
                 bcc_addr: m.bcc.iter().map(Person::from).collect(),
                 files: file_rows(&m),
+                meeting: m.meeting.as_ref().map(MeetingRow::from),
                 flagged: m.flagged,
                 reminder_ms: m.reminder.map(|t| t.timestamp_millis()),
                 reactions: m
