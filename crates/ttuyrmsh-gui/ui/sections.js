@@ -11,25 +11,8 @@
 // Icon, color and the e-mail's and lists' "show" are kept only here (the
 // own table); a Teams section's name, show and order go to Teams.
 
-// a section's color, as its icon: key → "#rrggbb" (stored as "color:<key>")
-const SEC_COLORS = ["", "#c4314b", "#e97548", "#c19c00", "#13a10e", "#038387", "#0f6cbd", "#7f85f5", "#b146c2", "#8a8886"];
-const secColor = (key) => icons["color:" + key] || "";
-// e-mail's and lists' "show": key → "unread" | "open" (localStorage, as their open state)
-const secView = JSON.parse(localStorage.getItem("sectionView") || "{}");
-function setSecView(key, v) {
-  if (v) secView[key] = v;
-  else delete secView[key];
-  localStorage.setItem("sectionView", JSON.stringify(secView));
-}
-
-// a section head's color: its icon and name take it
-function tintHead(head, key) {
-  const c = secColor(key);
-  if (c) {
-    head.style.setProperty("--sec-color", c);
-    head.classList.add("tinted");
-  }
-}
+// (the colors, the "show" and tintHead are in app.js: the list is drawn
+// before this file runs)
 
 // what: {kind: "chat", sec} | {kind: "mail", folder, name} | {kind: "work", source, list?}
 async function sectionDialog(what) {
