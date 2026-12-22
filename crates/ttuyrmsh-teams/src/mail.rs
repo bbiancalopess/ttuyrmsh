@@ -990,6 +990,9 @@ pub async fn act(http: &Client, token: &str, ids: &[String], what: &Act) -> Resu
                 "ConflictResolution": "AlwaysOverwrite",
                 "MessageDisposition": "SaveOnly",
                 "SuppressReadReceipts": true,
+                // a meeting's invitation or answer: changed here only, never
+                // sent again (else ErrorSentMeetingRequestUpdate)
+                "SendMeetingInvitationsOrCancellations": "SendToNone",
             })
         };
         let move_to = |to: &str| json!({ "__type": "MoveItemRequest:#Exchange", "ItemIds": items, "ToFolderId": owa::target(to), "ReturnNewItemIds": false });
