@@ -321,6 +321,7 @@ function toggleSec(key, byDefault) {
   secOpen[key] = !isOpenSec(key, byDefault);
   localStorage.setItem("sectionOpen", JSON.stringify(secOpen));
   if (key.startsWith("work:") && typeof drawWork === "function") return drawWork();
+  if (key.startsWith("mail:") && typeof drawMail === "function") return drawMail();
   drawChats();
 }
 const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -420,6 +421,7 @@ function sectionLists() {
 
 let listed = !LIVE; // the first start's list came (or none will)
 function drawChats() {
+  if (typeof drawMail === "function") drawMail();
   if (typeof quickRows === "function" && $("row-agents")) {
     quickRows();
     drawAgents();
@@ -442,24 +444,17 @@ function drawChats() {
   ul.classList.remove("secs");
   if (f || chip) {
     for (const c of chats) if (keeps(c, f)) frag.appendChild(chatRow(c));
-    // e-mail too, after a line (not for "Chats" or "Meetings")
-    const mails = typeof mailMatches === "function" && (!chip || chip === "unread") ? mailMatches(f, chip === "unread") : [];
-    if (mails.length && frag.childNodes.length) frag.appendChild(el("li", "sec-line"));
-    frag.append(...mails);
     if (!frag.childNodes.length) frag.appendChild(el("li", "nothing", f || chip ? t("No chats match") : t("No chats yet")));
     ul.replaceChildren(frag);
     fillRows(ul);
     return;
   }
-  // Teams' sections, a line, Outlook's: each in your order
-  const chatItems = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
-  const mailItems = typeof mailSections === "function" ? inOrder(mailSections().map((m) => ({ key: m.key, mail: m }))) : [];
-  // (your Jira and GitHub lists are at the calendar's foot: work.js)
-  const ordered = [...chatItems, ...mailItems];
+  // Teams' sections, in your order (Outlook's have their own block under
+  // it: mail.js; your Jira and GitHub lists, the calendar's foot: work.js)
+  const ordered = inOrder(sectionLists().map((x) => ({ key: x.sec.id, chat: x })));
   ul.classList.add("secs");
   for (const it of ordered) {
     const isOpen = isOpenSec(it.key, it.chat ? true : it.mail.inbox);
-    if (it === mailItems[0] && chatItems.length) frag.appendChild(el("li", "sec-line"));
     const head = it.chat ? chatSecHead(it.chat.sec, it.chat.list, !isOpen) : it.mail.head(isOpen);
     frag.appendChild(head);
     if (!isOpen) continue;
@@ -539,11 +534,14 @@ if (LIVE) invoke("section_order").then((ids) => {
 
 // -- a section dragged by its header to another place in the list
 let secDrag = null; // {head, y0, on, swallow}
-$("chats").addEventListener("pointerdown", (e) => {
-  const head = e.button === 0 && e.target.closest("#chats.secs > .sec");
-  if (!head || e.target.closest(".more")) return;
-  secDrag = { head, y0: e.clientY, on: false };
-});
+// the blocks whose sections can be put in another order
+const SEC_LISTS = ["chats", "mail-list", "work-list"];
+for (const id of SEC_LISTS)
+  $(id).addEventListener("pointerdown", (e) => {
+    const head = e.button === 0 && e.target.closest(".secs > .sec");
+    if (!head || head.parentElement !== $(id) || e.target.closest(".more")) return;
+    secDrag = { head, y0: e.clientY, on: false };
+  });
 document.addEventListener("pointermove", (e) => {
   if (!secDrag) return;
   if (!secDrag.on) {
@@ -554,7 +552,7 @@ document.addEventListener("pointermove", (e) => {
   }
   // among its own kind: Teams' or Outlook's
   const mine = secGroup(secDrag.head.dataset.sec);
-  const heads = [...$("chats").querySelectorAll(":scope > .sec")].filter((h) => secGroup(h.dataset.sec) === mine);
+  const heads = [...secDrag.head.parentElement.querySelectorAll(":scope > .sec")].filter((h) => secGroup(h.dataset.sec) === mine);
   for (const h of heads) h.classList.remove("drop-above", "drop-below");
   const under = heads.find((h) => e.clientY < h.getBoundingClientRect().bottom) || heads[heads.length - 1];
   if (under && under !== secDrag.head) under.classList.add(e.clientY < under.getBoundingClientRect().top + under.offsetHeight / 2 ? "drop-above" : "drop-below");
@@ -566,7 +564,7 @@ document.addEventListener("pointerup", () => {
   secDrag = null;
   if (!on) return;
   document.body.classList.remove("sorting");
-  const heads = [...$("chats").querySelectorAll(":scope > .sec")];
+  const heads = [...head.parentElement.querySelectorAll(":scope > .sec")];
   const below = under && under.classList.contains("drop-below");
   if (under && secGroup(under.dataset.sec) !== secGroup(head.dataset.sec)) return heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
   heads.forEach((h) => h.classList.remove("drop-above", "drop-below", "lifted"));
@@ -575,7 +573,9 @@ document.addEventListener("pointerup", () => {
   if (!under || under === head) return;
   const keys = heads.map((h) => h.dataset.sec).filter((k) => k !== head.dataset.sec);
   keys.splice(keys.indexOf(under.dataset.sec) + (below ? 1 : 0), 0, head.dataset.sec);
-  saveOrder(keys);
+  // the other blocks' order stays
+  const here = new Set(keys);
+  saveOrder([...secOrder.filter((k) => !here.has(k)), ...keys]);
 });
 $("chats").addEventListener("scroll", () => ($("chats").classList.contains("secs") ? listScrolled() : fillRows($("chats"))), { passive: true });
 window.addEventListener("resize", () => ($("chats").classList.contains("secs") ? listScrolled() : fillRows($("chats"))));
@@ -728,13 +728,23 @@ $("filter-btn").addEventListener("click", () => {
   else $("filter").focus();
   drawChats();
 });
-for (const b of document.querySelectorAll("#chips button")) {
-  b.addEventListener("click", () => {
-    chip = chip === b.dataset.f ? null : b.dataset.f;
-    for (const o of document.querySelectorAll("#chips button")) o.classList.toggle("on", o.dataset.f === chip);
-    drawChats();
-  });
+function setChip(f) {
+  chip = chip === f ? null : f;
+  for (const o of document.querySelectorAll("#chips button")) o.classList.toggle("on", o.dataset.f === chip);
+  $("chat-funnel").classList.toggle("on", !!chip);
+  drawChats();
 }
+for (const b of document.querySelectorAll("#chips button")) b.addEventListener("click", () => setChip(b.dataset.f));
+
+// a block's filter menu (its funnel): what is on, checked
+function filterMenu(choices, anchor) {
+  showMenu(choices.map((c) => (c === "-" ? c : { icon: c.on ? "check" : el("span", "ico"), label: c.label, act: c.act })), anchor);
+}
+$("chat-funnel").addEventListener("click", (e) => filterMenu([
+  { label: t("Unread"), on: chip === "unread", act: () => setChip("unread") },
+  { label: t("Chats"), on: chip === "chats", act: () => setChip("chats") },
+  { label: t("Meeting chats"), on: chip === "meetings", act: () => setChip("meetings") },
+], e.currentTarget));
 
 // ---- icons of your own, for sections and groups --------------------------------
 // Teams has an emoji for a section and a picture for a group; here, icons as

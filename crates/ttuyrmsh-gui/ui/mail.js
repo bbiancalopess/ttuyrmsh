@@ -1,4 +1,4 @@
-// E-mail in the chat list, as the chats' sections are: each of your mail
+// E-mail in its own block under the chats, in sections as theirs: each of your mail
 // folders is a section by its own name (no emoji, as the chats' sections
 // show none), and the rest of the inbox is "E-mails", as the chats in no
 // section are "Chats". Not Sent, Drafts, Deleted or Scheduled (your
@@ -216,16 +216,140 @@ async function mailDo(r, folder, act, to) {
   }
 }
 
-$("chats").addEventListener("contextmenu", (e) => {
-  const li = e.target.closest(".chat.mail");
-  if (!li) return;
-  e.preventDefault();
-  mailMenu(li, { x: e.clientX, y: e.clientY });
+// ---- the block: its sections, or what the filter keeps -------------------
+const mailView = { words: "", unread: false, flagged: false, files: false };
+const mailFiltered = () => !!(mailView.words || mailView.unread || mailView.flagged || mailView.files);
+
+function drawMail() {
+  const on = LIVE && featureOn("mail");
+  $("mail-pane").hidden = !on;
+  if (!on) return $("mail-list").replaceChildren();
+  $("mail-funnel").classList.toggle("on", mailView.unread || mailView.flagged || mailView.files);
+  const ul = $("mail-list");
+  const kept = ul.scrollTop;
+  const frag = document.createDocumentFragment();
+  if (!mailbox.folders) frag.appendChild(el("li", "nothing", mailbox.errors.get("folders") ? t("Could not read this folder: {0}", [mailbox.errors.get("folders")]) : t("Loading…")));
+  else if (mailFiltered()) {
+    const rows = mailFound();
+    if (rows.length) frag.append(...rows);
+    else frag.appendChild(el("li", "nothing", t("Nothing here")));
+  } else {
+    for (const it of inOrder(mailSections().map((m) => ({ key: m.key, m })))) {
+      const open = isOpenSec(it.key, it.m.inbox);
+      frag.appendChild(it.m.head(open));
+      if (!open) continue;
+      const body = el("li", "secbody");
+      body.dataset.sec = it.key;
+      const rows = el("ul", "rows");
+      rows.setAttribute("role", "group");
+      it.m.rows(rows);
+      body.appendChild(rows);
+      frag.appendChild(body);
+    }
+  }
+  ul.replaceChildren(frag);
+  ul.scrollTop = kept;
+}
+
+// the threads read so far that the filter keeps, newest first; for
+// "Unread", folders with unread mail are read now
+function mailFound() {
+  const f = fold(mailView.words.trim());
+  const shown = new Set(mailSections().map((m) => m.key.slice(5)));
+  if (mailView.unread) for (const x of mailbox.folders) if (shown.has(x.id) && x.unread && !mailbox.threads.has(x.id)) loadThreads(x.id);
+  const out = [];
+  for (const [folder, rows] of mailbox.threads) {
+    if (!shown.has(folder) || !Array.isArray(rows)) continue;
+    for (const r of rows) {
+      if ((mailView.unread && !r.unread) || (mailView.flagged && !r.flagged) || (mailView.files && !r.attachments)) continue;
+      if (f && !(fold(r.subject).includes(f) || r.people.some((p) => fold(p).includes(f)))) continue;
+      out.push([r, folder]);
+    }
+  }
+  out.sort((a, b) => b[0].ms - a[0].ms);
+  return out.map(([r, folder]) => mailRow(r, folder));
+}
+
+$("mail-list").addEventListener("click", (e) => {
+  chatClick(e);
+  const sec = e.target.closest(".sec");
+  if (!sec) return;
+  const more = e.target.closest(".more");
+  if (more) return mailSectionMenu(sec.dataset.sec, more);
+  const m = mailSections().find((x) => x.key === sec.dataset.sec);
+  toggleSec(sec.dataset.sec, m ? !!m.inbox : true);
 });
+$("mail-list").addEventListener("contextmenu", (e) => {
+  const li = e.target.closest(".chat.mail");
+  const sec = e.target.closest(".sec");
+  if (!li && !sec) return;
+  e.preventDefault();
+  if (li) mailMenu(li, { x: e.clientX, y: e.clientY });
+  else mailSectionMenu(sec.dataset.sec, { x: e.clientX, y: e.clientY });
+});
+$("mail-more").addEventListener("click", (e) => {
+  const inbox = (mailbox.folders || []).find((x) => x.well_known === "inbox");
+  showMenu([
+    { icon: "checks", label: t("Mark all as read"), off: !inbox || !inbox.unread, act: () => allRead(inbox) },
+    { icon: "arrows-clockwise", label: t("Refresh"), act: () => {
+      mailbox.threads.clear();
+      loadFolders();
+    } },
+    "-",
+    { icon: "microsoft-outlook-logo", label: t("Open Outlook on the web"), act: () => invoke("open_url", { url: "https://outlook.office.com/mail/" }).catch((er) => toast(String(er))) },
+  ], e.currentTarget);
+});
+$("mail-find").addEventListener("click", () => {
+  const box = $("mail-filters");
+  box.hidden = !box.hidden;
+  $("mail-find").classList.toggle("on", !box.hidden);
+  if (box.hidden) {
+    $("mail-filter").value = "";
+    mailView.words = "";
+  } else $("mail-filter").focus();
+  drawMail();
+});
+$("mail-filter").addEventListener("input", () => {
+  mailView.words = $("mail-filter").value;
+  drawMail();
+});
+$("mail-filter").addEventListener("keydown", (e) => e.key === "Escape" && $("mail-find").click());
+$("mail-new").addEventListener("click", () => newMail());
+$("mail-funnel").addEventListener("click", (e) => {
+  const flip = (k) => () => {
+    mailView[k] = !mailView[k];
+    drawMail();
+  };
+  filterMenu([
+    { label: t("Unread"), on: mailView.unread, act: flip("unread") },
+    { label: t("Flagged"), on: mailView.flagged, act: flip("flagged") },
+    { label: t("With attachments"), on: mailView.files, act: flip("files") },
+  ], e.currentTarget);
+});
+// the line between the chats and e-mail drags (double click: as it was)
+{
+  const h = localStorage.getItem("mailHeight");
+  if (h) document.querySelector(".list").style.setProperty("--mail-h", h);
+  const box = () => document.querySelector(".list");
+  $("mail-grip").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const r = box().getBoundingClientRect();
+    const move = (ev) => box().style.setProperty("--mail-h", Math.round(Math.min(r.height - 200, Math.max(120, r.bottom - ev.clientY))) + "px");
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", () => {
+      removeEventListener("pointermove", move);
+      localStorage.setItem("mailHeight", box().style.getPropertyValue("--mail-h"));
+    }, { once: true });
+  });
+  $("mail-grip").addEventListener("dblclick", () => {
+    box().style.removeProperty("--mail-h");
+    localStorage.removeItem("mailHeight");
+  });
+}
 
 // a thread dragged onto a mail section's header goes to that folder
 let mailDrag = null; // {li, x0, y0, ghost, over}
-$("chats").addEventListener("pointerdown", (e) => {
+$("mail-list").addEventListener("pointerdown", (e) => {
   const li = e.button === 0 && e.target.closest(".chat.mail");
   if (li) mailDrag = { li, x0: e.clientX, y0: e.clientY };
 });
@@ -240,7 +364,7 @@ document.addEventListener("pointermove", (e) => {
     document.body.classList.add("sorting");
   }
   mailDrag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
-  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#chats > .sec[data-sec^="mail:"]');
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('#mail-list > .sec[data-sec^="mail:"]');
   const ok = under && under.dataset.sec !== "mail:" + mailDrag.li.folder ? under : null;
   if (mailDrag.over !== ok) {
     mailDrag.over?.classList.remove("drop-on");
@@ -337,26 +461,6 @@ async function moreThreads(folder) {
   drawChats();
 }
 
-// the list filtered ("Unread", or by words): the threads read so far that
-// match, newest first; for "Unread", folders with unread mail are read now
-function mailMatches(f, unread) {
-  if (!featureOn("mail")) return [];
-  if (!LIVE || !mailbox.folders) return [];
-  const shown = new Set(mailSections().map((m) => m.key.slice(5)));
-  if (unread) for (const x of mailbox.folders) if (shown.has(x.id) && x.unread && !mailbox.threads.has(x.id)) loadThreads(x.id);
-  const out = [];
-  for (const [folder, rows] of mailbox.threads) {
-    if (!shown.has(folder) || !Array.isArray(rows)) continue;
-    for (const r of rows) {
-      if (unread && !r.unread) continue;
-      if (f && !(fold(r.subject).includes(f) || r.people.some((p) => fold(p).includes(f)))) continue;
-      out.push([r, folder]);
-    }
-  }
-  out.sort((a, b) => b[0].ms - a[0].ms);
-  return out.map(([r, folder]) => mailRow(r, folder));
-}
-
 function mailRow(r, folder) {
   const open = mailbox.open && mailbox.open.row.conversation === r.conversation;
   const li = el("li", "chat mail" + (r.unread ? " unread" : "") + (open ? " on" : ""));
@@ -395,7 +499,7 @@ function mailLine(text, iconName) {
 
 function markMailRows() {
   const c = mailbox.open && mailbox.open.row.conversation;
-  for (const li of $("chats").querySelectorAll(".chat.mail")) li.classList.toggle("on", li.row.conversation === c);
+  for (const li of $("mail-list").querySelectorAll(".chat.mail")) li.classList.toggle("on", li.row.conversation === c);
 }
 
 async function openThread(r, folder) {

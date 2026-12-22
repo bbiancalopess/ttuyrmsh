@@ -1709,3 +1709,24 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 #work-list .rows { list-style: none; margin: 0; padding: 0 0 8px; }
 #work-list .chat.work { padding-left: 8px; }
 .gtk #work-list { overflow-y: scroll; }
+/* the left column in two: chats, then e-mail under a line that drags */
+.mail-pane { flex: none; height: var(--mail-h, 45%); min-height: 120px; max-height: calc(100% - 200px); position: relative; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.mail-pane[hidden], body.list-shut .mail-pane { display: none; }
+.pane-grip { position: absolute; top: -3px; left: 0; right: 0; height: 7px; cursor: row-resize; z-index: 2; }
+#mail-list { list-style: none; margin: 0; padding: 4px 16px 8px; overflow-y: auto; flex: 1; min-height: 0; -webkit-user-select: none; user-select: none; }
+#mail-list > .sec { height: 32px; margin: 0; }
+#mail-list > .sec:not(.shut) { color: var(--fg); font-weight: 600; }
+#mail-list .rows { list-style: none; margin: 0; padding: 0 0 8px; }
+#mail-list .more-rows { padding: 2px 0 4px 44px; }
+#mail-list .more-rows .link { background: none; border: 0; padding: 4px 0; color: var(--brand); cursor: pointer; font-size: 13px; }
+.gtk #mail-list { overflow-y: scroll; padding-right: 8px; }
+/* a block's head: its name, then …, search, new and filter */
+.pane-head { gap: 2px; }
+.mail-pane > .pane-head { padding-left: 16px; }
+.pane-head .icon-btn.on, .list-head .icon-btn.on { color: var(--brand); }
+.tasks-head h2, .ag-head h2 { flex: 1; }
+.tasks-head .icon-btn .ico, .ag-head .icon-btn .ico { width: 20px; height: 20px; }
+.tasks > .filters, .ag-body > .filters { padding: 0 12px 8px 16px; }
+/* the month, with its arrows, over the week's days */
+.ag-month { display: flex; align-items: center; gap: 2px; padding: 0 7px 0 16px; height: 32px; flex: none; }
+.ag-month b { flex: 1; font-size: 14px; font-weight: 600; }

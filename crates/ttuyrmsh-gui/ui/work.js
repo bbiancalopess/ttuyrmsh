@@ -40,9 +40,17 @@ async function readWork(id) {
   drawWork();
 }
 
+// what the block leaves out (its funnel) and the words it looks for (its search)
+const workView = { words: "", hide: JSON.parse(localStorage.getItem("tasksHide") || "{}") }; // hide: {jira, github, finished}
+const workKeeps = (r) => {
+  if (workView.hide.finished && ["done", "merged", "closed"].includes(r.state)) return false;
+  const f = fold(workView.words.trim());
+  return !f || [r.title, r.key, r.who, r.status].some((x) => x && fold(String(x)).includes(f));
+};
+
 function workSections() {
   if (!LIVE) return [];
-  return workLists.filter((l) => featureOn(l.source)).map((l) => {
+  return workLists.filter((l) => featureOn(l.source) && !workView.hide[l.source]).map((l) => {
     const key = "work:" + l.id;
     return {
       key,
@@ -72,8 +80,9 @@ function workSections() {
           if (!got.error) ul.appendChild(el("li", "nothing", t("Loading…")));
           return;
         }
-        if (!got.rows.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
-        for (const r of got.rows) ul.appendChild(workRow(r, l.source));
+        const kept = got.rows.filter(workKeeps);
+        if (!kept.length) ul.appendChild(el("li", "nothing", t("Nothing here")));
+        for (const r of kept) ul.appendChild(workRow(r, l.source));
       },
     };
   });
@@ -82,8 +91,9 @@ function workSections() {
 // the lists under the calendar, each folding as a chat section does
 function drawWork() {
   const lists = workSections();
-  $("tasks").hidden = !lists.length;
-  if (!lists.length) return $("work-list").replaceChildren();
+  $("tasks").hidden = !workLists.some((l) => featureOn(l.source));
+  $("tasks-funnel").classList.toggle("on", Object.values(workView.hide).some(Boolean));
+  if (!lists.length) return $("work-list").replaceChildren(el("li", "nothing", t("Nothing here")));
   $("tasks").querySelector("h2").textContent = t("Tasks");
   const ul = $("work-list");
   const kept = ul.scrollTop;
@@ -103,6 +113,43 @@ function drawWork() {
   ul.replaceChildren(frag);
   ul.scrollTop = kept;
 }
+
+// the head's buttons: …, search, new list, filter
+$("tasks-more").addEventListener("click", (e) => showMenu([
+  { icon: "arrows-clockwise", label: t("Refresh"), act: () => workLists.forEach((l) => readWork(l.id)) },
+], e.currentTarget));
+$("tasks-find").addEventListener("click", () => {
+  const box = $("tasks-filters");
+  box.hidden = !box.hidden;
+  $("tasks-find").classList.toggle("on", !box.hidden);
+  if (box.hidden) {
+    $("tasks-filter").value = "";
+    workView.words = "";
+  } else $("tasks-filter").focus();
+  drawWork();
+});
+$("tasks-filter").addEventListener("input", () => {
+  workView.words = $("tasks-filter").value;
+  drawWork();
+});
+$("tasks-filter").addEventListener("keydown", (e) => e.key === "Escape" && $("tasks-find").click());
+$("tasks-new").addEventListener("click", (e) => showMenu([
+  featureOn("jira") && { icon: "kanban", label: t("New Jira list"), act: () => workListDialog("jira") },
+  featureOn("github") && { icon: "github-logo", label: t("New GitHub list"), act: () => workListDialog("github") },
+].filter(Boolean), e.currentTarget));
+$("tasks-funnel").addEventListener("click", (e) => {
+  const flip = (k) => () => {
+    workView.hide[k] = !workView.hide[k];
+    localStorage.setItem("tasksHide", JSON.stringify(workView.hide));
+    drawWork();
+  };
+  filterMenu([
+    { label: t("Jira"), on: !workView.hide.jira, act: flip("jira") },
+    { label: t("GitHub"), on: !workView.hide.github, act: flip("github") },
+    "-",
+    { label: t("Only open"), on: !!workView.hide.finished, act: flip("finished") },
+  ], e.currentTarget);
+});
 
 $("work-list").addEventListener("click", (e) => {
   const li = e.target.closest(".chat");

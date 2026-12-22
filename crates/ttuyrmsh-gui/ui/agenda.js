@@ -16,7 +16,18 @@ const agenda = {
   events: [],
   detail: null, // the event shown
   loading: false,
+  // what the list leaves out (its funnel), and words to find (its search)
+  hide: JSON.parse(localStorage.getItem("agendaHide") || "{}"), // {declined, cancelled, notTeams}
+  find: null, // null: no search box
 };
+
+// an event the list shows, by the filter and the words
+function agendaShows(e) {
+  const h = agenda.hide;
+  if ((h.declined && e.response === "declined") || (h.cancelled && e.cancelled) || (h.notTeams && !e.join_url)) return false;
+  const f = agenda.find && fold(agenda.find.trim());
+  return !f || [e.subject, e.location, e.organizer].some((x) => x && fold(String(x)).includes(f));
+}
 
 function startOfDay(d) {
   const x = new Date(d);
@@ -237,7 +248,8 @@ function drawAgenda() {
   const box = $("agenda-body");
   const head = el("div", "ag-head");
   const m = dateText(agenda.day, { month: "long", year: agenda.day.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
-  const month = el("h2", null, m.charAt(0).toUpperCase() + m.slice(1));
+  const month = el("div", "ag-month");
+  month.appendChild(el("b", null, m.charAt(0).toUpperCase() + m.slice(1)));
   const nav = el("div", "ag-nav");
   const btn = (ic, title, run) => {
     const b = el("button", "icon-btn");
@@ -246,13 +258,60 @@ function drawAgenda() {
     b.addEventListener("click", run);
     return b;
   };
-  nav.append(
+  month.append(
     btn("caret-left", t("Previous week"), () => goDay(addDays(agenda.day, -7))),
     btn("caret-right", t("Next week"), () => goDay(addDays(agenda.day, 7))),
-    btn("plus", t("New meeting"), () => newMeeting()),
-    foldAgenda(),
   );
-  head.append(month, nav);
+  const more = btn("dots-three", t("More options"), (e) => showMenu([
+    { icon: "calendar-blank", label: t("Today"), act: () => goDay(new Date()) },
+    { icon: "arrows-clockwise", label: t("Refresh"), act: () => loadAgenda() },
+    "-",
+    { icon: "sidebar-simple", label: t("Hide the calendar"), act: () => setAgenda(false) },
+  ], e.currentTarget));
+  const find = btn("magnifying-glass", t("Find in the calendar"), () => {
+    agenda.find = agenda.find === null ? "" : null;
+    drawAgenda();
+  });
+  find.classList.toggle("on", agenda.find !== null);
+  const funnel = btn("funnel-simple", t("Filter"), (e) => {
+    const flip = (k) => () => {
+      agenda.hide[k] = !agenda.hide[k];
+      localStorage.setItem("agendaHide", JSON.stringify(agenda.hide));
+      drawAgenda();
+    };
+    filterMenu([
+      { label: t("Hide declined"), on: !!agenda.hide.declined, act: flip("declined") },
+      { label: t("Hide cancelled"), on: !!agenda.hide.cancelled, act: flip("cancelled") },
+      { label: t("Only Teams meetings"), on: !!agenda.hide.notTeams, act: flip("notTeams") },
+    ], e.currentTarget);
+  });
+  funnel.classList.toggle("on", Object.values(agenda.hide).some(Boolean));
+  nav.append(more, find, btn("plus", t("New meeting"), () => newMeeting()), funnel);
+  head.append(el("h2", null, t("Agenda")), nav);
+  // the search box, under the head
+  let findBox = null;
+  if (agenda.find !== null) {
+    findBox = el("div", "filters");
+    const input = el("input", "field");
+    input.placeholder = t("Find in the calendar");
+    input.value = agenda.find;
+    input.addEventListener("input", () => {
+      agenda.find = input.value;
+      const list = $("ag-list");
+      if (list) {
+        list.replaceChildren();
+        drawDays(list);
+      }
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      agenda.find = null;
+      drawAgenda();
+    });
+    findBox.appendChild(input);
+    setTimeout(() => input.focus(), 0);
+  }
   // the week strip
   const strip = el("div", "ag-week");
   const s0 = sunday(agenda.day);
@@ -275,7 +334,7 @@ function drawAgenda() {
   back.id = "ag-today";
   back.hidden = true;
   back.addEventListener("click", () => goDay(today));
-  box.replaceChildren(head, strip, list, back);
+  box.replaceChildren(...[head, findBox, month, strip, list, back].filter(Boolean));
   followDays(list);
 }
 
@@ -354,7 +413,7 @@ function drawDays(list, from, days) {
   const live = soon || (started.length ? started.reduce((a, b) => (b.start_ms > a.start_ms ? b : a)) : null);
   for (let i = 0; i < days; i++) {
     const d = addDays(from, i);
-    const evs = agenda.events.filter((e) => +evDay(e) === +d).sort((a, b) => b.all_day - a.all_day || a.start_ms - b.start_ms);
+    const evs = agenda.events.filter((e) => +evDay(e) === +d && agendaShows(e)).sort((a, b) => b.all_day - a.all_day || a.start_ms - b.start_ms);
     if (!evs.length && +d !== +today) continue;
     const head = el("div", "ag-date");
     head.dataset.day = +d;

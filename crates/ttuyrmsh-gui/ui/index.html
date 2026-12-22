@@ -58,6 +58,7 @@
     <button class="icon-btn" id="list-more" title="More options"><svg class="ico"><use href="icons.svg#dots-three"/></svg></button>
     <button class="icon-btn" id="filter-btn" title="Filter by name or #tag"><svg class="ico"><use href="icons.svg#magnifying-glass"/></svg></button>
     <button class="icon-btn new-btn" id="new-chat" title="New chat (Ctrl+N)"><svg class="ico"><use href="icons.svg#note-pencil"/></svg><svg class="ico caret-i" id="new-caret"><use href="icons.svg#caret-down"/></svg></button>
+    <button class="icon-btn" id="chat-funnel" title="Filter"><svg class="ico"><use href="icons.svg#funnel-simple"/></svg></button>
   </div>
   <div class="strip" id="strip"></div>
   <div class="filters" id="filters" hidden><input id="filter" class="field" placeholder="Filter by person or chat name" autocomplete="off"></div>
@@ -70,6 +71,18 @@
     <li class="prow" id="row-reminders"><svg class="ico"><use href="icons.svg#clock"/></svg><span>Reminders</span><b class="n" id="n-reminders"></b></li>
   </ul>
   <ul id="chats" role="listbox"></ul>
+  <div class="mail-pane" id="mail-pane" hidden>
+    <div class="pane-grip" id="mail-grip"></div>
+    <div class="list-head pane-head">
+      <h1>E-mail</h1>
+      <button class="icon-btn" id="mail-more" title="More options"><svg class="ico"><use href="icons.svg#dots-three"/></svg></button>
+      <button class="icon-btn" id="mail-find" title="Filter by subject or person"><svg class="ico"><use href="icons.svg#magnifying-glass"/></svg></button>
+      <button class="icon-btn" id="mail-new" title="New e-mail"><svg class="ico"><use href="icons.svg#note-pencil"/></svg></button>
+      <button class="icon-btn" id="mail-funnel" title="Filter"><svg class="ico"><use href="icons.svg#funnel-simple"/></svg></button>
+    </div>
+    <div class="filters" id="mail-filters" hidden><input id="mail-filter" class="field" placeholder="Filter by subject or person" autocomplete="off"></div>
+    <ul id="mail-list" class="secs" role="listbox"></ul>
+  </div>
 </section>
 <aside class="side" id="side" hidden aria-label="Saved"></aside>
 
@@ -126,7 +139,7 @@
 </main>
 <main class="results" id="results" hidden></main>
 <main class="results" id="panel" hidden></main>
-<aside class="agenda" id="agenda" aria-label="Calendar"><div class="ag-body" id="agenda-body"></div><section class="tasks" id="tasks" aria-label="Tasks" hidden><div class="tasks-grip"></div><div class="tasks-head"><h2></h2></div><ul id="work-list" class="secs"></ul></section></aside>
+<aside class="agenda" id="agenda" aria-label="Calendar"><div class="ag-body" id="agenda-body"></div><section class="tasks" id="tasks" aria-label="Tasks" hidden><div class="tasks-grip"></div><div class="tasks-head pane-head"><h2></h2><button class="icon-btn" id="tasks-more" title="More options"><svg class="ico"><use href="icons.svg#dots-three"/></svg></button><button class="icon-btn" id="tasks-find" title="Filter by title or key"><svg class="ico"><use href="icons.svg#magnifying-glass"/></svg></button><button class="icon-btn" id="tasks-new" title="New list"><svg class="ico"><use href="icons.svg#plus"/></svg></button><button class="icon-btn" id="tasks-funnel" title="Filter"><svg class="ico"><use href="icons.svg#funnel-simple"/></svg></button></div><div class="filters" id="tasks-filters" hidden><input id="tasks-filter" class="field" placeholder="Filter by title or key" autocomplete="off"></div><ul id="work-list" class="secs"></ul></section></aside>
 <section class="activity" id="activity" aria-label="Activity" hidden></section>
 <div class="split" data-pane="list" role="separator" aria-orientation="vertical" title="Drag to resize · double click: the usual width"></div>
 <div class="split" data-pane="side" role="separator" aria-orientation="vertical" title="Drag to resize · double click: the usual width"></div>
