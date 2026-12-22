@@ -227,6 +227,9 @@ mod tests {
 
 /// How long a meeting's call counts as on without its end coming.
 const CALL_ON_MS: u64 = 4 * 3600 * 1000;
+/// When the app opens: only a call started this recently shows its bar
+/// (its end doesn't always come, and an old one would hang there).
+const CALL_ON_AT_START_MS: u64 = 3600 * 1000;
 
 #[derive(serde::Serialize, Clone)]
 pub struct MeetingOn {
@@ -294,7 +297,7 @@ pub fn meetings_on(h: AppHandle) -> Vec<MeetingOn> {
         .filter_map(|c| {
             let recent = app.cache.messages_before(&c.id, None, 40).ok()?;
             let at = call_on(&app.me, c, &recent)?;
-            (now.saturating_sub(at) < CALL_ON_MS).then(|| MeetingOn { conv: c.id.clone(), title: c.title(&app.me, &names), at, on: true })
+            (now.saturating_sub(at) < CALL_ON_AT_START_MS).then(|| MeetingOn { conv: c.id.clone(), title: c.title(&app.me, &names), at, on: true })
         })
         .collect();
     on.sort_by(|a, b| b.at.cmp(&a.at));

@@ -4862,7 +4862,8 @@ listen("meeting_call", ({ payload: m }) => {
 });
 if (LIVE) {
   invoke("meetings_on").then((list) => {
-    for (const m of list) if (!meetingsOn.has(m.conv)) meetingsOn.set(m.conv, m);
+    // as Rust's: a call started over an hour ago doesn't come back at start
+    for (const m of list) if (!meetingsOn.has(m.conv) && Date.now() - m.at < 3600e3) meetingsOn.set(m.conv, m);
     drawMeetbar();
   }).catch(() => {});
   setInterval(drawMeetbar, 60e3);
