@@ -280,6 +280,9 @@ enum ListRow {
     Mail(usize, usize),
     /// an open mail folder with nothing in it
     MailNothing,
+    /// a person the filter found in the organization, with no chat with
+    /// them yet (index into `App::filter_people()`)
+    Person(usize),
 }
 
 /// A section of the chat list, from the user's Teams chat folders.
@@ -612,6 +615,8 @@ struct App {
     status_button: Option<Rect>,
     /// the chips on screen: (x0, x1, filter)
     chat_chips: Vec<(u16, u16, chatfilter::ChatFilter)>,
+    /// the 🔍 Search button on the chips row: its columns
+    search_btn: (u16, u16),
     chat_area: Rect,
     input_area: Rect,
     /// clickable targets of the last frame, in screen coordinates
@@ -944,6 +949,7 @@ pub async fn run(http: Client, notify: bool, mouse: bool, stats: bool, backfill:
         shared_button: None,
         status_button: None,
         chat_chips: Vec::new(),
+        search_btn: (0, 0),
         chat_area: Rect::default(),
         input_area: Rect::default(),
         hits: Vec::new(),
@@ -1636,11 +1642,9 @@ impl App {
         }
         let alt = k.modifiers.contains(KeyModifiers::ALT);
         // Teams web's Ctrl+Alt+G: go to a chat by name, from anywhere
-        if ctrl && alt && matches!(k.code, KeyCode::Char('g' | 'G')) && self.forwarding.is_none() {
-            self.focus = Focus::Filter;
-            self.filter.clear();
-            self.list_state.select(Some(0));
-            return;
+        // (Ctrl+K too: easier to type, and free in the message box)
+        if ((ctrl && alt && matches!(k.code, KeyCode::Char('g' | 'G'))) || (ctrl && !alt && matches!(k.code, KeyCode::Char('k' | 'K')))) && self.forwarding.is_none() {
+            return self.start_search();
         }
         // Alt+J: join the call that just started
         if alt && matches!(k.code, KeyCode::Char('j' | 'J')) {
@@ -1999,8 +2003,8 @@ impl App {
                 _ if self.forwarding.is_some() && self.focus != Focus::Input => {
                     "FORWARD · ↑↓ pick the chat · / filter · Enter send there · Esc cancel"
                 }
-                Focus::List => "↑↓/jk move · Enter open · / filter (Ctrl+Alt+G anywhere) · Alt+↑↓ previous/next chat · f unread/chats/meetings · m chat menu (or right-click) · s your status · Alt+J join a call that started · n new chat · o meeting/web · r reload · z compact · q quit",
-                Focus::Filter => "type to filter (a nickname or the real name) · #tag your tags · Enter open · Esc clear",
+                Focus::List => "↑↓/jk move · Enter open · / or Ctrl+K search chats, groups and people (or click 🔍) · Alt+↑↓ previous/next chat · f unread/chats/meetings · m chat menu (or right-click) · s your status · Alt+J join a call that started · n new chat · o meeting/web · r reload · z compact · q quit",
+                Focus::Filter => "type to filter chats, groups and people (a nickname or the real name) · #tag your tags · Enter open (or start a chat with a person) · Esc clear",
                 Focus::Members => "↑↓ pick · Enter rename / add / chat with them / leave · Delete or x remove someone (twice) · n nickname · # tags (only here) · Esc close",
                 Focus::Search => "type words · ↑↓ pick · Enter open the chat at that message · Ctrl+F (later) back to these results · Esc close",
                 Focus::NewChat => "type a name · ↑↓ pick · Enter/Tab add · Tab (nothing to pick) the group's name · Enter (nothing typed) open the chat · Backspace remove · Esc cancel",
@@ -2011,7 +2015,7 @@ impl App {
                 Focus::Input if self.reply_to.is_some() => "Enter send reply · Alt+Enter newline · Esc cancel reply",
                 Focus::Input if self.compose.selection().is_some() => "selected: Ctrl+B bold · Alt+I/U/S italic/underline/strike · Ctrl+E code · Alt+C/H color/highlight · Alt+L/N/Q list/numbered/quote · Alt+K link · Ctrl+C copy · Ctrl+X cut · typing replaces · Esc unselect",
                 Focus::Input if self.formatting => "Enter new line · Alt+Enter send · Ctrl+B bold · Alt+I/U/S italic/underline/strike · Ctrl+E code · Alt+L/N/Q list/numbered/quote · Tab indent · Alt+K link · Alt+C/H color/highlight · Alt+T table · Alt+M more · Alt+X close · Ctrl+Z/Y undo",
-                Focus::Input => "Enter send · Alt+Enter new line · Alt+X format · Alt+E emoji · Alt+A attach · Alt+V paste image · Alt+R ✦ rewrite · Ctrl+T ✦ talk to Claude · Alt+W ⏱ schedule · Ctrl+B bold · Shift+arrows select · Ctrl+Z/Y undo · ↑ messages · Esc chats",
+                Focus::Input => "Ctrl+K search chats and people · Enter send · Alt+Enter new line · Alt+X format · Alt+E emoji · Alt+A attach · Alt+V paste image · Alt+R ✦ rewrite · Ctrl+T ✦ talk to Claude · Alt+W ⏱ schedule · Ctrl+B bold · Shift+arrows select · Ctrl+Z/Y undo · ↑ messages · Esc chats",
                 Focus::Messages if self.open.as_deref() == Some(REMINDERS_ID) => {
                     "↑↓ pick · Enter go to the message · x done · d remove · m or ⋯ menu · 1-5 move · f filter · Esc chats"
                 }

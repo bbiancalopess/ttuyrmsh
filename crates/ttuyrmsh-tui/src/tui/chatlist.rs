@@ -131,6 +131,7 @@ impl App {
                     .filter(|&i| self.forwarding.is_some() || self.chat_filter_keeps(&self.convs[i]))
                     .map(ListRow::Conv),
             );
+            rows.extend((0..self.filter_people().len()).map(ListRow::Person));
             return rows;
         }
         for (n, sec) in self.sections().iter().enumerate() {
@@ -185,7 +186,7 @@ impl App {
             ListRow::Saved => Some(SAVED_ID.to_string()),
             ListRow::Reminders => Some(REMINDERS_ID.to_string()),
             ListRow::Calls => Some(calls::CALLS_ID.to_string()),
-            ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing => None,
+            ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing | ListRow::Person(_) => None,
             ListRow::Mail(f, t) => self.mail_row_id(f, t),
         }
     }
@@ -216,7 +217,7 @@ impl App {
                 ListRow::Saved => id == SAVED_ID,
                 ListRow::Reminders => id == REMINDERS_ID,
                 ListRow::Calls => id == calls::CALLS_ID,
-                ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing => false,
+                ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing | ListRow::Person(_) => false,
                 ListRow::Mail(f, t) => self.mail_row_id(*f, *t).as_deref() == Some(id),
             })
         });
@@ -262,6 +263,12 @@ impl App {
             Some(ListRow::MailHeader(f)) => self.toggle_mail_folder(f),
             Some(ListRow::Mail(f, t)) => self.open_mail(f, t),
             Some(ListRow::MailNothing) => {}
+            Some(ListRow::Person(k)) => {
+                if let Some(p) = self.filter_people().get(k).cloned() {
+                    self.new_chat = Some(NewChat { picked: vec![p], ..NewChat::default() });
+                    self.start_new_chat();
+                }
+            }
             None => {}
         }
     }
@@ -276,7 +283,7 @@ impl App {
             ListRow::Saved => open.as_deref() == Some(SAVED_ID),
             ListRow::Reminders => open.as_deref() == Some(REMINDERS_ID),
             ListRow::Calls => open.as_deref() == Some(calls::CALLS_ID),
-            ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing => false,
+            ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing | ListRow::Person(_) => false,
             ListRow::Mail(f, t) => open.is_some() && self.mail_row_id(*f, *t) == open,
         };
         let start = rows.iter().position(at).map(|p| p as isize).or(self.list_state.selected().map(|s| s as isize - delta));
@@ -285,7 +292,7 @@ impl App {
             i += delta;
             match rows.get(usize::try_from(i).unwrap_or(usize::MAX)) {
                 None => return,
-                Some(ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing) => continue,
+                Some(ListRow::Header(_) | ListRow::MailHeader(_) | ListRow::MailNothing | ListRow::Person(_)) => continue,
                 Some(_) => break,
             }
         }
@@ -345,6 +352,23 @@ impl App {
         }
     }
 
+    /// People of the organization the filter finds, with no 1:1 chat yet
+    /// (those with one are already in the list as chats): Enter on one
+    /// starts the chat. Not for #tags, nor while picking a forward target.
+    pub(super) fn filter_people(&self) -> Vec<(String, String)> {
+        let f = self.filter.trim();
+        if f.is_empty() || f.starts_with('#') || self.forwarding.is_some() {
+            return Vec::new();
+        }
+        let have: Vec<String> = self
+            .names
+            .iter()
+            .map(|(m, _)| m.to_string())
+            .filter(|m| m.starts_with("8:orgid:") && self.conv(&ttuyrmsh_core::chatsvc::one_on_one_id(&self.me, m)).is_some())
+            .collect();
+        self.people_matches(f, &have)
+    }
+
     pub(super) fn key_filter(&mut self, k: KeyEvent) {
         match k.code {
             KeyCode::Esc => {
@@ -360,10 +384,12 @@ impl App {
             KeyCode::Backspace => {
                 self.filter.pop();
                 self.list_state.select(Some(0));
+                self.search_people();
             }
             KeyCode::Char(c) => {
                 self.filter.push(c);
                 self.list_state.select(Some(0));
+                self.search_people();
             }
             _ => {}
         }
@@ -371,15 +397,15 @@ impl App {
 
     /// The list row at screen row `y`.
     pub(super) fn list_row_at(&self, y: u16) -> Option<usize> {
-        let chips = self.forwarding.is_none() as u16;
+        let chips = self.forwarding.is_none() as u16 * 2;
         let row = y.checked_sub(self.list_area.y + 1 + chips)?;
         let index = self.list_state.offset() + row as usize;
         (index < self.rows().len() && row + 2 + chips <= self.list_area.height).then_some(index)
     }
 
     pub(super) fn click_list(&mut self, x: u16, y: u16) {
-        let chips = self.forwarding.is_none() as u16;
-        if chips == 1 && self.click_chat_chips(x, y) {
+        let chips = self.forwarding.is_none() as u16 * 2;
+        if chips == 2 && self.click_chat_chips(x, y) {
             return;
         }
         let Some(index) = self.list_row_at(y) else { return };
@@ -451,6 +477,15 @@ impl App {
                     }
                     ListRow::MailHeader(f) => return self.mail_header_item(f, inner),
                     ListRow::MailNothing => return ListItem::new(Line::styled("    Nothing here", dim)),
+                    ListRow::Person(k) => {
+                        let name = self.filter_people().get(k).map(|p| p.1.clone()).unwrap_or_default();
+                        return ListItem::new(Line::from(vec![
+                            Span::raw("  "),
+                            Span::styled("👤 ", Style::new().fg(Color::Cyan)),
+                            Span::raw(fit(&name, inner.saturating_sub(10))),
+                            Span::styled(" new chat", dim),
+                        ]));
+                    }
                     ListRow::Mail(f, t) => return self.mail_item(f, t, inner),
                     ListRow::Conv(i) => i,
                 };
@@ -501,9 +536,9 @@ impl App {
         let framed = block.inner(area);
         f.render_widget(block, area);
         // the chips on top, as Teams' (not while picking where to forward)
-        let chips = self.forwarding.is_none() as u16;
+        let chips = self.forwarding.is_none() as u16 * 2;
         let [chips_area, list_area] = Layout::vertical([Constraint::Length(chips), Constraint::Min(1)]).areas(framed);
-        if chips == 1 {
+        if chips == 2 {
             self.draw_chat_chips(f, chips_area);
         }
         let list = List::new(items).highlight_style(Style::new().bg(Color::Rgb(40, 44, 52)).add_modifier(Modifier::BOLD));

@@ -61,6 +61,21 @@ impl App {
     /// The chips row at `area`.
     pub(super) fn draw_chat_chips(&mut self, f: &mut Frame, area: Rect) {
         self.chat_chips.clear();
+        // the search bar on top, as Teams' has it; the chips under it
+        let [bar, area] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
+        let text = if self.focus == Focus::Filter {
+            format!(" 🔍 {}▏", self.filter)
+        } else {
+            " 🔍 Search chats and people · Ctrl+K".to_string()
+        };
+        let st = if self.focus == Focus::Filter {
+            Style::new().bg(Color::Rgb(52, 88, 120)).fg(Color::White)
+        } else {
+            Style::new().bg(Color::Rgb(40, 43, 52)).fg(Color::Rgb(150, 150, 160))
+        };
+        let pad = (bar.width as usize).saturating_sub(width_of(&text));
+        f.render_widget(Paragraph::new(Line::styled(format!("{text}{}", " ".repeat(pad)), st)), bar);
+        self.search_btn = (bar.x, bar.x + bar.width);
         let mut spans = vec![Span::raw(" ")];
         let mut x = area.x + 1;
         for c in ChatFilter::ALL {
@@ -80,9 +95,24 @@ impl App {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
     }
 
+    /// Opens the search box on top of the chat list: chats, groups and
+    /// people, from anywhere (the button, Ctrl+K, Ctrl+Alt+G).
+    pub(super) fn start_search(&mut self) {
+        self.focus = Focus::Filter;
+        self.filter.clear();
+        self.list_state.select(Some(0));
+    }
+
     /// A click on the chips row: true when it was there.
     pub(super) fn click_chat_chips(&mut self, x: u16, y: u16) -> bool {
-        if y != self.list_area.y + 1 {
+        // the search bar (first row), then the chips (second)
+        if y == self.list_area.y + 1 {
+            if (self.search_btn.0..self.search_btn.1).contains(&x) {
+                self.start_search();
+            }
+            return true;
+        }
+        if y != self.list_area.y + 2 {
             return false;
         }
         if let Some(&(_, _, c)) = self.chat_chips.iter().find(|(x0, x1, _)| (*x0..*x1).contains(&x)) {
