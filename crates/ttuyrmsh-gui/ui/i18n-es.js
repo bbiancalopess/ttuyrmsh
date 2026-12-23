@@ -1010,4 +1010,11 @@ DICT.es = {
   "Read receipts": "Confirmaciones de lectura",
   "Others see when you've read their messages, and you see when they've read yours": "Los demás ven cuándo leíste sus mensajes, y tú ves cuándo leyeron los tuyos",
   "Privacy": "Privacidad",
+  "Mute all notifications": "Silenciar todas las notificaciones",
+  "Except calls and meeting reminders, as in Teams.": "Menos llamadas y recordatorios de reunión, como en Teams.",
+  "Always let urgent messages through": "Avisar siempre los mensajes urgentes",
+  "Even muted or in a meeting": "Aunque todo esté silenciado o estés en una reunión",
+  "Play sounds": "Reproducir sonido",
+  "Notify during calls and meetings": "Avisar durante llamadas y reuniones",
+  "Which messages notify": "Qué mensajes avisan",
 };

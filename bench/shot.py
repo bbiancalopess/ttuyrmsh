@@ -290,7 +290,7 @@ MOCK = """
       }
       case "outlook_set": return null;
       case "outlook_rule": return null;
-      case "teams_settings": return { read_receipts: true, previews: false, compact: false };
+      case "teams_settings": return { read_receipts: true, previews: false, compact: false, mute_all: false, urgent: true, sounds: true, notify_preview: true, in_meetings: false };
       case "teams_set": return null;
       case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {

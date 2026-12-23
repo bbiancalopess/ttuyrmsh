@@ -45,22 +45,38 @@ pub struct Prefs {
     preview: bool,
     /// your status is Do not disturb (or presenting): nothing but @ you
     dnd: bool,
+    /// Teams' "Mute all notifications (except calls and meetings)", or you
+    /// are in a meeting and Teams hides them then: no messages, no mail
+    hush: bool,
+    /// an urgent message notifies even so
+    urgent: bool,
 }
 
 impl Prefs {
     /// New mail: (keep quiet, show its text). It follows the chats'
     /// setting: off, or only @ you (mail never is), or Do not disturb.
     pub fn quiet_for_mail(&self) -> (bool, bool) {
-        (self.chats == "off" || self.chats == "mentions" || self.dnd, self.preview)
+        (self.chats == "off" || self.chats == "mentions" || self.dnd || self.hush, self.preview)
+    }
+
+    /// Whether a message stays quiet; `at_me` an @ to you (or a call in a
+    /// 1:1), `urgent` sent as urgent.
+    fn quiet_for(&self, at_me: bool, urgent: bool) -> bool {
+        if self.hush {
+            return !(self.urgent && urgent);
+        }
+        self.chats == "off" || ((self.chats == "mentions" || self.dnd) && !at_me)
     }
 }
 
-pub static PREFS: Mutex<Prefs> = Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false });
+pub static PREFS: Mutex<Prefs> = Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false, hush: false, urgent: false });
 
 #[tauri::command]
-pub fn notify_prefs(chats: String, meetings: bool, preview: bool, dnd: bool) {
+#[allow(clippy::too_many_arguments)]
+pub fn notify_prefs(chats: String, meetings: bool, preview: bool, dnd: bool, hush: Option<bool>, urgent: Option<bool>, sounds: Option<bool>) {
+    ttuyrmsh_core::notify::set_sound(sounds.unwrap_or(true));
     if let Ok(mut p) = PREFS.lock() {
-        *p = Prefs { chats, meetings, preview, dnd };
+        *p = Prefs { chats, meetings, preview, dnd, hush: hush.unwrap_or(false), urgent: urgent.unwrap_or(false) };
     }
 }
 
@@ -97,7 +113,7 @@ pub fn message(app: &App, c: &Conversation, m: &Message) {
     if let Some((title, who, text)) = news(&app.me, &names, c, m, looking, crate::started_ms()) {
         let Ok(p) = PREFS.lock() else { return };
         let at_me = title.starts_with("@ ") || title.starts_with("📞");
-        if p.chats == "off" || ((p.chats == "mentions" || p.dnd) && !at_me) {
+        if p.quiet_for(at_me, m.importance() == Some(ttuyrmsh_core::activity::Importance::Urgent)) {
             return;
         }
         desktop_notify(&c.id, &title, &who, if p.preview { &text } else { "…" });
@@ -193,6 +209,20 @@ mod tests {
             "from": format!("https://x/v1/users/ME/contacts/{from}"), "properties": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn muted_as_in_teams_but_urgent_when_allowed() {
+        let p = |chats: &str, dnd, hush, urgent| Prefs { chats: chats.into(), meetings: true, preview: true, dnd, hush, urgent };
+        assert!(!p("all", false, false, false).quiet_for(false, false));
+        assert!(p("mentions", false, false, false).quiet_for(false, false));
+        assert!(!p("mentions", false, false, false).quiet_for(true, false));
+        assert!(p("all", true, false, false).quiet_for(false, false));
+        // muted: even an @ to you, unless urgent ones may come through
+        assert!(p("all", false, true, false).quiet_for(true, true));
+        assert!(!p("all", false, true, true).quiet_for(false, true));
+        assert!(p("all", false, true, true).quiet_for(true, false));
+        assert!(p("all", false, true, false).quiet_for_mail().0);
     }
 
     #[test]

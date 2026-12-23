@@ -20,13 +20,22 @@ function applyLook() {
   document.documentElement.style.zoom = PREF.get("zoom", "1");
 }
 
+// "off" was a choice before Teams' "Mute all" took its place
+if (PREF.get("notify", "all") === "off") PREF.set("notify", "mentions");
+
 function sendNotifyPrefs() {
   const dnd = (!!myPresence && /^(DoNotDisturb|Presenting|Focusing)$/.test(myPresence.availability)) || pausedUntil() > 0;
+  // Teams' notification options (this computer's copy of them, see adoptTeams)
+  const inMeeting = !!myPresence && /^(InACall|InAConferenceCall|InAMeeting|Presenting)$/.test(myPresence.activity);
+  const hush = PREF.get("teamsMute", "0") === "1" || (inMeeting && PREF.get("teamsInMeetings", "1") === "0");
   invoke("notify_prefs", {
     chats: PREF.get("notify", "all"),
     meetings: PREF.get("notifyMeetings", "1") === "1",
     preview: PREF.get("notifyPreview", "1") === "1",
     dnd,
+    hush,
+    urgent: PREF.get("teamsUrgent", "0") === "1",
+    sounds: PREF.get("teamsSounds", "1") === "1",
   }).catch(() => {});
 }
 
@@ -408,13 +417,17 @@ const SECTION_BODY = {
         ["compact", t("Compact"), mini(lookTheme(), { list: false, density: "compact" })],
       ], PREF.get("density", "comfy"), (v) => setTeams("compact", v === "compact"))),
       group(t("Privacy"), null, teamsToggle(t("Read receipts"), t("Others see when you've read their messages, and you see when they've read yours"), "read_receipts")),
-      group(t("Notifications"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
+      group(t("Notifications"), TEAMS_HINT(),
+        teamsToggle(t("Mute all notifications"), t("Except calls and meeting reminders, as in Teams."), "mute_all"),
+        teamsToggle(t("Always let urgent messages through"), t("Even muted or in a meeting"), "urgent"),
+        teamsToggle(t("Show message preview"), t("The text of the message in the notification"), "notify_preview"),
+        teamsToggle(t("Play sounds"), null, "sounds"),
+        teamsToggle(t("Notify during calls and meetings"), null, "in_meetings")),
+      group(t("Which messages notify"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
         choices("notify", [
           ["all", t("All messages")],
           ["mentions", t("Only @mentions and calls")],
-          ["off", t("Off")],
-        ], PREF.get("notify", "all"), notify("notify")),
-        toggle(t("Show message preview"), t("The text of the message in the notification"), PREF.get("notifyPreview", "1") === "1", (on) => notify("notifyPreview")(on ? "1" : "0"))),
+        ], PREF.get("notify", "all"), notify("notify"))),
       group(t("Kept on this computer"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), keep),
     ];
   },
@@ -705,12 +718,16 @@ function storeChart(h, cut) {
 // computer's copy; a change here goes to Teams.
 let teamsKnown = null;
 const TEAMS_HINT = () => t("As in Teams: a change made there shows here, and one made here goes there.");
-// this computer's copy of the look ones, as Teams has them
+// this computer's copy of them, as Teams has them: the look ones, and the
+// notifications' that Rust (alerts.rs) applies
+const TEAMS_PREFS = { notify_preview: "notifyPreview", mute_all: "teamsMute", urgent: "teamsUrgent", sounds: "teamsSounds", in_meetings: "teamsInMeetings" };
 function adoptTeams(s) {
   teamsKnown = s;
   PREF.set("previews", s.previews ? "1" : "0");
   PREF.set("density", s.compact ? "compact" : "comfy");
+  for (const [k, p] of Object.entries(TEAMS_PREFS)) if (k in s) PREF.set(p, s[k] ? "1" : "0");
   applyLook();
+  sendNotifyPrefs();
 }
 function readTeams() {
   return invoke("teams_settings").then(adoptTeams, () => null);
@@ -720,7 +737,9 @@ function setTeams(key, on) {
   const was = { ...(teamsKnown || {}) };
   if (key === "previews") PREF.set("previews", on ? "1" : "0");
   if (key === "compact") PREF.set("density", on ? "compact" : "comfy");
+  if (TEAMS_PREFS[key]) PREF.set(TEAMS_PREFS[key], on ? "1" : "0");
   applyLook();
+  sendNotifyPrefs();
   return invoke("teams_set", { key, on }).then(
     () => (teamsKnown = { ...was, [key]: on }),
     (e) => {

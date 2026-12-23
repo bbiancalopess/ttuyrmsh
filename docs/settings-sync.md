@@ -22,9 +22,12 @@ web app's own traffic (as the mail calls were), never guessed.
 | Read receipts | yes, synced | Chats | same properties: `readReceiptsEnabled` "true" / "false" (missing: on); PUT `?name=readReceiptsEnabled` |
 | Suggested replies | no | | |
 | Chats and channels combined / separate | later (we have sections) | | |
-| Mute all notifications except calls and meetings | yes | General | probe: not in the chat service's properties nor in the code Teams web loads at start; needs Teams web's settings page traffic (with a fresh web login) |
-| Message preview in notifications | yes (have it, local) | Chats | probe |
-| Chat message / @mention / reactions / reminders notifications (banner, activity, off) | yes, the four as one choice each | Chats | probe |
+| Mute all notifications except calls and meetings | yes, synced | Chats | same properties: `userPersonalSettings` (a JSON text, written whole with PUT `?name=userPersonalSettings`, as Teams web's settings page does) `.toastSettings.muteGenericNotifications` On / Off |
+| Always allow urgent and priority contacts | yes, synced (urgent messages) | Chats | `.toastSettings.allowUrgentNotifications` On / Off |
+| Play sounds with notifications | yes, synced | Chats | `.soundsSettings.alertSound` All / Off; we ask the desktop for silence (`suppress-sound`) |
+| Message preview in notifications | yes, synced | Chats | `.toastSettings.ShowPreviewInToasts` On / Off |
+| Show notifications during calls and meetings | yes, synced (by your status: in a call, meeting, presenting) | Chats | `.toastSettings.MuteNotificationsDuringMeetings` On (hidden) / Off |
+| Chat message / @mention / reactions / reminders notifications (banner, activity, off) | later | Chats | `userPersonalSettings` `.toastSettings` / `.activityGenerationSettings` per kind (`Chat`, `Mention_Person`, `Like`, …); which of Teams' three choices each pair means did not show from a blocked write: probe again |
 | Meeting start notifications, join bar | yes (have meeting reminders) | Agenda | probe |
 | Meeting chat notifications (accepted / tentative) | later | Agenda | probe |
 | Calendar: new invites, forwarded meetings | later | Agenda | probe |
@@ -105,8 +108,11 @@ taken out. Making a new rule is still Outlook's.
    they live outside Outlook.
 3. The mail reading options (mark as read, conversation view, after a
    move), because our own list and pane follow them.
-4. Teams: read receipts, previews and density are synced
-   (`teams_settings`, crates/ttuyrmsh-teams); the notification choices next.
+4. Teams: read receipts, previews, density and the notifications'
+   general options are synced (`teams_settings`, crates/ttuyrmsh-teams).
+   The chat service lets only 10 reads of the properties in 30 minutes
+   (HTTP 429 `10Per30Minutes`; writes are not counted): a write uses the
+   last read when it is under five minutes old.
 5. Agenda options.
 
 Changes made on the platform reach us when the section opens and on the
