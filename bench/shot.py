@@ -295,6 +295,8 @@ MOCK = """
       case "teams_choose": return null;
       case "outlook_new_rule": return null;
       case "mail_rename_folder": return null;
+      case "mail_headers": return [["Received", "from mx.example.com by mail.example.com; Wed, 23 Dec 2026 07:48:00 +0000"], ["From", "Bia Rocha <bia@example.com>"], ["To", "Mia Prado <mia@example.com>"], ["Subject", "Orçamento 2027"], ["Authentication-Results", "spf=pass; dkim=pass; dmarc=pass"]];
+      case "mail_save_eml": return "/home/mia/Downloads/Orçamento 2027.eml";
       case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {
         const now = Date.now();

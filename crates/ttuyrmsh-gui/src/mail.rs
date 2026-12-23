@@ -419,6 +419,26 @@ pub async fn mail_file(h: AppHandle, id: String, open: Option<bool>) -> Result<S
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// A message's Internet headers: (name, value), the route included.
+#[tauri::command]
+pub async fn mail_headers(h: AppHandle, id: String) -> Result<Vec<(String, String)>, String> {
+    let (b, t) = token(&h).await?;
+    mail::headers(&b.http, &t, &id).await.map_err(err)
+}
+
+/// The message as a .eml file in the downloads folder, named by its
+/// subject. Gives where it went.
+#[tauri::command]
+pub async fn mail_save_eml(h: AppHandle, id: String, subject: String) -> Result<String, String> {
+    use ttuyrmsh_core::share;
+    let (b, t) = token(&h).await?;
+    let bytes = mail::mime(&b.http, &t, &id).await.map_err(err)?;
+    let base: String = subject.chars().map(|c| if c.is_alphanumeric() || " -_.,()".contains(c) { c } else { '_' }).collect::<String>().trim().chars().take(80).collect();
+    let name = format!("{}.eml", if base.is_empty() { "message" } else { &base });
+    let path = share::save(&share::downloads_dir().map_err(err)?, &name, &bytes).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[derive(Serialize, serde::Deserialize, Clone)]
 pub struct Person {
     name: String,

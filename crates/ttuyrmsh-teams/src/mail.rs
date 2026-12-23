@@ -1132,6 +1132,47 @@ pub async fn send(http: &Client, token: &str, how: &Compose, html_body: &str, to
     done
 }
 
+/// A message's Internet headers (Outlook's "View ▸ Message details"):
+/// (name, value) in the order they came, the route it took included. Read
+/// from the top of its MIME, where they are whole.
+pub async fn headers(http: &Client, token: &str, id: &str) -> Result<Vec<(String, String)>> {
+    Ok(header_lines(&mime(http, token, id).await?))
+}
+
+/// The header block of a MIME message: up to the first empty line, a
+/// line starting with a space or tab going on the one before.
+fn header_lines(mime: &[u8]) -> Vec<(String, String)> {
+    let text = String::from_utf8_lossy(mime);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.split('\n').map(|l| l.trim_end_matches('\r')) {
+        if line.is_empty() {
+            break;
+        }
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, v)) = out.last_mut() {
+                v.push(' ');
+                v.push_str(line.trim());
+            }
+        } else if let Some((n, v)) = line.split_once(':') {
+            out.push((n.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    out
+}
+
+/// The message as a file (Outlook's "Download ▸ as .eml"): its MIME
+/// bytes, as the server keeps them.
+pub async fn mime(http: &Client, token: &str, id: &str) -> Result<Vec<u8>> {
+    let mut shape = item_shape(&[]);
+    shape["IncludeMimeContent"] = json!(true);
+    let body = owa::call(http, token, "GetItem", json!({ "__type": "GetItemRequest:#Exchange", "ItemShape": shape, "ItemIds": [owa::item_ref(id)] }))
+        .await
+        .context("reading the message as a file")?;
+    let item = &owa::first(&body, "reading the message as a file")?["Items"][0];
+    let b64 = item["MimeContent"]["Value"].as_str().or_else(|| item["MimeContent"].as_str()).context("the message as a file: Outlook sent none")?;
+    base64::engine::general_purpose::STANDARD.decode(b64).context("the message as a file")
+}
+
 /// Renames one of your folders, as Outlook web's "Rename folder" (its own
 /// folders, Inbox and the like, keep their names: Outlook refuses).
 pub async fn rename_folder(http: &Client, token: &str, id: &str, name: &str) -> Result<()> {
@@ -1660,6 +1701,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headers_from_the_top_of_mime() {
+        let h = header_lines(b"Received: from a\r\n\tby b; Mon\r\nSubject: Oi\r\n\r\nBody: not a header\r\n");
+        assert_eq!(h, vec![("Received".into(), "from a by b; Mon".into()), ("Subject".into(), "Oi".into())]);
+    }
 
     #[test]
     fn a_folder_is_all_read_only_when_outlook_says_so_or_has_no_more() {

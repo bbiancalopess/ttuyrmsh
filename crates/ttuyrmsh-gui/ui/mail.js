@@ -1349,11 +1349,62 @@ function mailMessageMenu(m, anchor) {
     featureOn("claude") && { icon: "sparkle", label: t("Ask Claude about this"), act: () => openMailFrame(r) },
     r.conversation && { icon: "bell-slash", label: t("Ignore conversation"), act: () => ignoreMail(r) },
     "-",
+    { icon: "info", label: t("Message details"), act: () => mailDetails(r) },
+    { icon: "download-simple", label: t("Save as file (.eml)"), act: () => saveEml(r) },
+    { icon: "printer", label: t("Print"), act: () => printMail() },
+    "-",
     { label: t("More actions"), sub: () => [
       { icon: "file", label: t("Copy text"), act: () => copy(textOf(m)) },
     ] },
   ];
   showMenu(items.filter(Boolean), anchor);
+}
+
+// Outlook's "View ▸ Message details": the headers, the route it took
+function mailDetails(r) {
+  modal(t("Message details"), async (card, close) => {
+    card.classList.add("mail-details");
+    const box = el("pre", "mail-headers", t("Loading…"));
+    card.appendChild(box);
+    const row = el("div", "btns");
+    const cp = el("button", "btn", t("Copy"));
+    const ok = el("button", "btn primary", t("Close"));
+    ok.addEventListener("click", close);
+    row.append(cp, ok);
+    card.appendChild(row);
+    try {
+      const h = await invoke("mail_headers", { id: r.id });
+      const text = h.map(([n, v]) => `${n}: ${v}`).join("\n");
+      box.textContent = text || t("Outlook sent none.");
+      cp.addEventListener("click", () => copy(text));
+    } catch (e) {
+      box.textContent = String(e);
+    }
+  });
+}
+
+// Outlook's "Download ▸ as .eml": to the downloads folder
+async function saveEml(r) {
+  try {
+    const path = await invoke("mail_save_eml", { id: r.id, subject: r.subject || "" });
+    toast(t("Saved in {0}", { 0: path }));
+  } catch (e) {
+    toast(t("Couldn't save: {0}", { 0: e }));
+  }
+}
+
+// the open thread, laid out for paper: only the messages (style.css @media print)
+function printMail() {
+  const sheet = el("div");
+  sheet.id = "print-sheet";
+  sheet.append(el("h1", null, $("mail-title").textContent), $("mail-msgs").cloneNode(true));
+  sheet.querySelector("#mail-msgs").removeAttribute("id");
+  document.body.appendChild(sheet);
+  document.body.classList.add("printing-mail");
+  const done = () => (document.body.classList.remove("printing-mail"), sheet.remove());
+  addEventListener("afterprint", done, { once: true });
+  window.print();
+  setTimeout(done, 60e3);
 }
 
 // save, remind, delete, unread: this message, in Outlook too

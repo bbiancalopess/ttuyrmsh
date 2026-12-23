@@ -1043,4 +1043,9 @@ DICT.es = {
   "Rename folder…": "Cambiar nombre de carpeta…",
   "Rename folder": "Cambiar nombre de carpeta",
   "In Outlook too: the folder is renamed there.": "También en Outlook: la carpeta cambia de nombre allí.",
+  "Message details": "Detalles del mensaje",
+  "Save as file (.eml)": "Guardar como archivo (.eml)",
+  "Print": "Imprimir",
+  "Outlook sent none.": "Outlook no envió ninguno.",
+  "Saved in {0}": "Guardado en {0}",
 };

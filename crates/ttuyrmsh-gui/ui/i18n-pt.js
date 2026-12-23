@@ -1043,4 +1043,9 @@ DICT.pt = {
   "Rename folder…": "Renomear pasta…",
   "Rename folder": "Renomear pasta",
   "In Outlook too: the folder is renamed there.": "Também no Outlook: a pasta muda de nome lá.",
+  "Message details": "Detalhes da mensagem",
+  "Save as file (.eml)": "Salvar como arquivo (.eml)",
+  "Print": "Imprimir",
+  "Outlook sent none.": "O Outlook não mandou nenhum.",
+  "Saved in {0}": "Salvo em {0}",
 };
