@@ -284,7 +284,7 @@ MOCK = """
             { id: "r3", priority: 3, name: "Boletins", enabled: false, description: "Se a mensagem: vier de boletim@example.com\\nFaça o seguinte: marcar como lida" },
           ],
           junk: { enabled: true, trusted_only: false, contacts_trusted: false, safe_senders: ["example.com", "ana@example.com", "bia@example.com", "caio@example.com"], blocked_senders: ["promo@example.net"] },
-          calendar: { meeting_minutes: 30, reminder_minutes: 15, reminders: true, online_meeting_always: false, week_start: 0, work_start: 480, work_end: 1080, work_days: 62, show_week_numbers: false, events_from_email: true },
+          calendar: { meeting_minutes: 30, reminder_minutes: 15, reminders: true, online_meeting_always: false, week_start: 0, work_start: 480, work_end: 1080, work_days: 62, show_week_numbers: false, events_from_email: true, delete_answered: true, decline_when_busy: false, keep_declined: false },
           errors: [],
         };
       }
@@ -295,6 +295,7 @@ MOCK = """
       case "teams_choose": return null;
       case "outlook_new_rule": return null;
       case "mail_rename_folder": return null;
+      case "mail_storage": return { used: 36.3e9, quota: 106.3e9, warn: 105.2e9, folders: [["Arquivo Morto", 31.3e9, 45537], ["Caixa de Entrada", 2.4e9, 10719], ["Itens Enviados", 1.7e9, 2367], ["Projetos", 0.42e9, 812], ["Erros", 0.18e9, 1503], ["Acompanhar", 0.06e9, 97], ["Rascunhos", 0.01e9, 12], ["Itens Excluídos", 0.008e9, 40], ["Lixo", 0.002e9, 9]] };
       case "mail_headers": return [["Received", "from mx.example.com by mail.example.com; Wed, 23 Dec 2026 07:48:00 +0000"], ["From", "Bia Rocha <bia@example.com>"], ["To", "Mia Prado <mia@example.com>"], ["Subject", "Orçamento 2027"], ["Authentication-Results", "spf=pass; dkim=pass; dmarc=pass"]];
       case "mail_save_eml": return "/home/mia/Downloads/Orçamento 2027.eml";
       case "outlook_category": return a.act === "add" ? "c-new" : null;

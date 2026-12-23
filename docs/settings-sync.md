@@ -62,12 +62,12 @@ web app's own traffic (as the mail calls were), never guessed.
 | Quick actions on hover (which ones) | yes | E-mail | probe (or local) |
 | Missing attachment warning | yes | E-mail | local check, Outlook's flag if there is one |
 | Templates, quick parts | later | E-mail | probe |
-| Storage per folder, empty a folder | yes, next to our own room | E-mail | probe: folder sizes |
+| Storage per folder, empty a folder | yes, next to our own room | E-mail | read: FindFolder with PR_MESSAGE_SIZE_EXTENDED (0x0E08, Long) per folder; the mailbox's used and quota in GetOwaUserConfiguration's SessionSettings (QuotaUsed, QuotaSend, QuotaWarning). Emptying a folder: not yet |
 | Forwarding to another address | no (outward, risky) | | |
 | Retention policies (read only) | later, as a hint | E-mail | probe |
 | Calendar: first day of week, time scale, week numbers | yes | Agenda | read: GetMailboxCalendarConfiguration (WeekStartDay, TimeIncrement, ShowWeekNumbers) |
 | Default reminder, online meeting on every event | yes | Agenda | read: same (DefaultReminderTime, AddOnlineMeetingToAllEvents, DefaultMeetingDuration); write: SetMailboxCalendarConfiguration, the same names. AddOnlineMeetingToAllEvents can be the organization's: "insufficient permissions" |
-| Invites: delete after answering, auto-decline conflicts, show declined | yes | Agenda | probe |
+| Invites: delete after answering, auto-decline conflicts, show declined | yes | Agenda | read and write: Get/SetMailboxCalendarConfiguration DeleteMeetingRequestOnRespond, AutoDeclineWhenBusy, PreserveDeclinedMeetings (each flipped and put back live) |
 | Working hours and location per day | yes | Agenda | read: same (WorkingHoursStartTime/EndTime in minutes, WorkDays bits from Sunday) |
 | Time zones (extra ones) | later | Agenda | probe |
 | Weather | no | | |

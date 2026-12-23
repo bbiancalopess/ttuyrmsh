@@ -437,7 +437,7 @@ const SECTION_BODY = {
     const rest = el("div");
     const fill = () => {
       if (!featureOn("mail")) return rest.replaceChildren();
-      rest.replaceChildren(fromOutlook(outlookMailGroups), group(t("Kept on this computer"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
+      rest.replaceChildren(fromOutlook(outlookMailGroups), outlookRoom(), group(t("Kept on this computer"), t("Older e-mails leave this computer and its list; they stay in Outlook."),
         storageBlock((s, draw) => [storeKind("mail", s.mail, s.keep, async (c) => (await saveKeep(s.keep, c), draw()))])));
     };
     fill();
@@ -528,6 +528,38 @@ const SECTION_BODY = {
     return [group("ttuyrmsh", t("A light Teams client: chats, calendar and people, from the same core as the terminal app."), v)];
   },
 };
+
+// the mailbox's room in Outlook: used of what it may hold, the biggest folders
+function outlookRoom() {
+  const box = el("div", "out-room");
+  box.appendChild(el("p", "hint", t("Loading…")));
+  invoke("mail_storage").then((s) => {
+    const rows = [];
+    if (s.quota) {
+      const bar = el("div", "out-room-bar" + (s.warn && s.used >= s.warn ? " full" : ""));
+      const fill = el("span");
+      fill.style.width = Math.min(100, (s.used / s.quota) * 100).toFixed(1) + "%";
+      bar.appendChild(fill);
+      rows.push(el("div", "out-room-total", t("{0} of {1} used", { 0: storeSize(s.used), 1: storeSize(s.quota) })), bar);
+    } else rows.push(el("div", "out-room-total", t("{0} used", { 0: storeSize(s.used) })));
+    const top = s.folders.slice(0, 8);
+    const rest = s.folders.slice(8).reduce((n, f) => n + f[1], 0);
+    const max = top.length ? top[0][1] : 1;
+    const list = el("div", "out-room-list");
+    for (const [name, bytes, count] of [...top, ...(rest ? [[t("Other folders"), rest, null]] : [])]) {
+      const line = el("div", "out-room-line");
+      const meter = el("span", "out-room-meter");
+      const f = el("span");
+      f.style.width = Math.max(1, (bytes / max) * 100).toFixed(1) + "%";
+      meter.appendChild(f);
+      line.append(el("span", "out-room-name", name), meter, el("span", "out-room-size", storeSize(bytes) + (count != null ? " · " + t("{0} e-mails", { 0: count.toLocaleString(LANG) }) : "")));
+      list.appendChild(line);
+    }
+    rows.push(list);
+    box.replaceChildren(...rows);
+  }).catch((e) => box.replaceChildren(el("p", "hint fail", t("Outlook did not answer: {0}", { 0: e }))));
+  return group(t("Room in Outlook"), t("Your mailbox in Outlook, not this computer: when it fills up, Outlook stops sending."), box);
+}
 
 // ---- Settings › Storage: a kind's room over time ----------------------------------
 // The chats' (or the e-mails') bytes piled up from their oldest day to today.
@@ -1295,5 +1327,9 @@ function outlookAgendaGroups(s, redraw) {
       pickRow(t("Week starts on"), null, [0, 1, 2, 3, 4, 5, 6].map((i) => [i, day(i, "long")]), c.week_start, (v) => save({ week_start: v })),
       toggle(t("Week numbers"), null, c.show_week_numbers, (on) => save({ show_week_numbers: on })),
       toggle(t("Events from e-mail"), t("Flights, hotels and bookings Outlook finds in your mail"), c.events_from_email, (on) => save({ events_from_email: on }))),
+    group(t("Invitations"), OUTLOOK_HINT(),
+      toggle(t("Delete invitations once answered"), t("From the inbox: the event stays in the calendar"), c.delete_answered, (on) => save({ delete_answered: on })),
+      toggle(t("Decline invitations that clash"), t("When you are already busy at that time"), c.decline_when_busy, (on) => save({ decline_when_busy: on })),
+      toggle(t("Keep declined events"), t("In the calendar, marked as declined"), c.keep_declined, (on) => save({ keep_declined: on }))),
   ];
 }

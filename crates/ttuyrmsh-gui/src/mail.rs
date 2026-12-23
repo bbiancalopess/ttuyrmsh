@@ -419,6 +419,13 @@ pub async fn mail_file(h: AppHandle, id: String, open: Option<bool>) -> Result<S
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// The mailbox's room in Outlook, and each folder's.
+#[tauri::command]
+pub async fn mail_storage(h: AppHandle) -> Result<mail::Storage, String> {
+    let (b, t) = token(&h).await?;
+    mail::storage(&b.http, &t).await.map_err(err)
+}
+
 /// A message's Internet headers: (name, value), the route included.
 #[tauri::command]
 pub async fn mail_headers(h: AppHandle, id: String) -> Result<Vec<(String, String)>, String> {

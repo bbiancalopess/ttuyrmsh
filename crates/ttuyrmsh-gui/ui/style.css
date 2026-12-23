@@ -1924,3 +1924,16 @@ button.set-cat:hover, button.set-cat.on { border-color: var(--brand); }
 /* an e-mail's headers (mail.js mailDetails) */
 .mail-details { width: min(760px, 92vw); }
 .mail-headers { max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 12px/1.45 var(--mono, monospace); background: var(--bg2, rgba(127,127,127,.08)); padding: 10px 12px; border-radius: 6px; margin: 0 0 12px; user-select: text; }
+
+/* Settings › E-mail: the mailbox's room in Outlook (settings.js outlookRoom) */
+.out-room { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.out-room-total { font-weight: 600; }
+.out-room-bar { height: 8px; border-radius: 4px; background: rgba(127,127,127,.2); overflow: hidden; }
+.out-room-bar span { display: block; height: 100%; background: var(--brand); }
+.out-room-bar.full span { background: var(--red, #c4314b); }
+.out-room-list { display: grid; gap: 6px; margin-top: 6px; }
+.out-room-line { display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
+.out-room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.out-room-meter { height: 6px; border-radius: 3px; background: rgba(127,127,127,.15); overflow: hidden; }
+.out-room-meter span { display: block; height: 100%; background: var(--brand); opacity: .7; }
+.out-room-size { color: var(--muted, #888); font-variant-numeric: tabular-nums; white-space: nowrap; }

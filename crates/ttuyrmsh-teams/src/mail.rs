@@ -1132,6 +1132,54 @@ pub async fn send(http: &Client, token: &str, how: &Compose, html_body: &str, to
     done
 }
 
+/// The mailbox's room in Outlook: bytes used, the size past which it
+/// stops sending and the one it warns at (0: not said), and each folder's
+/// (name, bytes, messages), biggest first.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Storage {
+    pub used: u64,
+    pub quota: u64,
+    pub warn: u64,
+    pub folders: Vec<(String, u64, u64)>,
+}
+
+/// [`Storage`]: the folders' sizes are their PR_MESSAGE_SIZE_EXTENDED
+/// (0x0E08), the quota is in Outlook web's session settings.
+pub async fn storage(http: &Client, token: &str) -> Result<Storage> {
+    let props = vec![owa::prop("DisplayName"), owa::prop("TotalCount"), json!({ "__type": "ExtendedPropertyUri:#Exchange", "PropertyTag": "0x0e08", "PropertyType": "Long" })];
+    let (found, config) = tokio::join!(
+        owa::call(
+            http,
+            token,
+            "FindFolder",
+            json!({
+                "__type": "FindFolderRequest:#Exchange",
+                "FolderShape": { "__type": "FolderResponseShape:#Exchange", "BaseShape": "IdOnly", "AdditionalProperties": props },
+                "Paging": owa::page(0, 10000),
+                "ParentFolderIds": [owa::folder_ref("msgfolderroot")],
+                "Traversal": "Deep",
+            }),
+        ),
+        owa::ask(http, token, "GetOwaUserConfiguration", json!({})),
+    );
+    let found = found.context("reading the folders' sizes")?;
+    let all = owa::first(&found, "reading the folders' sizes")?["RootFolder"]["Folders"].as_array().cloned().unwrap_or_default();
+    let mut folders: Vec<(String, u64, u64)> = all.iter().filter_map(|v| Some((v["DisplayName"].as_str()?.to_string(), size_of(v)?, v["TotalCount"].as_u64().unwrap_or(0)))).filter(|f| f.1 > 0).collect();
+    folders.sort_by(|a, b| b.1.cmp(&a.1));
+    let session = config.as_ref().map(|c| &c["SessionSettings"]).unwrap_or(&Value::Null);
+    let n = |k: &str| session[k].as_u64().or_else(|| session[k].as_str().and_then(|s| s.parse().ok())).unwrap_or(0);
+    let used = match n("QuotaUsed") {
+        0 => folders.iter().map(|f| f.1).sum(),
+        u => u,
+    };
+    Ok(Storage { used, quota: n("QuotaSend"), warn: n("QuotaWarning"), folders })
+}
+
+/// A folder's PR_MESSAGE_SIZE_EXTENDED, as FindFolder gives it.
+fn size_of(v: &Value) -> Option<u64> {
+    v["ExtendedProperty"].as_array()?.iter().find(|p| p["ExtendedFieldURI"]["PropertyTag"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("0x0e08")))?["Value"].as_str()?.parse().ok()
+}
+
 /// A message's Internet headers (Outlook's "View ▸ Message details"):
 /// (name, value) in the order they came, the route it took included. Read
 /// from the top of its MIME, where they are whole.
@@ -1701,6 +1749,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folders_size_as_findfolder_gives_it() {
+        let v = json!({ "ExtendedProperty": [{ "ExtendedFieldURI": { "PropertyTag": "0xe08", "PropertyType": "Long" }, "Value": "1" }, { "ExtendedFieldURI": { "PropertyTag": "0x0e08" }, "Value": "2048" }] });
+        assert_eq!(size_of(&v), Some(2048));
+        assert_eq!(size_of(&json!({})), None);
+    }
 
     #[test]
     fn headers_from_the_top_of_mime() {
