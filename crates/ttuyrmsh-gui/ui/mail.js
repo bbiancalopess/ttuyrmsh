@@ -192,9 +192,37 @@ function mailSectionMenu(key, anchor) {
   const f = (mailbox.folders || []).find((x) => "mail:" + x.id === key);
   showMenu([
     { icon: "checks", label: t("Mark all as read"), off: !f || !f.unread, act: () => allRead(f) },
+    { icon: "pencil-line", label: t("Rename folder…"), off: !f || !!f.well_known, act: () => renameFolder(f) },
     "-",
     { icon: "pencil-simple", label: t("Edit section…"), off: !f, act: () => sectionDialog({ kind: "mail", folder: f, name: mailSections().find((m) => m.key === key)?.name || plainName(f.name) }) },
   ], anchor);
+}
+
+// the folder's own name, in Outlook (a section's name here is apart)
+function renameFolder(f) {
+  modal(t("Rename folder"), (card, close) => {
+    const input = Object.assign(el("input", "field"), { value: f.name });
+    card.append(input, el("p", "hint", t("In Outlook too: the folder is renamed there.")));
+    const go = async () => {
+      const name = input.value.trim();
+      if (!name || name === f.name) return close();
+      close();
+      const was = f.name;
+      f.name = name;
+      drawChats();
+      try {
+        await invoke("mail_rename_folder", { id: f.id, name });
+        toast(t("Saved in Outlook"));
+      } catch (e) {
+        f.name = was;
+        drawChats();
+        toast(t("Outlook did not take it: {0}", [String(e).replace(/^[^:]+: (\d+ )?/, "")]));
+      }
+    };
+    buttons(card, close, t("Rename"), go);
+    input.addEventListener("keydown", (e) => e.key === "Enter" && go());
+    setTimeout(() => (input.focus(), input.select()));
+  });
 }
 
 async function allRead(f) {

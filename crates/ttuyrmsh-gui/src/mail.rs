@@ -56,6 +56,13 @@ pub async fn outlook_rule(h: AppHandle, act: String, id: String, priority: Optio
     ttuyrmsh_core::outlook_settings::rule(&b.http, &t, &act, &id, priority).await.map_err(err)
 }
 
+/// Renames one of your mail folders, in Outlook.
+#[tauri::command]
+pub async fn mail_rename_folder(h: AppHandle, id: String, name: String) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    mail::rename_folder(&b.http, &t, &id, &name).await.map_err(err)
+}
+
 /// A new inbox rule, made in Outlook.
 #[tauri::command]
 pub async fn outlook_new_rule(h: AppHandle, rule: ttuyrmsh_core::outlook_settings::NewRule) -> Result<(), String> {

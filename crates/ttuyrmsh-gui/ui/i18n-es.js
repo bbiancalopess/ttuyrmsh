@@ -1040,4 +1040,7 @@ DICT.es = {
   "Then": "Entonces",
   "Categorize": "Categorizar",
   "It comes first and on, as Outlook makes them.": "Entra primera y activada, como Outlook las crea.",
+  "Rename folder…": "Cambiar nombre de carpeta…",
+  "Rename folder": "Cambiar nombre de carpeta",
+  "In Outlook too: the folder is renamed there.": "También en Outlook: la carpeta cambia de nombre allí.",
 };

@@ -294,6 +294,7 @@ MOCK = """
       case "teams_set": return null;
       case "teams_choose": return null;
       case "outlook_new_rule": return null;
+      case "mail_rename_folder": return null;
       case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {
         const now = Date.now();

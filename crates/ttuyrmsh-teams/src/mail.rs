@@ -1132,6 +1132,39 @@ pub async fn send(http: &Client, token: &str, how: &Compose, html_body: &str, to
     done
 }
 
+/// Renames one of your folders, as Outlook web's "Rename folder" (its own
+/// folders, Inbox and the like, keep their names: Outlook refuses).
+pub async fn rename_folder(http: &Client, token: &str, id: &str, name: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("a folder needs a name");
+    }
+    if WELL_KNOWN.contains(&id) {
+        bail!("Outlook's own folders keep their names");
+    }
+    let body = owa::call(
+        http,
+        token,
+        "UpdateFolder",
+        json!({
+            "__type": "UpdateFolderRequest:#Exchange",
+            "FolderChanges": [{
+                "__type": "FolderChange:#Exchange",
+                "FolderId": owa::folder_ref(id),
+                "Updates": [{
+                    "__type": "SetFolderField:#Exchange",
+                    "Path": owa::prop("folder:DisplayName"),
+                    "Folder": { "__type": "Folder:#Exchange", "DisplayName": name },
+                }],
+            }],
+        }),
+    )
+    .await
+    .context("renaming the folder")?;
+    owa::first(&body, "renaming the folder")?;
+    Ok(())
+}
+
 /// Marks messages read (only you see it; Outlook shows it too).
 pub async fn mark_read(http: &Client, token: &str, ids: &[String]) -> Result<()> {
     act(http, token, ids, &Act::Read(true)).await
