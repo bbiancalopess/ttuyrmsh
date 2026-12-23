@@ -862,6 +862,8 @@ fn main() {
             mail::outlook_set,
             mail::outlook_category,
             mail::outlook_rule,
+            live::teams_settings,
+            live::teams_set,
             mail::mail_threads,
             mail::mail_thread,
             mail::mail_act,

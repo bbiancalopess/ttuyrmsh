@@ -984,7 +984,7 @@ impl ChatClient {
         self.put_ok(&format!("{base}?name=unpinnedTime"), &json!({ "unpinnedTime": 0 }), "unhide").await
     }
 
-    async fn put_ok(&self, path: &str, body: &Value, what: &str) -> Result<()> {
+    pub(crate) async fn put_ok(&self, path: &str, body: &Value, what: &str) -> Result<()> {
         let resp = self.req(reqwest::Method::PUT, path).json(body).send().await?;
         let status = resp.status();
         if !status.is_success() {

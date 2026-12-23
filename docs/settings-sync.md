@@ -15,14 +15,14 @@ web app's own traffic (as the mail calls were), never guessed.
 
 | Setting | Keep? | Where | API |
 |---|---|---|---|
-| Show message previews in the list | yes (have it, local) | Chats | probe: Teams keeps it per user, not per device |
-| Message density (comfy / compact) | yes (have it, local) | Chats | probe |
+| Show message previews in the list | yes, synced | Chats | chat service `/v1/users/ME/properties`: `simpleCollabUserSettings` (a JSON text) `.hasUserEnabledMessagePreviews`; written whole with PUT `?name=simpleCollabUserSettings` |
+| Message density (comfy / compact) | yes, synced | Chats | same properties: `messageDensity` COMFY / COMPACT; PUT `?name=messageDensity` |
 | Open a chat at the last read / newest message | yes | Chats | probe |
-| Enter sends / Enter is a new line | yes | Chats | probe |
-| Read receipts | yes | Chats | probe: a user property in chat service |
+| Enter sends / Enter is a new line | yes, ours | Chats | Teams offers it only on the desktop app (`enableConfigureEnterToSend` is on for desktop platforms only), no account setting to follow |
+| Read receipts | yes, synced | Chats | same properties: `readReceiptsEnabled` "true" / "false" (missing: on); PUT `?name=readReceiptsEnabled` |
 | Suggested replies | no | | |
 | Chats and channels combined / separate | later (we have sections) | | |
-| Mute all notifications except calls and meetings | yes | General | probe: notification settings |
+| Mute all notifications except calls and meetings | yes | General | probe: not in the chat service's properties nor in the code Teams web loads at start; needs Teams web's settings page traffic (with a fresh web login) |
 | Message preview in notifications | yes (have it, local) | Chats | probe |
 | Chat message / @mention / reactions / reminders notifications (banner, activity, off) | yes, the four as one choice each | Chats | probe |
 | Meeting start notifications, join bar | yes (have meeting reminders) | Agenda | probe |
@@ -105,7 +105,8 @@ taken out. Making a new rule is still Outlook's.
    they live outside Outlook.
 3. The mail reading options (mark as read, conversation view, after a
    move), because our own list and pane follow them.
-4. Teams: read receipts, Enter to send, the notification choices.
+4. Teams: read receipts, previews and density are synced
+   (`teams_settings`, crates/ttuyrmsh-teams); the notification choices next.
 5. Agenda options.
 
 Changes made on the platform reach us when the section opens and on the

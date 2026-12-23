@@ -1005,4 +1005,9 @@ DICT.pt = {
   "Never sent to junk": "Nunca vão para o lixo",
   "Always sent to junk": "Sempre vão para o lixo",
   "Don't send them": "Não enviar",
+  "As in Teams: a change made there shows here, and one made here goes there.": "Como no Teams: o que você muda lá aparece aqui, e o que muda aqui vai para lá.",
+  "Teams did not take it: {0}": "O Teams não aceitou: {0}",
+  "Read receipts": "Confirmações de leitura",
+  "Others see when you've read their messages, and you see when they've read yours": "Os outros veem quando você leu as mensagens deles, e você vê quando eles leram as suas",
+  "Privacy": "Privacidade",
 };

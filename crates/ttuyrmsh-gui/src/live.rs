@@ -173,6 +173,22 @@ pub async fn open_chat(h: AppHandle, conv: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Your Teams settings that Teams keeps for your account.
+#[tauri::command]
+pub async fn teams_settings(h: AppHandle) -> Result<ttuyrmsh_core::teams_settings::TeamsSettings, String> {
+    let app = h.state::<App>();
+    let b = live(&app)?;
+    b.client(&app).await.map_err(err)?.teams_settings().await.map_err(err)
+}
+
+/// Changes one of them in Teams: read_receipts, previews or compact.
+#[tauri::command]
+pub async fn teams_set(h: AppHandle, key: String, on: bool) -> Result<(), String> {
+    let app = h.state::<App>();
+    let b = live(&app)?;
+    b.client(&app).await.map_err(err)?.set_teams_setting(&key, on).await.map_err(err)
+}
+
 /// New messages came while the chat is open and the window has focus.
 #[tauri::command]
 pub async fn mark_read(h: AppHandle, conv: String) -> Result<(), String> {

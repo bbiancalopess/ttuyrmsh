@@ -399,20 +399,15 @@ const SECTION_BODY = {
     ]);
     return [
       microsoftAccount(t("Chats and calls are your Microsoft account's, as in Teams.")),
-      group(t("Chat list"), null, picChoices([
+      group(t("Chat list"), TEAMS_HINT(), picChoices([
         ["0", t("Names only"), mini(lookTheme(), { chat: false, rows: 5 })],
         ["1", t("With the last message"), mini(lookTheme(), { chat: false, previews: true, rows: 5 })],
-      ], PREF.get("previews", "0"), (v) => {
-        PREF.set("previews", v);
-        applyLook();
-      })),
+      ], PREF.get("previews", "0"), (v) => setTeams("previews", v === "1"))),
       group(t("Chat density"), null, picChoices([
         ["comfy", t("Comfy"), mini(lookTheme(), { list: false, density: "comfy" })],
         ["compact", t("Compact"), mini(lookTheme(), { list: false, density: "compact" })],
-      ], PREF.get("density", "comfy"), (v) => {
-        PREF.set("density", v);
-        applyLook();
-      })),
+      ], PREF.get("density", "comfy"), (v) => setTeams("compact", v === "compact"))),
+      group(t("Privacy"), null, teamsToggle(t("Read receipts"), t("Others see when you've read their messages, and you see when they've read yours"), "read_receipts")),
       group(t("Notifications"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
         choices("notify", [
           ["all", t("All messages")],
@@ -704,6 +699,52 @@ function storeChart(h, cut) {
   }
   return [wrap, axis, legend];
 }
+
+// ---- Teams' own settings: the ones Teams keeps for your account (not per
+// device). Read when the app opens: what Teams has wins over this
+// computer's copy; a change here goes to Teams.
+let teamsKnown = null;
+const TEAMS_HINT = () => t("As in Teams: a change made there shows here, and one made here goes there.");
+// this computer's copy of the look ones, as Teams has them
+function adoptTeams(s) {
+  teamsKnown = s;
+  PREF.set("previews", s.previews ? "1" : "0");
+  PREF.set("density", s.compact ? "compact" : "comfy");
+  applyLook();
+}
+function readTeams() {
+  return invoke("teams_settings").then(adoptTeams, () => null);
+}
+// a change: here at once, then in Teams; put back if Teams refuses
+function setTeams(key, on) {
+  const was = { ...(teamsKnown || {}) };
+  if (key === "previews") PREF.set("previews", on ? "1" : "0");
+  if (key === "compact") PREF.set("density", on ? "compact" : "comfy");
+  applyLook();
+  return invoke("teams_set", { key, on }).then(
+    () => (teamsKnown = { ...was, [key]: on }),
+    (e) => {
+      toast(t("Teams did not take it: {0}", [String(e).replace(/^[^:]+: /, "")]));
+      if (teamsKnown) adoptTeams(was);
+      if (document.querySelector(".settings-page")) openSettings("chats");
+    },
+  );
+}
+// a switch for one Teams keeps; off until Teams answers
+function teamsToggle(label, hint, key) {
+  const row = toggle(label, hint, !!teamsKnown?.[key], (on) => setTeams(key, on));
+  const sw = row.querySelector("input");
+  if (!teamsKnown) {
+    sw.disabled = true;
+    readTeams().then(() => {
+      sw.disabled = false;
+      sw.checked = !!teamsKnown?.[key];
+      row.querySelector(".set-state").textContent = sw.checked ? t("On") : t("Off");
+    });
+  }
+  return row;
+}
+setTimeout(readTeams, 3000);
 
 // ---- Outlook's own settings: read from Outlook and shown as they are
 // there; how mail is read, the calendar's options and the categories are

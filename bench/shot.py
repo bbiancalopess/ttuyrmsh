@@ -290,6 +290,8 @@ MOCK = """
       }
       case "outlook_set": return null;
       case "outlook_rule": return null;
+      case "teams_settings": return { read_receipts: true, previews: false, compact: false };
+      case "teams_set": return null;
       case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {
         const now = Date.now();
