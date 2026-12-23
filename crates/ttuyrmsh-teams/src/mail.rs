@@ -1146,7 +1146,7 @@ pub struct Storage {
 /// [`Storage`]: the folders' sizes are their PR_MESSAGE_SIZE_EXTENDED
 /// (0x0E08), the quota is in Outlook web's session settings.
 pub async fn storage(http: &Client, token: &str) -> Result<Storage> {
-    let props = vec![owa::prop("DisplayName"), owa::prop("TotalCount"), json!({ "__type": "ExtendedPropertyUri:#Exchange", "PropertyTag": "0x0e08", "PropertyType": "Long" })];
+    let props = vec![owa::prop("folder:DisplayName"), owa::prop("folder:TotalCount"), json!({ "__type": "ExtendedPropertyUri:#Exchange", "PropertyTag": "0x0e08", "PropertyType": "Long" })];
     let (found, config) = tokio::join!(
         owa::call(
             http,
