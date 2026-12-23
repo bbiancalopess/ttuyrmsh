@@ -341,6 +341,46 @@ function keeps(c, f) {
 
 // A chat's row starts empty, at its height, and is filled when it comes near
 // the screen (`fillRows`): 300 full ones took 37 MB and most of the start-up.
+// The filter also finds people, as Teams' box: the organization's, asked
+// once the typing stops; those you have a 1:1 chat with are in the list
+// already. Not for #tags.
+let peopleFound = { q: "", list: [] };
+let peopleTimer;
+function filterPeople(q) {
+  if (!q || q.startsWith("#") || !LIVE) return [];
+  if (q !== peopleFound.q) {
+    clearTimeout(peopleTimer);
+    peopleTimer = setTimeout(() =>
+      invoke("people_search", { q }).catch(() => []).then((list) => {
+        if ($("filter").value.trim() !== q) return;
+        peopleFound = { q, list };
+        drawChats();
+      }), 300);
+    return [];
+  }
+  const me = window.__TTUYRMSH_ME__;
+  const have = new Set(chats.filter((c) => c.kind === "one").map((c) => c.key));
+  return peopleFound.list.filter((p) => p.mri && p.mri !== me && !have.has(p.mri)).slice(0, 8);
+}
+
+// one found person: a click opens your chat with them (made by the first message)
+function personRow(p) {
+  const li = el("li", "chat person-hit");
+  li.setAttribute("role", "option");
+  const name = el("span", "name");
+  name.append(el("span", "t", p.name), el("span", "tag", t("New chat")));
+  li.append(avatar(p.name, "one", null, p.mri), name, el("span", "when"), el("span", "prev", p.detail || p.email || ""));
+  li.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const [cid, title] = await invoke("chat_with", { mri: p.mri }).catch((err) => (toast(String(err)), [null]));
+    if (!cid) return;
+    $("filter").value = "";
+    $("filters").hidden = true;
+    openById(cid, title, "one");
+  });
+  return li;
+}
+
 function chatRow(c) {
   const li = el("li", "chat hollow" + (c.unread ? " unread" : "") + (current && current.id === c.id ? " on" : ""));
   li.setAttribute("role", "option");
@@ -448,7 +488,10 @@ function drawChats() {
   ul.classList.remove("secs");
   if (f || chip) {
     for (const c of chats) if (keeps(c, f)) frag.appendChild(chatRow(c));
-    if (!frag.childNodes.length) frag.appendChild(el("li", "nothing", f || chip ? t("No chats match") : t("No chats yet")));
+    // people of the organization with no 1:1 chat yet, after the chats
+    const people = filterPeople($("filter").value.trim());
+    if (!frag.childNodes.length && !people.length) frag.appendChild(el("li", "nothing", f || chip ? t("No chats match") : t("No chats yet")));
+    for (const p of people) frag.appendChild(personRow(p));
     ul.replaceChildren(frag);
     fillRows(ul);
     return;
