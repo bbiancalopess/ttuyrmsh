@@ -936,31 +936,10 @@ function ownDialog(c, title, hint, value, cmd, field) {
 }
 
 // as Teams': a section of your own, named; with a chat, the chat goes in it
+// a section of yours, in the one dialog for sections (name, icon, color,
+// order); `c`, when given, goes into it
 function newSection(c) {
-  if (!LIVE) return toast(t("Offline: showing the cache"));
-  modal(t("New section"), (card, close) => {
-    const input = el("input", "field");
-    input.placeholder = t("Name the section");
-    input.maxLength = 50;
-    card.appendChild(input);
-    const ok = buttons(card, close, t("Create"), async () => {
-      const name = input.value.trim();
-      if (!name) return;
-      try {
-        const id = await invoke("section_new", { name });
-        await loadSections();
-        const sec = sections.find((x) => x.id === id);
-        if (c && sec) await moveChat(c, sectionOf(c.id), sec);
-        else toast(t("Section {0} made", { 0: name }));
-      } catch (e) {
-        toast(t("Couldn't do it: {0}", { 0: e }));
-      }
-    });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") ok.click();
-    });
-    setTimeout(() => input.focus(), 0);
-  });
+  sectionDialog({ kind: "chat", sec: null, chat: c || null });
 }
 
 async function loadSections() {
