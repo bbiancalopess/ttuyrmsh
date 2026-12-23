@@ -1122,13 +1122,14 @@ function rememberPic(img) {
 }
 
 // Where a chat opens, as Teams: as far down as it goes with the "New
-// messages" line still in view. Pictures seen for the first time and messages
+// messages" line still in view (or at the newest, Teams' other choice). Pictures seen for the first time and messages
 // the cache missed come after that and make the chat taller, so it lands
 // again each time, until the reader scrolls or clicks in it.
 function land() {
   if (!landing) return;
   const box = $("messages");
-  const line = landing.line && $("msgs").querySelector(".newline");
+  // Teams' "Unread chats land on": the newest, when you chose it there or here
+  const line = landing.line && localStorage.getItem("teamsLastRead") !== "0" && $("msgs").querySelector(".newline");
   let top = box.scrollHeight - box.clientHeight;
   if (line) top = Math.min(top, line.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 12);
   box.scrollTop = top;

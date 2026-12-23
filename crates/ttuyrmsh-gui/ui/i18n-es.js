@@ -1062,4 +1062,9 @@ DICT.es = {
   "Outlook did not answer: {0}": "Outlook no respondió: {0}",
   "Room in Outlook": "Espacio en Outlook",
   "Your mailbox in Outlook, not this computer: when it fills up, Outlook stops sending.": "Tu buzón en Outlook, no en este equipo: cuando se llena, Outlook deja de enviar.",
+  "Opening a chat": "Al abrir un chat",
+  "A chat with unread messages opens at": "Un chat con mensajes no leídos se abre en",
+  "The \"New messages\" line shows either way": "La línea \"Mensajes nuevos\" aparece en ambos casos",
+  "The first unread message": "El primer mensaje no leído",
+  "The newest message": "El mensaje más reciente",
 };
