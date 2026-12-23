@@ -102,8 +102,7 @@ screen lives in memory.
   are in `docs/settings-sync.md`. Outlook's are read and written (but
   making a rule); Teams' read receipts, previews, density and the
   notifications' general options (mute all, urgent, sound, preview,
-  during meetings) are synced; the per-kind ones (chat, @mention,
-  reactions) still have to be probed.
+  during meetings) and kinds (chat, @mentions, reactions) are synced.
 - **Panels and widgets (the user, 2026-12-22).** No free docking as an
   IDE's: panels in fixed places on the screen, later. Jira and GitHub came
   first as lists in the chat list (`docs/api/work.md`); other widgets

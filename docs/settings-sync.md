@@ -27,7 +27,9 @@ web app's own traffic (as the mail calls were), never guessed.
 | Play sounds with notifications | yes, synced | Chats | `.soundsSettings.alertSound` All / Off; we ask the desktop for silence (`suppress-sound`) |
 | Message preview in notifications | yes, synced | Chats | `.toastSettings.ShowPreviewInToasts` On / Off |
 | Show notifications during calls and meetings | yes, synced (by your status: in a call, meeting, presenting) | Chats | `.toastSettings.MuteNotificationsDuringMeetings` On (hidden) / Off |
-| Chat message / @mention / reactions / reminders notifications (banner, activity, off) | later | Chats | `userPersonalSettings` `.toastSettings` / `.activityGenerationSettings` per kind (`Chat`, `Mention_Person`, `Like`, …); which of Teams' three choices each pair means did not show from a blocked write: probe again |
+| Chat message notifications (banner / off) | yes, synced | Chats | `userPersonalSettings`: banner is `toastSettings.Chat` and `activityGenerationSettings.Chat` true, off all three (toast, email, activity) false, as Teams web's code writes them |
+| @mentions of you, likes and reactions (banner and Activity / Activity / off) | yes, synced | Chats | each kind under two names, both written: `MentionInChat_Person_v2` + `Mention_Person`, `LikeInChat_v2` + `Like`. Teams web's code writes (toast, email, activity): banner true/true/true, Activity false/false/true, off false/false/false; reads activity ? (toast ? banner : Activity) : off. Open question: Teams' page showed likes as "Activity" for flags that read banner; its `selectedPreset` (3 on the account seen) may weigh in |
+| Replies, reminders, channel kinds | later | Chats | the same three flags per kind (`Reply`, `ReplyToReply`, `Reminder`, `Visible_Channel*`) |
 | Meeting start notifications, join bar | yes (have meeting reminders) | Agenda | probe |
 | Meeting chat notifications (accepted / tentative) | later | Agenda | probe |
 | Calendar: new invites, forwarded meetings | later | Agenda | probe |
@@ -109,7 +111,7 @@ taken out. Making a new rule is still Outlook's.
 3. The mail reading options (mark as read, conversation view, after a
    move), because our own list and pane follow them.
 4. Teams: read receipts, previews, density and the notifications'
-   general options are synced (`teams_settings`, crates/ttuyrmsh-teams).
+   general options and three kinds (chat, @mentions, reactions) are synced (`teams_settings`, crates/ttuyrmsh-teams).
    The chat service lets only 10 reads of the properties in 30 minutes
    (HTTP 429 `10Per30Minutes`; writes are not counted): a write uses the
    last read when it is under five minutes old.

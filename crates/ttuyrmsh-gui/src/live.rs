@@ -181,12 +181,22 @@ pub async fn teams_settings(h: AppHandle) -> Result<ttuyrmsh_core::teams_setting
     b.client(&app).await.map_err(err)?.teams_settings().await.map_err(err)
 }
 
-/// Changes one of them in Teams: read_receipts, previews or compact.
+/// Changes one of them in Teams: read_receipts, previews, compact or a
+/// notification switch.
 #[tauri::command]
 pub async fn teams_set(h: AppHandle, key: String, on: bool) -> Result<(), String> {
     let app = h.state::<App>();
     let b = live(&app)?;
     b.client(&app).await.map_err(err)?.set_teams_setting(&key, on).await.map_err(err)
+}
+
+/// One kind's notifications in Teams: `key` mentions or reactions,
+/// `choice` banner, feed or off.
+#[tauri::command]
+pub async fn teams_choose(h: AppHandle, key: String, choice: String) -> Result<(), String> {
+    let app = h.state::<App>();
+    let b = live(&app)?;
+    b.client(&app).await.map_err(err)?.set_teams_choice(&key, &choice).await.map_err(err)
 }
 
 /// New messages came while the chat is open and the window has focus.
@@ -1061,6 +1071,14 @@ async fn sync(h: AppHandle, b: Arc<Backend>) {
                 let now = app.cache.conversation(ttuyrmsh_core::feed::FEED_ID).ok().flatten().and_then(|c| c.version);
                 if std::mem::replace(&mut feed, now) != now {
                     let _ = h.emit("activity", ());
+                    // reactions to your messages, when Teams shows them in a banner
+                    if crate::alerts::wants_feed() {
+                        if let Ok(c) = b.client(&app).await {
+                            if let Ok(items) = c.activity_feed().await {
+                                crate::alerts::feed(&items);
+                            }
+                        }
+                    }
                 }
                 false
             }

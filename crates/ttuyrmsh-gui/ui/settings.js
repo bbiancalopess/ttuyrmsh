@@ -36,6 +36,8 @@ function sendNotifyPrefs() {
     hush,
     urgent: PREF.get("teamsUrgent", "0") === "1",
     sounds: PREF.get("teamsSounds", "1") === "1",
+    mentions: PREF.get("teamsMentions", "banner"),
+    reactions: PREF.get("teamsReactions", "feed"),
   }).catch(() => {});
 }
 
@@ -423,11 +425,10 @@ const SECTION_BODY = {
         teamsToggle(t("Show message preview"), t("The text of the message in the notification"), "notify_preview"),
         teamsToggle(t("Play sounds"), null, "sounds"),
         teamsToggle(t("Notify during calls and meetings"), null, "in_meetings")),
-      group(t("Which messages notify"), t("Desktop notifications, when the chat isn't the one in front of you. Muted chats only notify @mentions."),
-        choices("notify", [
-          ["all", t("All messages")],
-          ["mentions", t("Only @mentions and calls")],
-        ], PREF.get("notify", "all"), notify("notify"))),
+      group(t("Which ones notify"), t("Desktop notifications, when the chat isn't the one in front of you; Teams' Activity follows the same choices. Muted chats only notify @mentions."),
+        teamsToggle(t("Chat messages"), t("Off: only @mentions and calls"), "chat"),
+        teamsPick(t("@mentions of you"), "mentions"),
+        teamsPick(t("Likes and reactions to your messages"), "reactions")),
       group(t("Kept on this computer"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), keep),
     ];
   },
@@ -721,11 +722,15 @@ const TEAMS_HINT = () => t("As in Teams: a change made there shows here, and one
 // this computer's copy of them, as Teams has them: the look ones, and the
 // notifications' that Rust (alerts.rs) applies
 const TEAMS_PREFS = { notify_preview: "notifyPreview", mute_all: "teamsMute", urgent: "teamsUrgent", sounds: "teamsSounds", in_meetings: "teamsInMeetings" };
+const TEAMS_CHOICES = { mentions: "teamsMentions", reactions: "teamsReactions" };
 function adoptTeams(s) {
   teamsKnown = s;
   PREF.set("previews", s.previews ? "1" : "0");
   PREF.set("density", s.compact ? "compact" : "comfy");
   for (const [k, p] of Object.entries(TEAMS_PREFS)) if (k in s) PREF.set(p, s[k] ? "1" : "0");
+  for (const [k, p] of Object.entries(TEAMS_CHOICES)) if (k in s) PREF.set(p, s[k]);
+  // Teams' chat messages on or off: our "all" or "only @mentions"
+  if ("chat" in s) PREF.set("notify", s.chat ? "all" : "mentions");
   applyLook();
   sendNotifyPrefs();
 }
@@ -738,6 +743,7 @@ function setTeams(key, on) {
   if (key === "previews") PREF.set("previews", on ? "1" : "0");
   if (key === "compact") PREF.set("density", on ? "compact" : "comfy");
   if (TEAMS_PREFS[key]) PREF.set(TEAMS_PREFS[key], on ? "1" : "0");
+  if (key === "chat") PREF.set("notify", on ? "all" : "mentions");
   applyLook();
   sendNotifyPrefs();
   return invoke("teams_set", { key, on }).then(
@@ -749,6 +755,34 @@ function setTeams(key, on) {
     },
   );
 }
+// one kind's notifications, a choice of three; as setTeams, put back if Teams refuses
+function teamsPick(label, key) {
+  const items = [["banner", t("Notification and Activity")], ["feed", t("Only in the Activity")], ["off", t("Turned off")]];
+  const now = teamsKnown?.[key] || PREF.get(TEAMS_CHOICES[key], key === "reactions" ? "feed" : "banner");
+  const row = pickRow(label, null, items, now, (v) => {
+    const was = { ...(teamsKnown || {}) };
+    PREF.set(TEAMS_CHOICES[key], v);
+    sendNotifyPrefs();
+    invoke("teams_choose", { key, choice: v }).then(
+      () => (teamsKnown = { ...was, [key]: v }),
+      (e) => {
+        toast(t("Teams did not take it: {0}", [String(e).replace(/^[^:]+: /, "")]));
+        if (teamsKnown) adoptTeams(was);
+        if (document.querySelector(".settings-page")) openSettings("chats");
+      },
+    );
+  });
+  const sel = row.querySelector("select");
+  if (!teamsKnown) {
+    sel.disabled = true;
+    readTeams().then(() => {
+      sel.disabled = false;
+      if (teamsKnown?.[key]) sel.value = teamsKnown[key];
+    });
+  }
+  return row;
+}
+
 // a switch for one Teams keeps; off until Teams answers
 function teamsToggle(label, hint, key) {
   const row = toggle(label, hint, !!teamsKnown?.[key], (on) => setTeams(key, on));
