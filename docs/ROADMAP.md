@@ -99,7 +99,10 @@ screen lives in memory.
 - **Settings synced with the platforms (the user, 2026-12-22).** A setting
   Teams or Outlook has is theirs: read from them, written back to them,
   through their own calls. Not all of it: the filtered list and the order
-  are in `docs/settings-sync.md`. Every call there still has to be probed.
+  are in `docs/settings-sync.md`. Outlook's are read and written (new
+  rules too, without forwarding); Teams' read receipts, previews, density and the
+  notifications' general options (mute all, urgent, sound, preview,
+  during meetings) and kinds (chat, @mentions, reactions) are synced.
 - **Panels and widgets (the user, 2026-12-22).** No free docking as an
   IDE's: panels in fixed places on the screen, later. Jira and GitHub came
   first as lists in the chat list (`docs/api/work.md`); other widgets

@@ -237,7 +237,7 @@ MOCK = """
       case "presence": return Object.fromEntries(a.mris.map((m, i) => [m, { availability: ["Available", "Busy", "Away"][i % 3], activity: ["Available", "InAMeeting", "Away"][i % 3], note: i === 0 ? "De férias até 5/1 🌴" : null, out_of_office: i === 1 }]));
       case "profile_more": return { office: "Lume Centro", city: "Belo Horizonte, MG", phones: ["+55 31 3000-0000"], mobile: null, hours: { start: "08:00", end: "17:00", days: ["monday"], zone: "America/Sao_Paulo" }, reports: 0, chain: [{ mri: "8:orgid:9", name: "Caio Lima", job: "Diretor", department: "Diretoria", reports: 42 }, { mri: "8:orgid:2", name: "Bia Rocha", job: "Gerente de produto", department: "Design", reports: 8 }] };
       case "profile": return { mri: a.mri, name: "Ana Souza", email: "ana@example.com", job: "Product designer", department: "Design", company: "Lume", guest: false, external: a.mri === "8:ext", presence: { availability: "Available", activity: "Available", note: "De férias até 5/1 🌴", out_of_office: false } };
-      case "people_search": return [{ mri: "8:orgid:1", name: "Ana Souza", detail: "Product designer", email: "ana@example.com" }, { mri: "8:orgid:4", name: "Ana Paula Reis", detail: "ana.reis@example.com", email: "ana.reis@example.com" }];
+      case "people_search": return [{ mri: "8:orgid:ana", name: "Ana Souza", detail: "Product designer", email: "ana@example.com" }, { mri: "8:orgid:4", name: "Ana Paula Reis", detail: "ana.reis@example.com", email: "ana.reis@example.com" }];
       case "statuses": return [["Available", "Available"], ["Busy", "Busy"], ["Do not disturb", "DoNotDisturb"], ["Be right back", "BeRightBack"], ["Appear away", "Away"], ["Appear offline", "Offline"]];
       case "saved_list": {
         const d = data.messages["19:design@thread.v2"];
@@ -277,17 +277,28 @@ MOCK = """
         return {
           auto_reply: { state: "scheduled", start_ms: +start + 13 * day, end_ms: +start + 17 * day + 10 * 3600e3, outside: "contacts", inside_html: "<p>Estou de férias até dia 8. Para urgências, fale com a Bia.</p>", outside_html: "" },
           mail: { mark_read: "shown", mark_read_secs: 0, read_receipts: "never", newest_on_top: true, after_move: "next", focused_inbox: true, undo_send_secs: 10, empty_deleted_on_exit: false },
-          categories: [["Lume", 7], ["Projeto Mia", 4], ["Urgente", 0], ["Financeiro", 3], ["Leitura", 8], ["Sem cor", -1]].map(([name, color]) => ({ name, color })),
+          categories: [["Lume", 7], ["Projeto Mia", 4], ["Urgente", 0], ["Financeiro", 3], ["Leitura", 8], ["Sem cor", -1]].map(([name, color], i) => ({ id: "c" + i, name, color })),
           rules: [
-            { name: "Avisos do sistema", enabled: true, description: "Se a mensagem: vier de avisos@example.com\\nFaça o seguinte: mover a mensagem para a pasta 'Alertas'" },
-            { name: "Projeto Lume", enabled: true, description: "Se a mensagem: incluir 'Lume' no assunto\\nFaça o seguinte: atribuir a categoria 'Lume'" },
-            { name: "Boletins", enabled: false, description: "Se a mensagem: vier de boletim@example.com\\nFaça o seguinte: marcar como lida" },
+            { id: "r1", priority: 1, name: "Avisos do sistema", enabled: true, description: "Se a mensagem: vier de avisos@example.com\\nFaça o seguinte: mover a mensagem para a pasta 'Alertas'" },
+            { id: "r2", priority: 2, name: "Projeto Lume", enabled: true, description: "Se a mensagem: incluir 'Lume' no assunto\\nFaça o seguinte: atribuir a categoria 'Lume'" },
+            { id: "r3", priority: 3, name: "Boletins", enabled: false, description: "Se a mensagem: vier de boletim@example.com\\nFaça o seguinte: marcar como lida" },
           ],
-          junk: { enabled: true, trusted_only: false, contacts_trusted: false, safe_senders: 12, blocked_senders: 1 },
-          calendar: { meeting_minutes: 30, reminder_minutes: 15, reminders: true, online_meeting_always: false, week_start: 0, work_start: 480, work_end: 1080, work_days: 62, show_week_numbers: false, events_from_email: true },
+          junk: { enabled: true, trusted_only: false, contacts_trusted: false, safe_senders: ["example.com", "ana@example.com", "bia@example.com", "caio@example.com"], blocked_senders: ["promo@example.net"] },
+          calendar: { meeting_minutes: 30, reminder_minutes: 15, reminders: true, online_meeting_always: false, week_start: 0, work_start: 480, work_end: 1080, work_days: 62, show_week_numbers: false, events_from_email: true, delete_answered: true, decline_when_busy: false, keep_declined: false },
           errors: [],
         };
       }
+      case "outlook_set": return null;
+      case "outlook_rule": return null;
+      case "teams_settings": return { read_receipts: true, previews: false, compact: false, mute_all: false, urgent: true, sounds: true, notify_preview: true, in_meetings: false, chat: true, mentions: "banner", reactions: "feed" };
+      case "teams_set": return null;
+      case "teams_choose": return null;
+      case "outlook_new_rule": return null;
+      case "mail_rename_folder": return null;
+      case "mail_storage": return { used: 36.3e9, quota: 106.3e9, warn: 105.2e9, folders: [["Arquivo Morto", 31.3e9, 45537], ["Caixa de Entrada", 2.4e9, 10719], ["Itens Enviados", 1.7e9, 2367], ["Projetos", 0.42e9, 812], ["Erros", 0.18e9, 1503], ["Acompanhar", 0.06e9, 97], ["Rascunhos", 0.01e9, 12], ["Itens Excluídos", 0.008e9, 40], ["Lixo", 0.002e9, 9]] };
+      case "mail_headers": return [["Received", "from mx.example.com by mail.example.com; Wed, 23 Dec 2026 07:48:00 +0000"], ["From", "Bia Rocha <bia@example.com>"], ["To", "Mia Prado <mia@example.com>"], ["Subject", "Orçamento 2027"], ["Authentication-Results", "spf=pass; dkim=pass; dmarc=pass"]];
+      case "mail_save_eml": return "/home/mia/Downloads/Orçamento 2027.eml";
+      case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {
         const now = Date.now();
         const week = await invoke("agenda", { fromMs: now - 3 * 864e5, toMs: now + 11 * 864e5 });

@@ -204,12 +204,16 @@ pub async fn mail_frame_answer(h: AppHandle, id: i64, text: String, transcript: 
 }
 
 /// The TUI's program (its `mcp` serves the chat to Claude): next to this
-/// one, else on the PATH.
+/// one, else on the PATH, else in your own bin folders.
 fn tui_exe() -> Option<PathBuf> {
     let name = format!("ttuyrmsh{}", std::env::consts::EXE_SUFFIX);
     let here = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&name)));
+    // opened from the desktop's menu, the PATH has none of your own folders
+    // (a terminal's login shell adds them): those too, where installs go
+    let home = std::env::home_dir().map(|h| [h.join(".local/bin"), h.join(".cargo/bin"), h.join(".local/share/ttuyrmsh/bin")]).into_iter().flatten().map(|d| d.join(&name));
     here.into_iter()
         .chain(std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).map(|d| d.join(&name)).collect::<Vec<_>>()))
+        .chain(home)
         .find(|p| p.is_file())
 }
 

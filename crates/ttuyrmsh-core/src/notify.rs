@@ -11,7 +11,7 @@
 //! D-Bus on Linux), grouped with only the newest message, or one card per
 //! message. The last two avoid D-Bus and its memory.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,14 @@ pub fn set_mode(new: Mode) {
     if MODE.swap(new as u8, Ordering::Relaxed) != new as u8 {
         groups().clear();
     }
+}
+
+/// Whether the cards make their sound (Teams' "Play sounds with
+/// notifications"): off asks the notification service for silence.
+static SOUND: AtomicBool = AtomicBool::new(true);
+
+pub fn set_sound(on: bool) {
+    SOUND.store(on, Ordering::Relaxed);
 }
 
 /// How long after the last message a new one still joins the same group.
@@ -253,6 +261,9 @@ mod send {
     pub fn run(summary: &str, text: &str, replaces: u32) -> Option<u32> {
         let mut cmd = Command::new("notify-send");
         cmd.args(["--app-name=ttuyrmsh", "--icon=mail-message-new", "--print-id"]);
+        if !super::SOUND.load(super::Ordering::Relaxed) {
+            cmd.arg("--hint=boolean:suppress-sound:true");
+        }
         if replaces > 0 {
             cmd.arg(format!("--replace-id={replaces}"));
         }
@@ -330,7 +341,10 @@ mod dbus {
     }
 
     fn notify(c: &Connection, job: &Job, replaces: u32) -> zbus::Result<u32> {
-        let hints: HashMap<&str, Value> = HashMap::from([("category", Value::from("im.received"))]);
+        let mut hints: HashMap<&str, Value> = HashMap::from([("category", Value::from("im.received"))]);
+        if !super::SOUND.load(super::Ordering::Relaxed) {
+            hints.insert("suppress-sound", Value::from(true));
+        }
         // "default" is the click on the card; "open" is a button, which also
         // makes GNOME show the expand arrow on a group whose messages are
         // short (it shows one only when the text is cut or there is a button)

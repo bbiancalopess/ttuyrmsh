@@ -5,7 +5,7 @@
 //
 //              name   icon  color  order   query
 //   Teams      yours  ✓     ✓      yours   -
-//   Outlook    -      ✓     ✓      -       -
+//   Outlook    yours* ✓     ✓      -       -     (* your folders, renamed in Outlook)
 //   lists      ✓      ✓     ✓      -       filter, repo, account
 //
 // Icon and color are kept only here (the own table); a Teams section's
@@ -14,10 +14,12 @@
 // (the colors and tintHead are in app.js: the list is drawn
 // before this file runs)
 
-// what: {kind: "chat", sec} | {kind: "mail", folder, name} | {kind: "work", source, list?}
+// what: {kind: "chat", sec, chat?} | {kind: "mail", folder, name} | {kind: "work", source, list?};
+// a chat one with no `sec` is a new section (with `chat` moved into it)
 async function sectionDialog(what) {
   if (!LIVE) return toast(t("Offline: showing the cache"));
-  const key = what.kind === "chat" ? what.sec.id : what.kind === "mail" ? "mail:" + what.folder.id : what.list ? "work:" + what.list.id : null;
+  const fresh = what.kind === "chat" && !what.sec;
+  const key = what.kind === "chat" ? (fresh ? null : what.sec.id) : what.kind === "mail" ? "mail:" + what.folder.id : what.list ? "work:" + what.list.id : null;
   // a list's accounts: read first, to say so when there is none
   let accounts = [];
   if (what.kind === "work") {
@@ -28,9 +30,9 @@ async function sectionDialog(what) {
       return openSettings("tasks");
     }
   }
-  const yours = what.kind === "chat" && what.sec.kind !== "recent";
+  const yours = what.kind === "chat" && (fresh || what.sec.kind !== "recent");
   const l = what.list;
-  const title = what.kind === "work" && !l ? (what.source === "jira" ? t("New Jira list") : t("New GitHub list")) : t("Edit section");
+  const title = what.kind === "work" && !l ? (what.source === "jira" ? t("New Jira list") : t("New GitHub list")) : fresh ? t("New section") : t("Edit section");
   modal(title, (card, close) => {
     card.classList.add("work-dialog", "sec-dialog");
     const field = (label, ...nodes) => {
@@ -45,8 +47,13 @@ async function sectionDialog(what) {
       name = el("input", "field");
       name.maxLength = what.kind === "work" ? 60 : 50;
       name.placeholder = what.kind === "work" ? t("Name the list") : t("Name the section");
-      name.value = what.kind === "chat" ? secName(what.sec) : l ? l.name : "";
+      name.value = what.kind === "chat" ? (fresh ? "" : secName(what.sec)) : l ? l.name : "";
       field(t("Name"), name);
+    } else if (what.kind === "mail" && !what.folder.well_known) {
+      // one of your folders: its name is Outlook's, renamed there
+      name = el("input", "field");
+      name.value = what.folder.name;
+      field(t("Name"), name, el("p", "hint", t("In Outlook too: the folder is renamed there.")));
     } else card.appendChild(el("p", "hint", what.kind === "mail" ? t("Outlook's folder {0}", { 0: what.name }) : secName(what.sec)));
     // icon and color: only here
     let pickedIcon = key ? icons[key] || "" : "";
@@ -92,7 +99,7 @@ async function sectionDialog(what) {
       return box;
     };
     // order: a section of yours
-    let sort = yours ? what.sec.sort : null;
+    let sort = yours ? (fresh ? "custom" : what.sec.sort) : null;
     if (yours) field(t("Sort"), choice([["custom", t("Custom")], ["recent", t("Most recent")]], sort, (v) => (sort = v)));
     // a list's query: whose account, which repository, the filter
     let account = null, repo = null, filter = null;
@@ -124,7 +131,7 @@ async function sectionDialog(what) {
     card.appendChild(err);
     // buttons: remove (what can go), cancel, save
     const row = el("div", "btns");
-    if (yours || l) {
+    if ((yours && !fresh) || l) {
       const rm = el("button", "btn danger sec-remove", what.kind === "work" ? t("Remove list") : t("Remove section"));
       rm.addEventListener("click", () => {
         close();
@@ -135,7 +142,7 @@ async function sectionDialog(what) {
     }
     const cancel = el("button", "btn", t("Cancel"));
     cancel.addEventListener("click", close);
-    const ok = el("button", "btn primary", what.kind === "work" && !l ? t("Create") : t("Save"));
+    const ok = el("button", "btn primary", (what.kind === "work" && !l) || fresh ? t("Create") : t("Save"));
     row.append(cancel, ok);
     card.appendChild(row);
     ok.addEventListener("click", async () => {
@@ -145,6 +152,19 @@ async function sectionDialog(what) {
           const id = await invoke("work_save_list", { id: l ? l.id : null, name: name.value || filter.value.slice(0, 40), source: what.source, filter: filter.value, repo: repo ? repo.value : null, account: account.value });
           k = "work:" + id;
           if (!l || l.filter !== filter.value || (l.repo || "") !== (repo ? repo.value : "") || l.account !== account.value) workRows.delete(id);
+        } else if (what.kind === "mail" && name && name.value.trim() && name.value.trim() !== what.folder.name) {
+          await invoke("mail_rename_folder", { id: what.folder.id, name: name.value.trim() });
+          what.folder.name = name.value.trim();
+        } else if (fresh) {
+          const n = name.value.trim();
+          if (!n) return name.focus();
+          const id = await invoke("section_new", { name: n });
+          await loadSections();
+          const sec = sections.find((x) => x.id === id);
+          k = id;
+          if (sec && sort !== sec.sort) changeSection(sec, { sort });
+          if (sec && what.chat) await moveChat(what.chat, sectionOf(what.chat.id), sec);
+          else toast(t("Section {0} made", { 0: n }));
         } else if (what.kind === "chat" && yours) {
           const change = {};
           const n = name.value.trim();

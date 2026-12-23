@@ -90,8 +90,15 @@ yours), Copy link, Ask Claude (the bar's ✦ and the menu) and Ignore
 conversation. Checked live on a test mail: each reaction (Outlook
 refuses "angry"), changing and removing yours, ignore on and off.
 
+Then (2026-12-23), after "Ignore conversation": Message details (the
+headers, read from the top of the message's MIME: `GetItem` with
+`InternetMessageHeaders` came back empty), Save as file (.eml, `GetItem`
+`IncludeMimeContent`, to the downloads folder) and Print (a plain copy of
+the thread, the webview's print). Details and .eml read live on a real
+message; print not tried in the app (it opens the system's print dialog).
+
 Still to do: stop ignoring (from Deleted Items), forward as attachment,
-send again, junk, phishing, block, details, save as .eml, print.
+send again, junk, phishing, block.
 
 ## The order, as Teams'
 

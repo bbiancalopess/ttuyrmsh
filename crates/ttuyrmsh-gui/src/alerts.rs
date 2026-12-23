@@ -45,22 +45,70 @@ pub struct Prefs {
     preview: bool,
     /// your status is Do not disturb (or presenting): nothing but @ you
     dnd: bool,
+    /// Teams' "Mute all notifications (except calls and meetings)", or you
+    /// are in a meeting and Teams hides them then: no messages, no mail
+    hush: bool,
+    /// an urgent message notifies even so
+    urgent: bool,
+    /// Teams' banner for @mentions of you, and for reactions to your messages
+    mention_banner: bool,
+    reaction_banner: bool,
 }
 
 impl Prefs {
     /// New mail: (keep quiet, show its text). It follows the chats'
     /// setting: off, or only @ you (mail never is), or Do not disturb.
     pub fn quiet_for_mail(&self) -> (bool, bool) {
-        (self.chats == "off" || self.chats == "mentions" || self.dnd, self.preview)
+        (self.chats == "off" || self.chats == "mentions" || self.dnd || self.hush, self.preview)
+    }
+
+    /// Whether a message stays quiet; `at_me` an @ to you (or a call in a
+    /// 1:1), `urgent` sent as urgent.
+    fn quiet_for(&self, at_me: bool, urgent: bool) -> bool {
+        if self.hush {
+            return !(self.urgent && urgent);
+        }
+        if at_me {
+            return self.chats == "off";
+        }
+        self.chats == "off" || self.chats == "mentions" || self.dnd
+    }
+
+    /// A reaction to your message: only when Teams shows those in a banner.
+    fn quiet_for_reaction(&self) -> bool {
+        !self.reaction_banner || self.hush || self.dnd || self.chats == "off"
     }
 }
 
-pub static PREFS: Mutex<Prefs> = Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false });
+pub static PREFS: Mutex<Prefs> =
+    Mutex::new(Prefs { chats: String::new(), meetings: true, preview: true, dnd: false, hush: false, urgent: false, mention_banner: true, reaction_banner: false });
 
 #[tauri::command]
-pub fn notify_prefs(chats: String, meetings: bool, preview: bool, dnd: bool, style: String) {
+#[allow(clippy::too_many_arguments)]
+pub fn notify_prefs(
+    chats: String,
+    meetings: bool,
+    preview: bool,
+    dnd: bool,
+    style: String,
+    hush: Option<bool>,
+    urgent: Option<bool>,
+    sounds: Option<bool>,
+    mentions: Option<String>,
+    reactions: Option<String>,
+) {
+    ttuyrmsh_core::notify::set_sound(sounds.unwrap_or(true));
     if let Ok(mut p) = PREFS.lock() {
-        *p = Prefs { chats, meetings, preview, dnd };
+        *p = Prefs {
+            chats,
+            meetings,
+            preview,
+            dnd,
+            hush: hush.unwrap_or(false),
+            urgent: urgent.unwrap_or(false),
+            mention_banner: mentions.as_deref().is_none_or(|m| m == "banner"),
+            reaction_banner: reactions.as_deref() == Some("banner"),
+        };
     }
     notify::set_mode(Mode::parse(&style).unwrap_or_default());
 }
@@ -97,11 +145,45 @@ pub fn message(app: &App, c: &Conversation, m: &Message) {
     let Ok(names) = app.names.read() else { return };
     if let Some((title, who, text)) = news(&app.me, &names, c, m, looking, crate::started_ms()) {
         let Ok(p) = PREFS.lock() else { return };
-        let at_me = title.starts_with("@ ") || title.starts_with("📞");
-        if p.chats == "off" || ((p.chats == "mentions" || p.dnd) && !at_me) {
+        let mention = title.starts_with("@ ");
+        let at_me = mention || title.starts_with("📞");
+        // an @ to you, when Teams keeps those to the Activity: as any message
+        let at_me = at_me && !(mention && !p.mention_banner);
+        if p.quiet_for(at_me, m.importance() == Some(ttuyrmsh_core::activity::Importance::Urgent)) {
             return;
         }
         desktop_notify(&c.id, &title, &who, if p.preview { &text } else { "…" });
+    }
+}
+
+/// Whether the Activity's entries are worth reading for notifications.
+pub fn wants_feed() -> bool {
+    on() && PREFS.lock().is_ok_and(|p| !p.quiet_for_reaction())
+}
+
+/// Newest entry of Teams' Activity already looked at (ms).
+static FEED_SEEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Teams' Activity changed: a reaction to a message of yours notifies when
+/// Teams shows those in a banner (mentions come with the chat's message).
+pub fn feed(items: &[ttuyrmsh_core::feed::Item]) {
+    use std::sync::atomic::Ordering;
+    use ttuyrmsh_core::feed::Kind;
+    if !on() {
+        return;
+    }
+    let seen = FEED_SEEN.load(Ordering::Relaxed).max(crate::started_ms() as i64);
+    let newest = items.iter().map(|i| i.at_ms).max().unwrap_or(seen);
+    FEED_SEEN.store(newest.max(seen), Ordering::Relaxed);
+    let Ok(p) = PREFS.lock() else { return };
+    if p.quiet_for_reaction() {
+        return;
+    }
+    for item in items.iter().filter(|i| i.kind == Kind::Reaction && !i.read && i.at_ms > seen) {
+        let who = if item.count > 1 { format!("{} (+{})", item.name, item.count - 1) } else { item.name.clone() };
+        let text = if p.preview { item.preview.clone() } else { "…".into() };
+        let emoji = ttuyrmsh_core::reactions::emoji_for(&item.sub);
+        desktop_notify(ttuyrmsh_core::feed::FEED_ID, &format!("{emoji} {who} reacted to your message"), "", &text);
     }
 }
 
@@ -194,6 +276,22 @@ mod tests {
             "from": format!("https://x/v1/users/ME/contacts/{from}"), "properties": {},
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn muted_as_in_teams_but_urgent_when_allowed() {
+        let p = |chats: &str, dnd, hush, urgent| Prefs { chats: chats.into(), meetings: true, preview: true, dnd, hush, urgent, mention_banner: true, reaction_banner: true };
+        assert!(!p("all", false, false, false).quiet_for(false, false));
+        assert!(p("mentions", false, false, false).quiet_for(false, false));
+        assert!(!p("mentions", false, false, false).quiet_for(true, false));
+        assert!(p("all", true, false, false).quiet_for(false, false));
+        // muted: even an @ to you, unless urgent ones may come through
+        assert!(p("all", false, true, false).quiet_for(true, true));
+        assert!(!p("all", false, true, true).quiet_for(false, true));
+        assert!(p("all", false, true, true).quiet_for(true, false));
+        assert!(p("all", false, true, false).quiet_for_mail().0);
+        assert!(!p("all", false, false, false).quiet_for_reaction());
+        assert!(p("all", true, false, false).quiet_for_reaction());
     }
 
     #[test]

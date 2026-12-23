@@ -34,11 +34,55 @@ async fn token(h: &AppHandle) -> Result<(std::sync::Arc<crate::live::Backend>, S
     Ok((b, t))
 }
 
-/// Your Outlook settings, as Outlook has them (shown, not yet changed here).
+/// Your Outlook settings, as Outlook has them.
 #[tauri::command]
 pub async fn outlook_settings(h: AppHandle) -> Result<ttuyrmsh_core::outlook_settings::OutlookSettings, String> {
     let (b, t) = token(&h).await?;
     Ok(ttuyrmsh_core::outlook_settings::read(&b.http, &t).await)
+}
+
+/// Changes some of them in Outlook: `part` mail, calendar, junk or auto_reply, `changes` by
+/// the names `outlook_settings` gives.
+#[tauri::command]
+pub async fn outlook_set(h: AppHandle, part: String, changes: serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::set(&b.http, &t, &part, &changes).await.map_err(err)
+}
+
+/// An inbox rule: `act` on, off, delete or move (to `priority`).
+#[tauri::command]
+pub async fn outlook_rule(h: AppHandle, act: String, id: String, priority: Option<i64>) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::rule(&b.http, &t, &act, &id, priority).await.map_err(err)
+}
+
+/// Renames one of your mail folders, in Outlook.
+#[tauri::command]
+pub async fn mail_rename_folder(h: AppHandle, id: String, name: String) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    mail::rename_folder(&b.http, &t, &id, &name).await.map_err(err)
+}
+
+/// A new inbox rule, made in Outlook.
+#[tauri::command]
+pub async fn outlook_new_rule(h: AppHandle, rule: ttuyrmsh_core::outlook_settings::NewRule) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::new_rule(&b.http, &t, &rule).await.map_err(err)
+}
+
+/// A category: `act` add (gives its id), color or delete.
+#[tauri::command]
+pub async fn outlook_category(h: AppHandle, act: String, id: Option<String>, name: Option<String>, color: Option<i64>) -> Result<Option<String>, String> {
+    use ttuyrmsh_core::outlook_settings as os;
+    let (b, t) = token(&h).await?;
+    let id = id.unwrap_or_default();
+    match act.as_str() {
+        "add" => os::add_category(&b.http, &t, name.as_deref().unwrap_or(""), color.unwrap_or(-1)).await.map(Some),
+        "color" => os::color_category(&b.http, &t, &id, color.unwrap_or(-1)).await.map(|_| None),
+        "delete" => os::delete_category(&b.http, &t, &id).await.map(|_| None),
+        _ => return Err(format!("no such category action: {act}")),
+    }
+    .map_err(err)
 }
 
 fn me() -> &'static str {
@@ -372,6 +416,33 @@ pub async fn mail_file(h: AppHandle, id: String, open: Option<bool>) -> Result<S
     if open != Some(false) {
         system::open_file(&path).map_err(err)?;
     }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// The mailbox's room in Outlook, and each folder's.
+#[tauri::command]
+pub async fn mail_storage(h: AppHandle) -> Result<mail::Storage, String> {
+    let (b, t) = token(&h).await?;
+    mail::storage(&b.http, &t).await.map_err(err)
+}
+
+/// A message's Internet headers: (name, value), the route included.
+#[tauri::command]
+pub async fn mail_headers(h: AppHandle, id: String) -> Result<Vec<(String, String)>, String> {
+    let (b, t) = token(&h).await?;
+    mail::headers(&b.http, &t, &id).await.map_err(err)
+}
+
+/// The message as a .eml file in the downloads folder, named by its
+/// subject. Gives where it went.
+#[tauri::command]
+pub async fn mail_save_eml(h: AppHandle, id: String, subject: String) -> Result<String, String> {
+    use ttuyrmsh_core::share;
+    let (b, t) = token(&h).await?;
+    let bytes = mail::mime(&b.http, &t, &id).await.map_err(err)?;
+    let base: String = subject.chars().map(|c| if c.is_alphanumeric() || " -_.,()".contains(c) { c } else { '_' }).collect::<String>().trim().chars().take(80).collect();
+    let name = format!("{}.eml", if base.is_empty() { "message" } else { &base });
+    let path = share::save(&share::downloads_dir().map_err(err)?, &name, &bytes).map_err(err)?;
     Ok(path.to_string_lossy().into_owned())
 }
 
