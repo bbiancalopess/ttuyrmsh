@@ -1177,7 +1177,9 @@ pub async fn storage(http: &Client, token: &str) -> Result<Storage> {
 
 /// A folder's PR_MESSAGE_SIZE_EXTENDED, as FindFolder gives it.
 fn size_of(v: &Value) -> Option<u64> {
-    v["ExtendedProperty"].as_array()?.iter().find(|p| p["ExtendedFieldURI"]["PropertyTag"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("0x0e08")))?["Value"].as_str()?.parse().ok()
+    // the tag comes back as "0xe08" (no leading zero)
+    let tag = |p: &Value| p["ExtendedFieldURI"]["PropertyTag"].as_str().and_then(|t| u32::from_str_radix(t.trim_start_matches("0x").trim_start_matches("0X"), 16).ok());
+    v["ExtendedProperty"].as_array()?.iter().find(|p| tag(p) == Some(0x0e08))?["Value"].as_str()?.parse().ok()
 }
 
 /// A message's Internet headers (Outlook's "View ▸ Message details"):
@@ -1752,7 +1754,7 @@ mod tests {
 
     #[test]
     fn a_folders_size_as_findfolder_gives_it() {
-        let v = json!({ "ExtendedProperty": [{ "ExtendedFieldURI": { "PropertyTag": "0xe08", "PropertyType": "Long" }, "Value": "1" }, { "ExtendedFieldURI": { "PropertyTag": "0x0e08" }, "Value": "2048" }] });
+        let v = json!({ "ExtendedProperty": [{ "ExtendedFieldURI": { "PropertyTag": "0x10f4", "PropertyType": "Boolean" }, "Value": "true" }, { "ExtendedFieldURI": { "PropertyTag": "0xe08", "PropertyType": "Long" }, "Value": "2048" }] });
         assert_eq!(size_of(&v), Some(2048));
         assert_eq!(size_of(&json!({})), None);
     }
