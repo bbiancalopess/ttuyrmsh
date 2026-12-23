@@ -91,6 +91,12 @@ pub struct CalendarOptions {
     pub work_days: u32,
     pub show_week_numbers: bool,
     pub events_from_email: bool,
+    /// invites: the request goes away once answered
+    pub delete_answered: bool,
+    /// invites: one that clashes with a busy time is declined by itself
+    pub decline_when_busy: bool,
+    /// invites: a declined one stays in the calendar
+    pub keep_declined: bool,
 }
 
 /// All of it; a part Outlook did not give is None (its error in `errors`).
@@ -194,6 +200,9 @@ fn calendar_fields(changes: &Map<String, Value>) -> Result<Value> {
             "work_days" => ("WorkDays", count(k, v, 127)?),
             "show_week_numbers" => ("ShowWeekNumbers", flag(k, v)?),
             "events_from_email" => ("EventsFromEmailEnabled", flag(k, v)?),
+            "delete_answered" => ("DeleteMeetingRequestOnRespond", flag(k, v)?),
+            "decline_when_busy" => ("AutoDeclineWhenBusy", flag(k, v)?),
+            "keep_declined" => ("PreserveDeclinedMeetings", flag(k, v)?),
             _ => bail!("not a calendar setting Outlook changes: {k}"),
         };
         o.insert(name.into(), value);
@@ -516,6 +525,9 @@ fn calendar_options(o: &Value) -> CalendarOptions {
         work_days: num(&o["WorkDays"]),
         show_week_numbers: o["ShowWeekNumbers"].as_bool().unwrap_or(false),
         events_from_email: o["EventsFromEmailEnabled"].as_bool().unwrap_or(false),
+        delete_answered: o["DeleteMeetingRequestOnRespond"].as_bool().unwrap_or(true),
+        decline_when_busy: o["AutoDeclineWhenBusy"].as_bool().unwrap_or(false),
+        keep_declined: o["PreserveDeclinedMeetings"].as_bool().unwrap_or(false),
     }
 }
 
