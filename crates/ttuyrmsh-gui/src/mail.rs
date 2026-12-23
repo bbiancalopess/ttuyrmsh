@@ -56,6 +56,13 @@ pub async fn outlook_rule(h: AppHandle, act: String, id: String, priority: Optio
     ttuyrmsh_core::outlook_settings::rule(&b.http, &t, &act, &id, priority).await.map_err(err)
 }
 
+/// A new inbox rule, made in Outlook.
+#[tauri::command]
+pub async fn outlook_new_rule(h: AppHandle, rule: ttuyrmsh_core::outlook_settings::NewRule) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::new_rule(&b.http, &t, &rule).await.map_err(err)
+}
+
 /// A category: `act` add (gives its id), color or delete.
 #[tauri::command]
 pub async fn outlook_category(h: AppHandle, act: String, id: Option<String>, name: Option<String>, color: Option<i64>) -> Result<Option<String>, String> {

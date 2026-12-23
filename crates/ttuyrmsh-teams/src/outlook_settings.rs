@@ -264,8 +264,86 @@ fn auto_reply_fields(changes: &Map<String, Value>) -> Result<Value> {
     Ok(Value::Object(o))
 }
 
+/// A new rule, as Outlook web's "Add new rule" makes one: when a message
+/// is from one of `from` (and) has one of `subject` in its subject (and)
+/// one of `words` in its subject or body, then the actions. No forwarding:
+/// that sends your mail out, and stays Outlook's.
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct NewRule {
+    pub name: String,
+    pub from: Vec<String>,
+    pub subject: Vec<String>,
+    pub words: Vec<String>,
+    /// move to this folder: (id, name)
+    pub folder: Option<(String, String)>,
+    pub read: bool,
+    pub category: Option<String>,
+    pub delete: bool,
+    /// later rules don't look at the message
+    pub stop: bool,
+}
+
+/// The request's `InboxRule`, checked: a name, a condition, an action.
+fn rule_fields(r: &NewRule) -> Result<Value> {
+    let name = r.name.trim();
+    if name.is_empty() {
+        bail!("the rule needs a name");
+    }
+    let list = |v: &[String]| v.iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let from = list(&r.from);
+    if let Some(bad) = from.iter().find(|a| a.contains(char::is_whitespace) || !a.contains('@')) {
+        bail!("not an address: {bad}");
+    }
+    let (subject, words) = (list(&r.subject), list(&r.words));
+    if from.is_empty() && subject.is_empty() && words.is_empty() {
+        bail!("the rule needs a condition: a sender or words");
+    }
+    let folder = r.folder.as_ref().filter(|(id, _)| !id.is_empty());
+    let category = r.category.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    if folder.is_none() && !r.read && category.is_none() && !r.delete {
+        bail!("the rule needs something to do");
+    }
+    if r.delete && folder.is_some() {
+        bail!("a rule either deletes or moves");
+    }
+    let mut o = Map::new();
+    o.insert("__type".into(), "InboxRule:#Exchange".into());
+    o.insert("Name".into(), name.into());
+    if !from.is_empty() {
+        let people: Vec<Value> = from.iter().map(|a| json!({ "Address": a, "SmtpAddress": a, "DisplayName": a, "RoutingType": "SMTP", "AddressOrigin": 3 })).collect();
+        o.insert("From".into(), people.into());
+    }
+    if !subject.is_empty() {
+        o.insert("SubjectContainsWords".into(), subject.into());
+    }
+    if !words.is_empty() {
+        o.insert("SubjectOrBodyContainsWords".into(), words.into());
+    }
+    if let Some((id, name)) = folder {
+        o.insert("MoveToFolder".into(), json!({ "RawIdentity": id, "DisplayName": name }));
+    }
+    if r.read {
+        o.insert("MarkAsRead".into(), true.into());
+    }
+    if let Some(c) = category {
+        o.insert("ApplyCategory".into(), json!([c]));
+    }
+    if r.delete {
+        o.insert("DeleteMessage".into(), true.into());
+    }
+    if r.stop {
+        o.insert("StopProcessingRules".into(), true.into());
+    }
+    Ok(Value::Object(o))
+}
+
+/// Makes `r` in Outlook; it comes first and on, as Outlook makes them.
+pub async fn new_rule(http: &Client, token: &str, r: &NewRule) -> Result<()> {
+    owa::ask(http, token, "NewInboxRule", json!({ "InboxRule": rule_fields(r)? })).await.map(drop)
+}
+
 /// A rule: `act` on, off, delete, or move (to `priority`, 1 first).
-/// New rules and their conditions are made in Outlook for now.
 pub async fn rule(http: &Client, token: &str, act: &str, id: &str, priority: Option<i64>) -> Result<()> {
     let identity = json!({ "DisplayName": id, "RawIdentity": id });
     let (action, req) = match act {
@@ -444,6 +522,24 @@ fn calendar_options(o: &Value) -> CalendarOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_rule_as_outlook_takes_it() {
+        let r = NewRule { name: " Avisos ".into(), from: vec!["Ana@Example.com".into(), " ".into()], subject: vec!["build".into()], folder: Some(("AAMk1".into(), "Avisos".into())), read: true, stop: true, ..Default::default() };
+        let v = rule_fields(&r).unwrap();
+        assert_eq!(v["Name"], "Avisos");
+        assert_eq!(v["From"][0]["SmtpAddress"], "Ana@Example.com");
+        assert_eq!(v["From"].as_array().unwrap().len(), 1);
+        assert_eq!(v["SubjectContainsWords"], json!(["build"]));
+        assert_eq!(v["MoveToFolder"]["RawIdentity"], "AAMk1");
+        assert_eq!((v["MarkAsRead"].clone(), v["StopProcessingRules"].clone()), (json!(true), json!(true)));
+        assert!(v.get("DeleteMessage").is_none() && v.get("ApplyCategory").is_none());
+        // nothing to match, nothing to do, or both delete and move: refused
+        assert!(rule_fields(&NewRule { name: "x".into(), read: true, ..Default::default() }).is_err());
+        assert!(rule_fields(&NewRule { name: "x".into(), words: vec!["a".into()], ..Default::default() }).is_err());
+        assert!(rule_fields(&NewRule { name: "x".into(), words: vec!["a".into()], delete: true, folder: r.folder.clone(), ..Default::default() }).is_err());
+        assert!(rule_fields(&NewRule { name: " ".into(), words: vec!["a".into()], read: true, ..Default::default() }).is_err());
+    }
 
     #[test]
     fn auto_reply_scheduled_for_contacts() {

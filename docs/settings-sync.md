@@ -99,13 +99,21 @@ NullReferenceException in every shape tried); they go through the REST
 API with the same token. Each write was tried on a real account and put
 back (2026-12-22): automatic replies scheduled years ahead (nothing
 sent), a test rule made, moved and deleted, a test address blocked and
-taken out. Making a new rule is still Outlook's.
+taken out. New rules are made with NewInboxRule (`outlook_settings::new_rule`):
+`{"InboxRule": {"__type": "InboxRule:#Exchange", "Name", "From": [{Address,
+SmtpAddress, DisplayName, RoutingType: "SMTP", AddressOrigin: 3}],
+"SubjectContainsWords", "SubjectOrBodyContainsWords", "MoveToFolder":
+{RawIdentity: the folder's id, DisplayName}, "MarkAsRead", "ApplyCategory",
+"DeleteMessage", "StopProcessingRules"}}`, the shapes the existing rules
+come back in. Outlook puts a new rule first and on (it ignores `Enabled`),
+and adds "stop processing" to one that deletes. Forwarding is left out on
+purpose: it sends your mail out.
 
 ## Order
 
 1. Read them before we write them: each "probe" first becomes a read
    (shown, not yet editable). Done for Outlook (above); Teams next.
-   Written from here: all of Outlook's above but making a rule.
+   Written from here: all of Outlook's above, rules included.
 2. Automatic replies, categories, rules: the three people miss most when
    they live outside Outlook.
 3. The mail reading options (mark as read, conversation view, after a

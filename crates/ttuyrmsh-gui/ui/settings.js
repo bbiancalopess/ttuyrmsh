@@ -1081,7 +1081,89 @@ function rulesGroup(s, redraw) {
     row.append(txt, tools, sw);
     list.appendChild(row);
   });
-  return group(t("Rules"), s.rules.length ? t("In the order Outlook runs them. New rules are made in Outlook for now.") : t("You have none."), list);
+  const add = el("button", "set-cat set-cat-new", "+ " + t("New rule"));
+  add.type = "button";
+  const form = el("div");
+  add.addEventListener("click", () => {
+    if (form.firstChild) return form.replaceChildren(), add.classList.remove("on");
+    add.classList.add("on");
+    form.replaceChildren(newRuleForm(s, reread, failed));
+  });
+  return group(t("Rules"), s.rules.length ? t("In the order Outlook runs them.") : t("You have none."), list, add, form);
+}
+
+// "+ New rule": a sender and/or words, then what to do; forwarding stays Outlook's
+function newRuleForm(s, done, failed) {
+  const box = el("div", "cat-edit rule-new");
+  const field = (ph) => Object.assign(el("input", "field"), { placeholder: ph || "" });
+  const line = (label, ctl) => {
+    const l = el("label", "rule-line");
+    l.append(el("span", null, label), ctl);
+    return l;
+  };
+  const check = (label) => {
+    const l = el("label", "rule-check");
+    const c = Object.assign(el("input"), { type: "checkbox" });
+    l.append(c, el("span", null, label));
+    return [l, c];
+  };
+  const select = (first, items) => {
+    const sel = el("select", "field");
+    sel.appendChild(Object.assign(el("option", null, first), { value: "" }));
+    for (const [v, l] of items) sel.appendChild(Object.assign(el("option", null, l), { value: v }));
+    return sel;
+  };
+  const name = field(t("Name"));
+  const from = field("ana@example.com, bia@example.com");
+  const subject = field(t("words, separated by commas"));
+  const words = field(t("words, separated by commas"));
+  const folder = select(t("Don't move"), []);
+  invoke("mail_folders").then((fs) => {
+    for (const f of fs) folder.appendChild(Object.assign(el("option", null, "\u00a0\u00a0".repeat(f.depth || 0) + f.name), { value: f.id }));
+  }, () => {});
+  const category = select(t("None"), (s.categories || []).map((c) => [c.name, c.name]));
+  const [readRow, read] = check(t("Mark as read"));
+  const [delRow, del] = check(t("Delete it"));
+  const [stopRow, stop] = check(t("Don't run the rules after this one"));
+  del.addEventListener("change", () => (folder.disabled = del.checked));
+  const split = (v) => v.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  const make = el("button", "btn primary", t("Create rule"));
+  make.addEventListener("click", () => {
+    const rule = {
+      name: name.value.trim(),
+      from: split(from.value),
+      subject: split(subject.value),
+      words: split(words.value),
+      folder: folder.value && !del.checked ? [folder.value, folder.selectedOptions[0].textContent.trim()] : null,
+      read: read.checked,
+      category: category.value || null,
+      delete: del.checked,
+      stop: stop.checked,
+    };
+    if (!rule.name) return name.focus();
+    if (!rule.from.length && !rule.subject.length && !rule.words.length) return toast(t("Say which messages: a sender or words."));
+    if (!rule.folder && !rule.read && !rule.category && !rule.delete) return toast(t("Say what to do with them."));
+    make.disabled = true;
+    invoke("outlook_new_rule", { rule }).then(done, (e) => ((make.disabled = false), failed(e)));
+  });
+  setTimeout(() => name.focus());
+  box.append(
+    name,
+    el("h4", null, t("When a message")),
+    line(t("is from"), from),
+    line(t("has in the subject"), subject),
+    line(t("has in the subject or body"), words),
+    el("p", "hint", t("With more than one, all of them must hold.")),
+    el("h4", null, t("Then")),
+    line(t("Move to"), folder),
+    line(t("Categorize"), category),
+    readRow,
+    delRow,
+    stopRow,
+    el("p", "hint", t("It comes first and on, as Outlook makes them.")),
+    make,
+  );
+  return box;
 }
 
 // the junk filter and its two lists, each opened to add or take out

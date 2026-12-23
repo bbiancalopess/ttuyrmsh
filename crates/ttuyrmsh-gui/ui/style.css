@@ -1886,6 +1886,13 @@ button.set-cat:hover, button.set-cat.on { border-color: var(--brand); }
 .set-cat.on { background: var(--hover); }
 .set-cat-new { color: var(--fg2) !important; border-style: dashed !important; }
 .set-cat-new::before { display: none; }
+.rule-new { gap: 6px; max-width: 560px; }
+.rule-new > .field { width: 280px; }
+.rule-new h4 { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--fg2); }
+.rule-line { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; }
+.rule-line > .field { background-color: var(--card); color: var(--fg); padding: 4px 8px; }
+.rule-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.rule-new > .hint { margin: 0; }
 .cat-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
 .cat-edit > .hint { margin: 0; }
 .cat-edit > .field { width: 240px; }
