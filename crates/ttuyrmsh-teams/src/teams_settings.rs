@@ -40,6 +40,9 @@ pub struct TeamsSettings {
     /// (a notification and the Activity), "feed" (only the Activity), "off"
     pub mentions: String,
     pub reactions: String,
+    /// a chat with unread messages opens at the first of them (Teams'
+    /// "Unread chats and channels land on": unread), else at the newest
+    pub last_read: bool,
 }
 
 /// The kinds that are a choice of three, and the two names each is kept
@@ -150,6 +153,8 @@ fn parse(p: &Value) -> TeamsSettings {
         // the two names together: the more of the two
         mentions: most(kind_fields("mentions").expect("known").map(|n| kind_of(&personal, n))),
         reactions: most(kind_fields("reactions").expect("known").map(|n| kind_of(&personal, n))),
+        // Teams' default, unless the organization lands on the newest
+        last_read: personal["messagingSettings"]["navigateToLastReadMessage"].as_bool().unwrap_or(true),
     }
 }
 
@@ -194,6 +199,10 @@ impl ChatClient {
                         set_flags(o, "Chat", (on, false, on));
                     })
                     .await;
+            }
+            "last_read" => {
+                // Teams web's own mutation writes {"messagingSettings": {"navigateToLastReadMessage": on}}
+                return self.change_personal(key, |o| put(o, "messagingSettings", "navigateToLastReadMessage", on.into())).await;
             }
             _ if personal_field(key).is_some() => {
                 let (sec, name, on_v, off_v) = personal_field(key).expect("known key");
@@ -258,10 +267,10 @@ mod tests {
         let s = parse(&json!({ "readReceiptsEnabled": "false", "messageDensity": "COMPACT",
             "simpleCollabUserSettings": "{\"hasUserEnabledMessagePreviews\":true,\"id\":\"x\"}",
             "userPersonalSettings": personal.to_string() }));
-        let want = TeamsSettings { read_receipts: false, previews: true, compact: true, mute_all: true, urgent: false, sounds: false, notify_preview: false, in_meetings: false, chat: true, mentions: "banner".into(), reactions: "banner".into() };
+        let want = TeamsSettings { read_receipts: false, previews: true, compact: true, mute_all: true, urgent: false, sounds: false, notify_preview: false, in_meetings: false, chat: true, mentions: "banner".into(), reactions: "banner".into(), last_read: true };
         assert_eq!(s, want);
         // never changed: Teams' defaults
-        let defaults = TeamsSettings { read_receipts: true, previews: false, compact: false, mute_all: false, urgent: false, sounds: true, notify_preview: true, in_meetings: true, chat: true, mentions: "banner".into(), reactions: "banner".into() };
+        let defaults = TeamsSettings { read_receipts: true, previews: false, compact: false, mute_all: false, urgent: false, sounds: true, notify_preview: true, in_meetings: true, chat: true, mentions: "banner".into(), reactions: "banner".into(), last_read: true };
         assert_eq!(parse(&json!({})), defaults);
     }
 

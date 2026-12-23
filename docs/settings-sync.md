@@ -17,7 +17,7 @@ web app's own traffic (as the mail calls were), never guessed.
 |---|---|---|---|
 | Show message previews in the list | yes, synced | Chats | chat service `/v1/users/ME/properties`: `simpleCollabUserSettings` (a JSON text) `.hasUserEnabledMessagePreviews`; written whole with PUT `?name=simpleCollabUserSettings` |
 | Message density (comfy / compact) | yes, synced | Chats | same properties: `messageDensity` COMFY / COMPACT; PUT `?name=messageDensity` |
-| Open a chat at the last read / newest message | yes | Chats | probe |
+| Open a chat at the last read / newest message | yes | Chats | read and write: userPersonalSettings.messagingSettings.navigateToLastReadMessage (Teams web reads it through GraphQL userPreferences; default on unless the organization lands chats on the newest). GUI only for now: the TUI still opens at the line |
 | Enter sends / Enter is a new line | yes, ours | Chats | Teams offers it only on the desktop app (`enableConfigureEnterToSend` is on for desktop platforms only), no account setting to follow |
 | Read receipts | yes, synced | Chats | same properties: `readReceiptsEnabled` "true" / "false" (missing: on); PUT `?name=readReceiptsEnabled` |
 | Suggested replies | no | | |

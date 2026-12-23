@@ -87,6 +87,7 @@ const SECTIONS = [
 // cards
 function openSettings(at) {
   closeMenu();
+  closeMention(); // its list would stay over the page
   document.querySelector(".settings-page")?.remove();
   const back = el("div", "settings-page");
   const card = back;
@@ -419,6 +420,8 @@ const SECTION_BODY = {
         ["comfy", t("Comfy"), mini(lookTheme(), { list: false, density: "comfy" })],
         ["compact", t("Compact"), mini(lookTheme(), { list: false, density: "compact" })],
       ], PREF.get("density", "comfy"), (v) => setTeams("compact", v === "compact"))),
+      group(t("Opening a chat"), null, pickRow(t("A chat with unread messages opens at"), t("The \"New messages\" line shows either way"),
+        [["1", t("The first unread message")], ["0", t("The newest message")]], PREF.get("teamsLastRead", "1"), (v) => setTeams("last_read", v === "1"))),
       group(t("Privacy"), null, teamsToggle(t("Read receipts"), t("Others see when you've read their messages, and you see when they've read yours"), "read_receipts")),
       group(t("Notifications"), TEAMS_HINT(),
         teamsToggle(t("Mute all notifications"), t("Except calls and meeting reminders, as in Teams."), "mute_all"),
@@ -760,7 +763,7 @@ let teamsKnown = null;
 const TEAMS_HINT = () => t("As in Teams: a change made there shows here, and one made here goes there.");
 // this computer's copy of them, as Teams has them: the look ones, and the
 // notifications' that Rust (alerts.rs) applies
-const TEAMS_PREFS = { notify_preview: "notifyPreview", mute_all: "teamsMute", urgent: "teamsUrgent", sounds: "teamsSounds", in_meetings: "teamsInMeetings" };
+const TEAMS_PREFS = { notify_preview: "notifyPreview", mute_all: "teamsMute", urgent: "teamsUrgent", sounds: "teamsSounds", in_meetings: "teamsInMeetings", last_read: "teamsLastRead" };
 const TEAMS_CHOICES = { mentions: "teamsMentions", reactions: "teamsReactions" };
 function adoptTeams(s) {
   teamsKnown = s;
