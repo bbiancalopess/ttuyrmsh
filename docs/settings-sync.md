@@ -41,11 +41,11 @@ web app's own traffic (as the mail calls were), never guessed.
 
 | Setting | Keep? | Where | API |
 |---|---|---|---|
-| Automatic replies (on, period, inside / outside text) | **yes, first** | E-mail | read: GetMailboxAutoReplyConfiguration (`Options`: AutoReplyState 0/1/2, StartTime, EndTime, ExternalAudience 0/1/2, Internal/ExternalMessage); write: probe its Set… |
+| Automatic replies (on, period, inside / outside text) | **yes, first** | E-mail | read: GetMailboxAutoReplyConfiguration (`Options`: AutoReplyState 0/1/2, StartTime, EndTime, ExternalAudience 0/1/2, Internal/ExternalMessage); write: SetMailboxAutoReplyConfiguration `{"Options": {…}}`, same names; Outlook keeps the messages wrapped in `<html><body>` |
 | Signatures (list, default for new and replies) | yes (we have one) | E-mail | probe: Outlook's roaming signatures |
 | Categories (names, colours) | **yes** | E-mail and Agenda | read: GetOwaUserConfiguration's MasterCategoryList (Name, Color preset 0–24, Id); write: REST `api/v2.0/me/MasterCategories` (POST, PATCH Color, DELETE). The name stays as made (a PATCH of DisplayName answers 200 and keeps the old) |
-| Rules (list, on/off, order, a new one: condition, action, exception) | **yes** | E-mail | read: GetInboxRule (UseServerRulesLoader): Name, Enabled, Priority, Description |
-| Junk: standard / strict, safe and blocked senders | yes | E-mail | read: GetMailboxJunkEmailConfiguration |
+| Rules (list, on/off, order, a new one: condition, action, exception) | **yes** | E-mail | read: GetInboxRule (UseServerRulesLoader): Name, Enabled, Priority, Identity.RawIdentity, Description (an object: RuleDescriptionIf + ConditionDescriptions, …TakeActions + ActionDescriptions, …ExceptIf + ExceptionDescriptions); write: Enable/Disable/RemoveInboxRule `{"Identity": {DisplayName, RawIdentity}}`, SetInboxRule `{"InboxRule": {__type, Identity, Priority}}` to move; NewInboxRule `{"InboxRule": {…}}` makes one (first, and on whatever Enabled says) but the app doesn't make rules yet |
+| Junk: standard / strict, safe and blocked senders | yes | E-mail | read: GetMailboxJunkEmailConfiguration; write: SetMailboxJunkEmailConfiguration (Enabled, TrustedListsOnly, ContactsTrusted, whole lists TrustedSendersAndDomains / BlockedSendersAndDomains) |
 | Focused inbox | later | E-mail | read: UserOptions.IsFocusedInboxEnabled; write: SetMailboxMessageConfiguration IsFocusedInboxEnabled |
 | Conversation view (by conversation / not), newest on top | yes | E-mail | read: UserOptions.ConversationSortOrder; write: ConversationSortOrder 5 (newest on top) / 9 |
 | Mark as read (at once / after N s / never) | yes | E-mail | read: UserOptions.PreviewMarkAsRead, MarkAsReadDelaytime; write: PreviewMarkAsReadBehavior 0 delayed / 1 on selection / 2 never, PreviewMarkAsReadDelaytime |
@@ -92,15 +92,15 @@ or none: one field the organization keeps fails the call. Categories have
 no `service.svc` door that answers (UpdateMasterCategoryList fails with a
 NullReferenceException in every shape tried); they go through the REST
 API with the same token. Each write was tried on a real account and put
-back (2026-12-22). Automatic replies, rules and the junk lists are still
-read only.
+back (2026-12-22): automatic replies scheduled years ahead (nothing
+sent), a test rule made, moved and deleted, a test address blocked and
+taken out. Making a new rule is still Outlook's.
 
 ## Order
 
 1. Read them before we write them: each "probe" first becomes a read
    (shown, not yet editable). Done for Outlook (above); Teams next.
-   Written from here: Outlook's reading options, agenda options and
-   categories.
+   Written from here: all of Outlook's above but making a rule.
 2. Automatic replies, categories, rules: the three people miss most when
    they live outside Outlook.
 3. The mail reading options (mark as read, conversation view, after a

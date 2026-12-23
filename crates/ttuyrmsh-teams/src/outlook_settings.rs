@@ -1,8 +1,8 @@
 //! Your Outlook settings, read as Outlook web reads them (`service.svc`):
 //! automatic replies, how mail is read, categories, rules, junk lists and
 //! the calendar's options. What Outlook has is shown as it is, so a change
-//! made there shows here; how mail is read, the calendar's options and the
-//! categories are also changed from here, in Outlook (docs/settings-sync.md).
+//! made there shows here; each is also changed from here, in Outlook
+//! (docs/settings-sync.md). New rules are still made in Outlook.
 //! Each part is read on its own: one that fails leaves the others.
 
 use anyhow::{bail, Context, Result};
@@ -55,20 +55,24 @@ pub struct Category {
 /// One rule of your inbox, as Outlook describes it.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Rule {
+    /// Outlook's id for it (`Identity.RawIdentity`)
+    pub id: String,
+    /// its place: 1 runs first
+    pub priority: i64,
     pub name: String,
     pub enabled: bool,
     /// Outlook's own words for it ("If the message: … Do the following: …")
     pub description: String,
 }
 
-/// The junk filter: on, and how many addresses each list holds.
+/// The junk filter and its lists (addresses and domains).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Junk {
     pub enabled: bool,
     pub trusted_only: bool,
     pub contacts_trusted: bool,
-    pub safe_senders: usize,
-    pub blocked_senders: usize,
+    pub safe_senders: Vec<String>,
+    pub blocked_senders: Vec<String>,
 }
 
 /// The calendar's options.
@@ -125,13 +129,17 @@ pub async fn read(http: &Client, token: &str) -> OutlookSettings {
 }
 
 /// Changes some settings in Outlook, in one call: `part` is "mail" (the
-/// fields of [`MailOptions`]) or "calendar" ([`CalendarOptions`]); `changes`
-/// their new values, by the same names. Outlook takes all or none: a field
-/// your organization keeps (it says "insufficient permissions") fails them all.
+/// fields of [`MailOptions`]), "calendar" ([`CalendarOptions`]), "junk"
+/// ([`Junk`]; a list is given whole) or "auto_reply" ([`AutoReply`]);
+/// `changes` their new values, by the same names. Outlook takes all or
+/// none: a field your organization keeps (it says "insufficient
+/// permissions") fails them all.
 pub async fn set(http: &Client, token: &str, part: &str, changes: &Map<String, Value>) -> Result<()> {
     let (action, options) = match part {
         "mail" => ("SetMailboxMessageConfiguration", mail_fields(changes)?),
         "calendar" => ("SetMailboxCalendarConfiguration", calendar_fields(changes)?),
+        "junk" => ("SetMailboxJunkEmailConfiguration", junk_fields(changes)?),
+        "auto_reply" => ("SetMailboxAutoReplyConfiguration", auto_reply_fields(changes)?),
         _ => bail!("no such part of Outlook's settings: {part}"),
     };
     owa::ask(http, token, action, json!({ "Options": options })).await.map(drop)
@@ -191,6 +199,86 @@ fn calendar_fields(changes: &Map<String, Value>) -> Result<Value> {
         o.insert(name.into(), value);
     }
     Ok(Value::Object(o))
+}
+
+/// [`Junk`]'s names to Outlook's (SetMailboxJunkEmailConfiguration).
+fn junk_fields(changes: &Map<String, Value>) -> Result<Value> {
+    let mut o = Map::new();
+    for (k, v) in changes {
+        let (name, value) = match k.as_str() {
+            "enabled" => ("Enabled", flag(k, v)?),
+            "trusted_only" => ("TrustedListsOnly", flag(k, v)?),
+            "contacts_trusted" => ("ContactsTrusted", flag(k, v)?),
+            "safe_senders" => ("TrustedSendersAndDomains", addresses(k, v)?),
+            "blocked_senders" => ("BlockedSendersAndDomains", addresses(k, v)?),
+            _ => bail!("not a junk setting Outlook changes: {k}"),
+        };
+        o.insert(name.into(), value);
+    }
+    Ok(Value::Object(o))
+}
+
+/// A whole list of addresses or domains, each with something before or
+/// after a dot or an @, none twice.
+fn addresses(k: &str, v: &Value) -> Result<Value> {
+    let mut out: Vec<String> = Vec::new();
+    for a in v.as_array().with_context(|| format!("{k}: a list"))? {
+        let a = a.as_str().map(str::trim).with_context(|| format!("{k}: addresses"))?;
+        if a.is_empty() || a.contains(char::is_whitespace) || !(a.contains('.') || a.contains('@')) {
+            bail!("{k}: not an address or domain: {a}");
+        }
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(a)) {
+            out.push(a.to_string());
+        }
+    }
+    Ok(json!(out))
+}
+
+/// [`AutoReply`]'s names to Outlook's (SetMailboxAutoReplyConfiguration).
+fn auto_reply_fields(changes: &Map<String, Value>) -> Result<Value> {
+    let mut o = Map::new();
+    let when = |k: &str, v: &Value| -> Result<Value> {
+        let t = v.as_i64().and_then(chrono::DateTime::from_timestamp_millis).with_context(|| format!("{k}: a time"))?;
+        Ok(json!(t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
+    };
+    for (k, v) in changes {
+        let (name, value) = match k.as_str() {
+            "state" => ("AutoReplyState", one_of(k, v, &["off", "on", "scheduled"])?),
+            "start_ms" => ("StartTime", when(k, v)?),
+            "end_ms" => ("EndTime", when(k, v)?),
+            "outside" => ("ExternalAudience", one_of(k, v, &["none", "contacts", "all"])?),
+            "inside_html" => ("InternalMessage", Value::from(v.as_str().with_context(|| format!("{k}: text"))?)),
+            "outside_html" => ("ExternalMessage", Value::from(v.as_str().with_context(|| format!("{k}: text"))?)),
+            _ => bail!("not an automatic reply setting: {k}"),
+        };
+        o.insert(name.into(), value);
+    }
+    if o.get("AutoReplyState") == Some(&json!(2)) && !(o.contains_key("StartTime") && o.contains_key("EndTime")) {
+        bail!("scheduled replies need when they start and end");
+    }
+    if let (Some(a), Some(b)) = (o.get("StartTime").and_then(Value::as_str), o.get("EndTime").and_then(Value::as_str)) {
+        if a >= b {
+            bail!("automatic replies have to end after they start");
+        }
+    }
+    Ok(Value::Object(o))
+}
+
+/// A rule: `act` on, off, delete, or move (to `priority`, 1 first).
+/// New rules and their conditions are made in Outlook for now.
+pub async fn rule(http: &Client, token: &str, act: &str, id: &str, priority: Option<i64>) -> Result<()> {
+    let identity = json!({ "DisplayName": id, "RawIdentity": id });
+    let (action, req) = match act {
+        "on" => ("EnableInboxRule", json!({ "Identity": identity })),
+        "off" => ("DisableInboxRule", json!({ "Identity": identity })),
+        "delete" => ("RemoveInboxRule", json!({ "Identity": identity })),
+        "move" => {
+            let p = priority.filter(|p| *p >= 1).context("move: to which place")?;
+            ("SetInboxRule", json!({ "InboxRule": { "__type": "InboxRule:#Exchange", "Identity": identity, "Priority": p } }))
+        }
+        _ => bail!("no such rule action: {act}"),
+    };
+    owa::ask(http, token, action, req).await.map(drop)
 }
 
 /// Categories go through Outlook's REST API: `service.svc` has no door
@@ -305,14 +393,30 @@ fn inbox_rules(v: &Value) -> Vec<Rule> {
     let mut rules: Vec<(i64, Rule)> = list
         .into_iter()
         .flatten()
-        .map(|r| (r["Priority"].as_i64().unwrap_or(i64::MAX), Rule { name: text(&r["Name"]), enabled: r["Enabled"].as_bool().unwrap_or(false), description: text(&r["Description"]).trim().to_string() }))
+        .map(|r| {
+            let priority = r["Priority"].as_i64().unwrap_or(i64::MAX);
+            (priority, Rule { id: text(&r["Identity"]["RawIdentity"]), priority, name: text(&r["Name"]), enabled: r["Enabled"].as_bool().unwrap_or(false), description: rule_text(&r["Description"]) })
+        })
         .collect();
     rules.sort_by_key(|(p, _)| *p);
     rules.into_iter().map(|(_, r)| r).collect()
 }
 
+/// Outlook's words for a rule: its conditions, actions and exceptions, a
+/// line each ("If the message: … and …"); some Outlooks give it as text.
+fn rule_text(d: &Value) -> String {
+    if let Some(s) = d.as_str() {
+        return s.trim().to_string();
+    }
+    let part = |head: &str, list: &str| {
+        let items: Vec<&str> = d[list].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).collect();
+        (!items.is_empty()).then(|| format!("{} {}", d[head].as_str().unwrap_or("").trim(), items.join(", ")).trim().to_string())
+    };
+    [part("RuleDescriptionIf", "ConditionDescriptions"), part("RuleDescriptionTakeActions", "ActionDescriptions"), part("RuleDescriptionExceptIf", "ExceptionDescriptions")].into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
 fn junk_lists(o: &Value) -> Junk {
-    let n = |k: &str| o[k].as_array().map_or(0, |a| a.iter().filter(|s| s.as_str().is_some_and(|s| !s.trim().is_empty())).count());
+    let n = |k: &str| o[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
     Junk {
         enabled: o["Enabled"].as_bool().unwrap_or(false),
         trusted_only: o["TrustedListsOnly"].as_bool().unwrap_or(false),
@@ -362,12 +466,17 @@ mod tests {
     #[test]
     fn rules_in_outlooks_order() {
         let v = json!({ "InboxRuleCollection": { "InboxRules": [
-            { "Name": "Avisos", "Enabled": false, "Priority": 2, "Description": "Se a mensagem: de ana@example.com\r\n" },
-            { "Name": "Projeto", "Enabled": true, "Priority": 1, "Description": "" }
+            { "Name": "Avisos", "Enabled": false, "Priority": 2, "Identity": { "RawIdentity": "a\\2" }, "Description": "Se a mensagem: de ana@example.com\r\n" },
+            { "Name": "Projeto", "Enabled": true, "Priority": 1, "Identity": { "RawIdentity": "a\\1" }, "Description": {
+                "RuleDescriptionIf": "Se a mensagem:", "ConditionDescriptions": ["vier de bia@example.com", "incluir 'Lume' no assunto"],
+                "RuleDescriptionTakeActions": "Faça o seguinte:", "ActionDescriptions": ["marcar a mensagem como Lida"],
+                "RuleDescriptionExceptIf": "Exceto se a mensagem:", "ExceptionDescriptions": []
+            } }
         ] } });
         let r = inbox_rules(&v);
-        assert_eq!(r.iter().map(|r| (r.name.as_str(), r.enabled)).collect::<Vec<_>>(), [("Projeto", true), ("Avisos", false)]);
+        assert_eq!(r.iter().map(|r| (r.name.as_str(), r.enabled, r.id.as_str(), r.priority)).collect::<Vec<_>>(), [("Projeto", true, "a\\1", 1), ("Avisos", false, "a\\2", 2)]);
         assert_eq!(r[1].description, "Se a mensagem: de ana@example.com");
+        assert_eq!(r[0].description, "Se a mensagem: vier de bia@example.com, incluir 'Lume' no assunto\nFaça o seguinte: marcar a mensagem como Lida");
     }
 
     #[test]
@@ -375,7 +484,7 @@ mod tests {
         let c = categories(&json!({ "MasterList": [{ "Name": "Lume", "Color": 7, "Id": "{a1}" }, { "Name": "", "Color": 1 }, { "Name": "Sem cor", "Color": -1, "Id": "b2" }] }));
         assert_eq!(c, [Category { id: "a1".into(), name: "Lume".into(), color: 7 }, Category { id: "b2".into(), name: "Sem cor".into(), color: -1 }]);
         let j = junk_lists(&json!({ "Enabled": true, "TrustedSendersAndDomains": ["example.com", "bia@example.com", ""], "BlockedSendersAndDomains": [] }));
-        assert_eq!((j.enabled, j.safe_senders, j.blocked_senders), (true, 2, 0));
+        assert_eq!((j.enabled, j.safe_senders.len(), j.blocked_senders.len()), (true, 2, 0));
     }
 
     #[test]
@@ -390,6 +499,13 @@ mod tests {
         assert_eq!(cal, json!({ "WorkingHoursStartTime": 540, "WorkDays": 62, "ShowWeekNumbers": true }));
         assert!(calendar_fields(&m(json!({ "week_start": 7 }))).is_err());
         assert_eq!((preset(7), preset(-1)), ("Preset7".to_string(), "None".to_string()));
+        let junk = junk_fields(&m(json!({ "blocked_senders": ["spam.example.com", " Ana@example.com", "ana@example.com"], "contacts_trusted": true }))).unwrap();
+        assert_eq!(junk, json!({ "BlockedSendersAndDomains": ["spam.example.com", "Ana@example.com"], "ContactsTrusted": true }));
+        assert!(junk_fields(&m(json!({ "safe_senders": ["not an address"] }))).is_err());
+        let oof = auto_reply_fields(&m(json!({ "state": "scheduled", "start_ms": 1_799_060_400_000i64, "end_ms": 1_799_406_000_000i64, "outside": "contacts" }))).unwrap();
+        assert_eq!(oof, json!({ "AutoReplyState": 2, "StartTime": "2027-01-04T11:00:00Z", "EndTime": "2027-01-08T11:00:00Z", "ExternalAudience": 1 }));
+        assert!(auto_reply_fields(&m(json!({ "state": "scheduled" }))).is_err());
+        assert!(auto_reply_fields(&m(json!({ "start_ms": 2, "end_ms": 1 }))).is_err());
     }
 
     #[test]

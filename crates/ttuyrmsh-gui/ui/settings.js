@@ -718,16 +718,6 @@ function outlookSettings() {
 // Outlook's category colours, preset 0–24
 const CATEGORY_COLORS = ["#e74856", "#f7630c", "#c19c00", "#fce100", "#16c60c", "#00b7c3", "#7a7574", "#0078d4", "#8764b8", "#c239b3", "#7e8c9a", "#4c5b6b", "#a19f9d", "#605e5c", "#3b3a39", "#a4262c", "#ca5010", "#8e562e", "#986f0b", "#0b6a0b", "#038387", "#5c7e10", "#004e8c", "#5c2e91", "#881798"];
 
-// a setting as Outlook has it: its name, its value on the right
-function readRow(label, value, hint) {
-  const row = el("div", "set-toggle set-read");
-  const txt = el("span");
-  txt.appendChild(el("span", null, label));
-  if (hint) txt.appendChild(el("span", "hint", hint));
-  row.append(txt, el("span", "set-state", value));
-  return row;
-}
-
 // a setting picked from a list: [[value, label]]; one Outlook has that
 // the list lacks is added as it is
 function pickRow(label, hint, items, now, change) {
@@ -743,9 +733,7 @@ function pickRow(label, hint, items, now, change) {
   return row;
 }
 
-const onOff = (on) => (on ? t("On") : t("Off"));
 const plainOf = (html) => new DOMParser().parseFromString(html || "", "text/html").body.textContent.replace(/\s+/g, " ").trim();
-const whenOf = (ms) => dateText(new Date(ms), { day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
 
 // a block filled once Outlook answers; `draw(s, redraw)` gives its groups
 function fromOutlook(draw) {
@@ -777,7 +765,6 @@ function saveOutlook(s, part, changes, redraw) {
 }
 
 const OUTLOOK_HINT = () => t("As they are in Outlook: a change made there shows here, and one made here goes there.");
-const OUTLOOK_READ_HINT = () => t("As they are in Outlook: a change made there shows here. These are changed in Outlook for now.");
 const missing = () => el("p", "hint", t("Outlook did not give this one."));
 
 // your categories: a click on one changes its colour or deletes it; the
@@ -877,16 +864,183 @@ function categoryGroup(s, redraw) {
   return group(t("Categories"), t("Click one to change its colour or delete it."), cats, edit);
 }
 
-function outlookMailGroups(s, redraw) {
+// text typed in a box, as the HTML Outlook keeps
+const htmlOf = (text) => text.split("\n").map((l) => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")).join("<br>");
+// a time as a datetime-local input takes it, and back
+const localOf = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+
+// automatic replies: when, to whom, what they say; saved with a button,
+// since these go out to other people
+function autoReplyGroup(s, redraw) {
   const a = s.auto_reply;
-  const auto = a
-    ? [
-        readRow(t("Sent"),
-          a.state === "on" ? t("Until you turn them off") : a.state === "scheduled" && a.start_ms && a.end_ms ? t("{0} to {1}", [whenOf(a.start_ms), whenOf(a.end_ms)]) : t("Off"),
-          a.state === "off" ? null : { all: t("Also to everyone outside your organization"), contacts: t("Outside your organization, only to your contacts"), none: t("Only inside your organization") }[a.outside]),
-      ]
-    : [missing()];
-  if (a && a.state !== "off" && plainOf(a.inside_html)) auto.push(el("p", "set-quote", plainOf(a.inside_html)));
+  if (!a) return group(t("Automatic replies"), null, missing());
+  let state = a.state;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(8, 0, 0, 0);
+  const start = el("input", "field");
+  start.type = "datetime-local";
+  start.value = localOf(a.state === "scheduled" && a.start_ms ? a.start_ms : +tomorrow);
+  const end = el("input", "field");
+  end.type = "datetime-local";
+  end.value = localOf(a.state === "scheduled" && a.end_ms ? a.end_ms : +tomorrow + 10 * 3600e3);
+  const period = el("div", "oof-when");
+  period.append(el("span", "hint", t("From")), start, el("span", "hint", t("to")), end);
+  let outside = a.outside;
+  const audience = pickRow(t("Outside your organization"), null, [["none", t("Nobody")], ["contacts", t("Only your contacts")], ["all", t("Everyone")]], a.outside, (v) => {
+    outside = v;
+    paint();
+  });
+  const box = (label, html) => {
+    const area = el("textarea", "field oof-text");
+    area.rows = 3;
+    area.value = plainOf(html.replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "$&\n")).replace(/\n /g, "\n");
+    const wrap = el("label", "oof-box");
+    wrap.append(el("span", "hint", label), area);
+    return [wrap, area];
+  };
+  const [inBox, inside] = box(t("Message inside your organization"), a.inside_html);
+  const [outBox, outsideText] = box(t("Message outside it"), a.outside_html);
+  const [insideText0, outsideText0] = [inside.value, outsideText.value];
+  const save = el("button", "btn primary", t("Save in Outlook"));
+  const body = el("div", "oof-body");
+  body.append(period, audience, inBox, outBox, save);
+  const paint = () => {
+    period.hidden = state !== "scheduled";
+    outBox.hidden = outside === "none";
+    body.classList.toggle("off", state === "off");
+  };
+  const pick = choices("oof", [
+    ["off", t("Don't send them")],
+    ["on", t("On, until you turn them off")],
+    ["scheduled", t("Only during a period")],
+  ], state, (v) => {
+    state = v;
+    paint();
+  });
+  save.addEventListener("click", () => {
+    const changes = { state, outside };
+    if (state === "scheduled") {
+      const [from, to] = [new Date(start.value).getTime(), new Date(end.value).getTime()];
+      if (!(from < to)) return toast(t("The replies have to end after they start."));
+      Object.assign(changes, { start_ms: from, end_ms: to });
+    }
+    if (inside.value !== insideText0) changes.inside_html = htmlOf(inside.value);
+    if (outsideText.value !== outsideText0) changes.outside_html = htmlOf(outsideText.value);
+    if (state !== "off" && !inside.value.trim()) return toast(t("Write the message first."));
+    save.disabled = true;
+    saveOutlook(s, "auto_reply", changes, redraw);
+  });
+  paint();
+  return group(t("Automatic replies"), OUTLOOK_HINT(), pick, body);
+}
+
+// your rules, in the order Outlook runs them: on or off, up or down, out
+function rulesGroup(s, redraw) {
+  if (!s.rules) return group(t("Rules"), null, missing());
+  const failed = (e) => {
+    toast(t("Outlook did not take it: {0}", [String(e).replace(/^[^:]+: (\d+ )?/, "")]));
+    outlookRead = null;
+    redraw();
+  };
+  // a move or a delete renumbers the others: read them again
+  const reread = () => {
+    outlookRead = null;
+    toast(t("Saved in Outlook"));
+    redraw();
+  };
+  const list = el("div", "set-rules");
+  s.rules.forEach((r, i) => {
+    const row = el("div", "set-toggle set-rule" + (r.enabled ? "" : " off"));
+    const txt = el("span");
+    txt.appendChild(el("span", null, r.name));
+    if (r.description) {
+      const d = el("span", "hint set-rule-what", r.description);
+      d.title = r.description;
+      txt.appendChild(d);
+    }
+    const tools = el("div", "set-rule-tools");
+    const tool = (name, label, cls, act) => {
+      const b = el("button", "icon-btn " + cls);
+      b.type = "button";
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.appendChild(icon(name));
+      b.addEventListener("click", act);
+      tools.appendChild(b);
+      return b;
+    };
+    tool("caret-down", t("Move up"), "up", () => invoke("outlook_rule", { act: "move", id: r.id, priority: s.rules[i - 1].priority }).then(reread, failed)).disabled = i === 0;
+    tool("caret-down", t("Move down"), "", () => invoke("outlook_rule", { act: "move", id: r.id, priority: s.rules[i + 1].priority }).then(reread, failed)).disabled = i === s.rules.length - 1;
+    tool("trash", t("Delete"), "", () =>
+      confirmDialog(t("Delete the rule “{0}”?", [r.name]), t("Delete"), () => invoke("outlook_rule", { act: "delete", id: r.id }).then(reread, failed)));
+    const sw = el("input", "switch");
+    sw.type = "checkbox";
+    sw.checked = r.enabled;
+    sw.title = r.enabled ? t("On") : t("Off");
+    sw.addEventListener("change", () =>
+      invoke("outlook_rule", { act: sw.checked ? "on" : "off", id: r.id }).then(() => {
+        r.enabled = sw.checked;
+        toast(t("Saved in Outlook"));
+        redraw();
+      }, failed));
+    row.append(txt, tools, sw);
+    list.appendChild(row);
+  });
+  return group(t("Rules"), s.rules.length ? t("In the order Outlook runs them. New rules are made in Outlook for now.") : t("You have none."), list);
+}
+
+// the junk filter and its two lists, each opened to add or take out
+function junkGroup(s, redraw) {
+  const j = s.junk;
+  if (!j) return group(t("Junk e-mail"), null, missing());
+  const save = (changes) => saveOutlook(s, "junk", changes, redraw);
+  const listOf = (key, label, hint) => {
+    const box = el("details", "set-list");
+    box.open = !!listOf.open?.[key];
+    box.addEventListener("toggle", () => ((listOf.open ||= {})[key] = box.open));
+    const sum = el("summary", "set-toggle");
+    const txt = el("span");
+    txt.appendChild(el("span", null, label));
+    txt.appendChild(el("span", "hint", hint));
+    sum.append(txt, el("span", "set-state", String(j[key].length)));
+    box.appendChild(sum);
+    const items = el("div", "set-list-items");
+    for (const a of j[key]) {
+      const it = el("div", "set-list-item");
+      const x = el("button", "icon-btn");
+      x.type = "button";
+      x.title = t("Take out");
+      x.appendChild(icon("x"));
+      x.addEventListener("click", () => save({ [key]: j[key].filter((b) => b !== a) }));
+      it.append(el("span", null, a), x);
+      items.appendChild(it);
+    }
+    const add = el("form", "set-list-add");
+    const input = el("input", "field");
+    input.placeholder = t("name@example.com or example.com");
+    const go = el("button", "btn", t("Add"));
+    add.append(input, go);
+    add.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const v = input.value.trim();
+      if (!v) return;
+      if (/\s/.test(v) || !/[.@]/.test(v)) return toast(t("Not an address or domain."));
+      if (j[key].some((b) => b.toLowerCase() === v.toLowerCase())) return toast(t("It is already there."));
+      save({ [key]: [...j[key], v] });
+    });
+    box.append(items, add);
+    return box;
+  };
+  return group(t("Junk e-mail"), null,
+    toggle(t("Junk filter"), t("Outlook moves what looks like junk to the Junk folder"), j.enabled, (on) => save({ enabled: on })),
+    toggle(t("Only trust your lists"), t("Mail from anyone not in your safe senders goes to junk"), j.trusted_only, (on) => save({ trusted_only: on })),
+    toggle(t("Trust your contacts"), null, j.contacts_trusted, (on) => save({ contacts_trusted: on })),
+    listOf("safe_senders", t("Safe senders and domains"), t("Never sent to junk")),
+    listOf("blocked_senders", t("Blocked senders and domains"), t("Always sent to junk")));
+}
+
+function outlookMailGroups(s, redraw) {
   const m = s.mail;
   const save = (changes) => saveOutlook(s, "mail", changes, redraw);
   const secs = (n) => t("{0} s", [n]);
@@ -908,24 +1062,12 @@ function outlookMailGroups(s, redraw) {
         pickRow(t("Undo send"), t("How long a sent e-mail waits, so you can take it back"), [[0, t("Off")], [5, secs(5)], [10, secs(10)]], m.undo_send_secs, (v) => save({ undo_send_secs: v })),
       ]
     : [missing()];
-  const rules = el("div", "set-rules");
-  for (const r of s.rules || []) {
-    const row = readRow(r.name, onOff(r.enabled));
-    if (r.description) row.title = r.description;
-    row.classList.toggle("off", !r.enabled);
-    rules.appendChild(row);
-  }
-  const j = s.junk;
   return [
     group(t("Reading"), OUTLOOK_HINT(), ...reading),
     s.categories ? categoryGroup(s, redraw) : group(t("Categories"), null, missing()),
-    group(t("Automatic replies"), OUTLOOK_READ_HINT(), ...auto),
-    group(t("Rules"), s.rules ? (s.rules.length ? t("In Outlook's order; hover one to see what it does.") : t("You have none.")) : null, s.rules ? rules : missing()),
-    group(t("Junk e-mail"), null, ...(j
-      ? [readRow(t("Junk filter"), onOff(j.enabled), j.trusted_only ? t("Only your safe senders reach the inbox") : null),
-         readRow(t("Safe senders and domains"), String(j.safe_senders)),
-         readRow(t("Blocked senders and domains"), String(j.blocked_senders))]
-      : [missing()])),
+    autoReplyGroup(s, redraw),
+    rulesGroup(s, redraw),
+    junkGroup(s, redraw),
   ];
 }
 

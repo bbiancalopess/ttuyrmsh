@@ -41,12 +41,19 @@ pub async fn outlook_settings(h: AppHandle) -> Result<ttuyrmsh_core::outlook_set
     Ok(ttuyrmsh_core::outlook_settings::read(&b.http, &t).await)
 }
 
-/// Changes some of them in Outlook: `part` mail or calendar, `changes` by
+/// Changes some of them in Outlook: `part` mail, calendar, junk or auto_reply, `changes` by
 /// the names `outlook_settings` gives.
 #[tauri::command]
 pub async fn outlook_set(h: AppHandle, part: String, changes: serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
     let (b, t) = token(&h).await?;
     ttuyrmsh_core::outlook_settings::set(&b.http, &t, &part, &changes).await.map_err(err)
+}
+
+/// An inbox rule: `act` on, off, delete or move (to `priority`).
+#[tauri::command]
+pub async fn outlook_rule(h: AppHandle, act: String, id: String, priority: Option<i64>) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::rule(&b.http, &t, &act, &id, priority).await.map_err(err)
 }
 
 /// A category: `act` add (gives its id), color or delete.

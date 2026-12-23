@@ -1849,8 +1849,33 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .ag-found { margin: 14px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fg2); }
 /* settings as Outlook has them: shown, and some changed here, in Outlook */
 .set-outlook > .hint { margin: 12px 0 0; }
-.set-read { cursor: default; }
-.set-read.off > span:first-child { color: var(--fg2); }
+.set-rule { cursor: default; }
+.set-rule.off > span:first-child > span:first-child { color: var(--fg2); }
+.set-rule-what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.set-rule-tools { display: flex; gap: 2px; opacity: 0; }
+.set-rule:hover .set-rule-tools, .set-rule:focus-within .set-rule-tools { opacity: 1; }
+.set-rule-tools .icon-btn { width: 28px; height: 28px; }
+.set-rule-tools .up .ico { transform: rotate(180deg); }
+.oof-body { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 8px; }
+.oof-body.off { opacity: .55; }
+.oof-body > .btn { align-self: flex-start; }
+.oof-when { display: flex; align-items: center; gap: 8px; }
+.oof-when .hint { margin: 0; }
+.oof-when .field, .oof-text { background-color: var(--card); color: var(--fg); }
+.oof-box { display: flex; flex-direction: column; gap: 4px; }
+.oof-box .hint { margin: 0; }
+.oof-text { font: inherit; resize: vertical; }
+.set-list > summary { list-style: none; }
+.set-list > summary::-webkit-details-marker { display: none; }
+.set-list > summary > .set-state { flex-direction: row; align-items: center; }
+.set-list > summary .set-state::after { content: "›"; display: inline-block; margin-left: 8px; color: var(--fg2); transition: transform .15s; }
+.set-list[open] > summary .set-state::after { transform: rotate(90deg); }
+.set-list-items { display: flex; flex-direction: column; max-height: 220px; overflow: auto; margin: 0 0 6px; }
+.set-list-item { display: flex; align-items: center; justify-content: space-between; padding: 2px 0 2px 12px; font-size: 13px; }
+.set-list-item .icon-btn { width: 24px; height: 24px; opacity: 0; }
+.set-list-item:hover .icon-btn, .set-list-item .icon-btn:focus { opacity: 1; }
+.set-list-add { display: flex; gap: 8px; margin: 0 0 8px 12px; }
+.set-list-add .field { flex: 1; max-width: 320px; background-color: var(--card); color: var(--fg); }
 .set-rules { display: flex; flex-direction: column; }
 .set-quote { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--fg2); font-size: 12px; white-space: pre-wrap; }
 .set-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
