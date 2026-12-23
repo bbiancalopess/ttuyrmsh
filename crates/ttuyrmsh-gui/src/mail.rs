@@ -34,11 +34,34 @@ async fn token(h: &AppHandle) -> Result<(std::sync::Arc<crate::live::Backend>, S
     Ok((b, t))
 }
 
-/// Your Outlook settings, as Outlook has them (shown, not yet changed here).
+/// Your Outlook settings, as Outlook has them.
 #[tauri::command]
 pub async fn outlook_settings(h: AppHandle) -> Result<ttuyrmsh_core::outlook_settings::OutlookSettings, String> {
     let (b, t) = token(&h).await?;
     Ok(ttuyrmsh_core::outlook_settings::read(&b.http, &t).await)
+}
+
+/// Changes some of them in Outlook: `part` mail or calendar, `changes` by
+/// the names `outlook_settings` gives.
+#[tauri::command]
+pub async fn outlook_set(h: AppHandle, part: String, changes: serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let (b, t) = token(&h).await?;
+    ttuyrmsh_core::outlook_settings::set(&b.http, &t, &part, &changes).await.map_err(err)
+}
+
+/// A category: `act` add (gives its id), color or delete.
+#[tauri::command]
+pub async fn outlook_category(h: AppHandle, act: String, id: Option<String>, name: Option<String>, color: Option<i64>) -> Result<Option<String>, String> {
+    use ttuyrmsh_core::outlook_settings as os;
+    let (b, t) = token(&h).await?;
+    let id = id.unwrap_or_default();
+    match act.as_str() {
+        "add" => os::add_category(&b.http, &t, name.as_deref().unwrap_or(""), color.unwrap_or(-1)).await.map(Some),
+        "color" => os::color_category(&b.http, &t, &id, color.unwrap_or(-1)).await.map(|_| None),
+        "delete" => os::delete_category(&b.http, &t, &id).await.map(|_| None),
+        _ => return Err(format!("no such category action: {act}")),
+    }
+    .map_err(err)
 }
 
 fn me() -> &'static str {

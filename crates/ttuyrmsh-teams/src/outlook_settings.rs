@@ -1,13 +1,14 @@
 //! Your Outlook settings, read as Outlook web reads them (`service.svc`):
 //! automatic replies, how mail is read, categories, rules, junk lists and
-//! the calendar's options. Read only for now: what Outlook has is shown as
-//! it is, so a change made there shows here (docs/settings-sync.md).
+//! the calendar's options. What Outlook has is shown as it is, so a change
+//! made there shows here; how mail is read, the calendar's options and the
+//! categories are also changed from here, in Outlook (docs/settings-sync.md).
 //! Each part is read on its own: one that fails leaves the others.
 
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use reqwest::Client;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::owa;
 
@@ -46,6 +47,7 @@ pub struct MailOptions {
 /// none when -1).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Category {
+    pub id: String,
     pub name: String,
     pub color: i64,
 }
@@ -122,6 +124,121 @@ pub async fn read(http: &Client, token: &str) -> OutlookSettings {
     out
 }
 
+/// Changes some settings in Outlook, in one call: `part` is "mail" (the
+/// fields of [`MailOptions`]) or "calendar" ([`CalendarOptions`]); `changes`
+/// their new values, by the same names. Outlook takes all or none: a field
+/// your organization keeps (it says "insufficient permissions") fails them all.
+pub async fn set(http: &Client, token: &str, part: &str, changes: &Map<String, Value>) -> Result<()> {
+    let (action, options) = match part {
+        "mail" => ("SetMailboxMessageConfiguration", mail_fields(changes)?),
+        "calendar" => ("SetMailboxCalendarConfiguration", calendar_fields(changes)?),
+        _ => bail!("no such part of Outlook's settings: {part}"),
+    };
+    owa::ask(http, token, action, json!({ "Options": options })).await.map(drop)
+}
+
+fn flag(k: &str, v: &Value) -> Result<Value> {
+    v.as_bool().map(Value::from).with_context(|| format!("{k}: on or off"))
+}
+
+fn count(k: &str, v: &Value, max: u64) -> Result<Value> {
+    v.as_u64().filter(|n| *n <= max).map(Value::from).with_context(|| format!("{k}: 0 to {max}"))
+}
+
+fn one_of(k: &str, v: &Value, names: &[&str]) -> Result<Value> {
+    v.as_str().and_then(|s| names.iter().position(|n| *n == s)).map(Value::from).with_context(|| format!("{k}: one of {}", names.join(", ")))
+}
+
+/// [`MailOptions`]' names to Outlook's (SetMailboxMessageConfiguration);
+/// Outlook's choices are numbers, in the order the names are listed.
+fn mail_fields(changes: &Map<String, Value>) -> Result<Value> {
+    let mut o = Map::new();
+    for (k, v) in changes {
+        let (name, value) = match k.as_str() {
+            "mark_read" => ("PreviewMarkAsReadBehavior", one_of(k, v, &["shown", "selection", "never"])?),
+            "mark_read_secs" => ("PreviewMarkAsReadDelaytime", count(k, v, 3600)?),
+            "read_receipts" => ("ReadReceiptResponse", one_of(k, v, &["ask", "always", "never"])?),
+            // chronological, newest on top (4) or at the bottom (8)
+            "newest_on_top" => ("ConversationSortOrder", Value::from(if flag(k, v)? == true { 5 } else { 9 })),
+            "after_move" => ("AfterMoveOrDeleteBehavior", one_of(k, v, &["previous", "next", "list"])?),
+            "focused_inbox" => ("IsFocusedInboxEnabled", flag(k, v)?),
+            "undo_send_secs" => ("MailSendUndoInterval", count(k, v, 10)?),
+            "empty_deleted_on_exit" => ("EmptyDeletedItemsOnLogoff", flag(k, v)?),
+            _ => bail!("not a mail setting Outlook changes: {k}"),
+        };
+        o.insert(name.into(), value);
+    }
+    Ok(Value::Object(o))
+}
+
+/// [`CalendarOptions`]' names to Outlook's (SetMailboxCalendarConfiguration).
+fn calendar_fields(changes: &Map<String, Value>) -> Result<Value> {
+    let mut o = Map::new();
+    for (k, v) in changes {
+        let (name, value) = match k.as_str() {
+            "meeting_minutes" => ("DefaultMeetingDuration", count(k, v, 1440)?),
+            "reminder_minutes" => ("DefaultReminderTime", count(k, v, 20160)?),
+            "reminders" => ("RemindersEnabled", flag(k, v)?),
+            "online_meeting_always" => ("AddOnlineMeetingToAllEvents", flag(k, v)?),
+            "week_start" => ("WeekStartDay", count(k, v, 6)?),
+            "work_start" => ("WorkingHoursStartTime", count(k, v, 1439)?),
+            "work_end" => ("WorkingHoursEndTime", count(k, v, 1440)?),
+            "work_days" => ("WorkDays", count(k, v, 127)?),
+            "show_week_numbers" => ("ShowWeekNumbers", flag(k, v)?),
+            "events_from_email" => ("EventsFromEmailEnabled", flag(k, v)?),
+            _ => bail!("not a calendar setting Outlook changes: {k}"),
+        };
+        o.insert(name.into(), value);
+    }
+    Ok(Value::Object(o))
+}
+
+/// Categories go through Outlook's REST API: `service.svc` has no door
+/// for them that answers. A category's name stays as it was made (Outlook
+/// takes a new one and keeps the old).
+const CATEGORIES: &str = "https://outlook.office.com/api/v2.0/me/MasterCategories";
+
+fn preset(color: i64) -> String {
+    if (0..25).contains(&color) {
+        format!("Preset{color}")
+    } else {
+        "None".into()
+    }
+}
+
+async fn rest(req: reqwest::RequestBuilder, what: &str) -> Result<Value> {
+    let resp = req.send().await.with_context(|| what.to_string())?;
+    let status = resp.status();
+    let text = resp.text().await.with_context(|| what.to_string())?;
+    if !status.is_success() {
+        let said: Value = serde_json::from_str(&text).unwrap_or_default();
+        match said["error"]["message"].as_str() {
+            Some(m) => bail!("{what}: {m}"),
+            None => bail!("{what}: {status} {}", text.chars().take(300).collect::<String>()),
+        }
+    }
+    Ok(serde_json::from_str(&text).unwrap_or_default())
+}
+
+/// A new category; its id.
+pub async fn add_category(http: &Client, token: &str, name: &str, color: i64) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("a category needs a name");
+    }
+    let v = rest(http.post(CATEGORIES).bearer_auth(token).json(&json!({ "DisplayName": name, "Color": preset(color) })), "new category").await?;
+    v["Id"].as_str().map(str::to_string).context("new category: no id")
+}
+
+pub async fn color_category(http: &Client, token: &str, id: &str, color: i64) -> Result<()> {
+    rest(http.patch(format!("{CATEGORIES}('{id}')")).bearer_auth(token).json(&json!({ "Color": preset(color) })), "category colour").await.map(drop)
+}
+
+/// Out of your list; mail that has it keeps it.
+pub async fn delete_category(http: &Client, token: &str, id: &str) -> Result<()> {
+    rest(http.delete(format!("{CATEGORIES}('{id}')")).bearer_auth(token), "delete category").await.map(drop)
+}
+
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
@@ -179,7 +296,7 @@ fn mail_options(u: &Value) -> MailOptions {
 }
 
 fn categories(m: &Value) -> Vec<Category> {
-    m["MasterList"].as_array().into_iter().flatten().map(|c| Category { name: text(&c["Name"]), color: c["Color"].as_i64().unwrap_or(-1) }).filter(|c| !c.name.is_empty()).collect()
+    m["MasterList"].as_array().into_iter().flatten().map(|c| Category { id: text(&c["Id"]).trim_matches(['{', '}']).to_string(), name: text(&c["Name"]), color: c["Color"].as_i64().unwrap_or(-1) }).filter(|c| !c.name.is_empty()).collect()
 }
 
 fn inbox_rules(v: &Value) -> Vec<Rule> {
@@ -255,10 +372,24 @@ mod tests {
 
     #[test]
     fn categories_and_junk_counts() {
-        let c = categories(&json!({ "MasterList": [{ "Name": "Lume", "Color": 7 }, { "Name": "", "Color": 1 }, { "Name": "Sem cor", "Color": -1 }] }));
-        assert_eq!(c, [Category { name: "Lume".into(), color: 7 }, Category { name: "Sem cor".into(), color: -1 }]);
+        let c = categories(&json!({ "MasterList": [{ "Name": "Lume", "Color": 7, "Id": "{a1}" }, { "Name": "", "Color": 1 }, { "Name": "Sem cor", "Color": -1, "Id": "b2" }] }));
+        assert_eq!(c, [Category { id: "a1".into(), name: "Lume".into(), color: 7 }, Category { id: "b2".into(), name: "Sem cor".into(), color: -1 }]);
         let j = junk_lists(&json!({ "Enabled": true, "TrustedSendersAndDomains": ["example.com", "bia@example.com", ""], "BlockedSendersAndDomains": [] }));
         assert_eq!((j.enabled, j.safe_senders, j.blocked_senders), (true, 2, 0));
+    }
+
+    #[test]
+    fn changes_in_outlooks_names() {
+        let m = |v: Value| v.as_object().unwrap().clone();
+        let mail = mail_fields(&m(json!({ "mark_read": "selection", "read_receipts": "never", "newest_on_top": false, "after_move": "list", "undo_send_secs": 10 }))).unwrap();
+        assert_eq!(mail, json!({ "PreviewMarkAsReadBehavior": 1, "ReadReceiptResponse": 2, "ConversationSortOrder": 9, "AfterMoveOrDeleteBehavior": 2, "MailSendUndoInterval": 10 }));
+        assert!(mail_fields(&m(json!({ "undo_send_secs": 30 }))).is_err());
+        assert!(mail_fields(&m(json!({ "mark_read": "sometimes" }))).is_err());
+        assert!(mail_fields(&m(json!({ "signature": "x" }))).is_err());
+        let cal = calendar_fields(&m(json!({ "work_start": 540, "work_days": 62, "show_week_numbers": true }))).unwrap();
+        assert_eq!(cal, json!({ "WorkingHoursStartTime": 540, "WorkDays": 62, "ShowWeekNumbers": true }));
+        assert!(calendar_fields(&m(json!({ "week_start": 7 }))).is_err());
+        assert_eq!((preset(7), preset(-1)), ("Preset7".to_string(), "None".to_string()));
     }
 
     #[test]

@@ -277,7 +277,7 @@ MOCK = """
         return {
           auto_reply: { state: "scheduled", start_ms: +start + 13 * day, end_ms: +start + 17 * day + 10 * 3600e3, outside: "contacts", inside_html: "<p>Estou de férias até dia 8. Para urgências, fale com a Bia.</p>", outside_html: "" },
           mail: { mark_read: "shown", mark_read_secs: 0, read_receipts: "never", newest_on_top: true, after_move: "next", focused_inbox: true, undo_send_secs: 10, empty_deleted_on_exit: false },
-          categories: [["Lume", 7], ["Projeto Mia", 4], ["Urgente", 0], ["Financeiro", 3], ["Leitura", 8], ["Sem cor", -1]].map(([name, color]) => ({ name, color })),
+          categories: [["Lume", 7], ["Projeto Mia", 4], ["Urgente", 0], ["Financeiro", 3], ["Leitura", 8], ["Sem cor", -1]].map(([name, color], i) => ({ id: "c" + i, name, color })),
           rules: [
             { name: "Avisos do sistema", enabled: true, description: "Se a mensagem: vier de avisos@example.com\\nFaça o seguinte: mover a mensagem para a pasta 'Alertas'" },
             { name: "Projeto Lume", enabled: true, description: "Se a mensagem: incluir 'Lume' no assunto\\nFaça o seguinte: atribuir a categoria 'Lume'" },
@@ -288,6 +288,8 @@ MOCK = """
           errors: [],
         };
       }
+      case "outlook_set": return null;
+      case "outlook_category": return a.act === "add" ? "c-new" : null;
       case "agenda_find": {
         const now = Date.now();
         const week = await invoke("agenda", { fromMs: now - 3 * 864e5, toMs: now + 11 * 864e5 });

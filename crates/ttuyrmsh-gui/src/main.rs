@@ -859,6 +859,8 @@ fn main() {
             panels::create_meeting,
             mail::mail_folders,
             mail::outlook_settings,
+            mail::outlook_set,
+            mail::outlook_category,
             mail::mail_threads,
             mail::mail_thread,
             mail::mail_act,

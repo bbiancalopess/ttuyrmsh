@@ -705,8 +705,10 @@ function storeChart(h, cut) {
   return [wrap, axis, legend];
 }
 
-// ---- Outlook's own settings: read from Outlook, shown as they are there
-// (not changed here yet: docs/settings-sync.md). Read once a minute at most.
+// ---- Outlook's own settings: read from Outlook and shown as they are
+// there; how mail is read, the calendar's options and the categories are
+// also changed from here, in Outlook (docs/settings-sync.md). Read once a
+// minute at most; a change made here is kept in that copy.
 let outlookRead = null;
 function outlookSettings() {
   if (!outlookRead || Date.now() - outlookRead.at > 60e3) outlookRead = { at: Date.now(), got: invoke("outlook_settings").catch(() => null) };
@@ -726,25 +728,156 @@ function readRow(label, value, hint) {
   return row;
 }
 
+// a setting picked from a list: [[value, label]]; one Outlook has that
+// the list lacks is added as it is
+function pickRow(label, hint, items, now, change) {
+  const row = el("div", "set-toggle set-pick");
+  const txt = el("span");
+  txt.appendChild(el("span", null, label));
+  if (hint) txt.appendChild(el("span", "hint", hint));
+  const pick = el("select", "field");
+  if (!items.some(([v]) => v === now)) items = [[now, String(now)], ...items];
+  for (const [v, l] of items) pick.appendChild(Object.assign(el("option", null, l), { value: String(v), selected: v === now }));
+  pick.addEventListener("change", () => change(items.find(([v]) => String(v) === pick.value)[0]));
+  row.append(txt, pick);
+  return row;
+}
+
 const onOff = (on) => (on ? t("On") : t("Off"));
 const plainOf = (html) => new DOMParser().parseFromString(html || "", "text/html").body.textContent.replace(/\s+/g, " ").trim();
 const whenOf = (ms) => dateText(new Date(ms), { day: "numeric", month: "short", hour: HOUR, minute: "2-digit" });
 
-// a block filled once Outlook answers; `draw(s)` gives its groups
+// a block filled once Outlook answers; `draw(s, redraw)` gives its groups
 function fromOutlook(draw) {
   const box = el("div", "set-outlook");
+  const fill = () =>
+    outlookSettings().then((s) => {
+      if (!s) return box.replaceChildren(el("p", "hint", t("Outlook did not answer; try again in a moment.")));
+      box.replaceChildren(...draw(s, fill));
+    });
   box.appendChild(el("p", "hint", t("Reading your settings from Outlook…")));
-  outlookSettings().then((s) => {
-    if (!s) return box.replaceChildren(el("p", "hint", t("Outlook did not answer; try again in a moment.")));
-    box.replaceChildren(...draw(s));
-  });
+  fill();
   return box;
 }
 
-const OUTLOOK_HINT = () => t("As they are in Outlook: a change made there shows here. Changing them from here comes next.");
+// saves `changes` of `s[part]` in Outlook; kept in the copy read when it
+// took them, put back as Outlook has them when it did not
+function saveOutlook(s, part, changes, redraw) {
+  return invoke("outlook_set", { part, changes }).then(
+    () => {
+      Object.assign(s[part], changes);
+      toast(t("Saved in Outlook"));
+      redraw();
+    },
+    (e) => {
+      toast(t("Outlook did not take it: {0}", [String(e).replace(/^[^:]+: (\d+ )?/, "")]));
+      redraw();
+    },
+  );
+}
+
+const OUTLOOK_HINT = () => t("As they are in Outlook: a change made there shows here, and one made here goes there.");
+const OUTLOOK_READ_HINT = () => t("As they are in Outlook: a change made there shows here. These are changed in Outlook for now.");
 const missing = () => el("p", "hint", t("Outlook did not give this one."));
 
-function outlookMailGroups(s) {
+// your categories: a click on one changes its colour or deletes it; the
+// last chip makes a new one
+function categoryGroup(s, redraw) {
+  const cats = el("div", "set-cats");
+  const edit = el("div", "cat-edit");
+  edit.hidden = true;
+  const close = () => {
+    edit.hidden = true;
+    cats.querySelectorAll(".set-cat.on").forEach((c) => c.classList.remove("on"));
+  };
+  // colours to pick from; `pick(i)` with -1 for none
+  const swatches = (now, pick) => {
+    const box = el("div", "cat-colors");
+    [-1, ...CATEGORY_COLORS.keys()].forEach((i) => {
+      const b = el("button", "cat-color" + (i === now ? " on" : ""));
+      b.type = "button";
+      b.title = i < 0 ? t("No colour") : "";
+      b.style.setProperty("--cat", i < 0 ? "transparent" : CATEGORY_COLORS[i]);
+      b.addEventListener("click", () => pick(i));
+      box.appendChild(b);
+    });
+    return box;
+  };
+  const failed = (e) => toast(t("Outlook did not take it: {0}", [String(e).replace(/^[^:]+: (\d+ )?/, "")]));
+  const open = (chip, draw) => {
+    close();
+    chip.classList.add("on");
+    edit.replaceChildren(...draw());
+    edit.hidden = false;
+  };
+  for (const c of s.categories) {
+    const chip = el("button", "set-cat", c.name);
+    chip.type = "button";
+    chip.style.setProperty("--cat", CATEGORY_COLORS[c.color] || "transparent");
+    chip.addEventListener("click", () =>
+      chip.classList.contains("on")
+        ? close()
+        : open(chip, () => {
+            const del = el("button", "btn", t("Delete"));
+            del.addEventListener("click", () =>
+              confirmDialog(t("Delete the category “{0}”? Mail that has it keeps it.", [c.name]), t("Delete"), () =>
+                invoke("outlook_category", { act: "delete", id: c.id }).then(() => {
+                  s.categories = s.categories.filter((x) => x !== c);
+                  toast(t("Saved in Outlook"));
+                  redraw();
+                }, failed),
+              ),
+            );
+            return [
+              el("p", "hint", t("Colour of “{0}”", [c.name])),
+              swatches(c.color, (i) =>
+                invoke("outlook_category", { act: "color", id: c.id, color: i }).then(() => {
+                  c.color = i;
+                  toast(t("Saved in Outlook"));
+                  redraw();
+                }, failed),
+              ),
+              del,
+            ];
+          }),
+    );
+    cats.appendChild(chip);
+  }
+  const add = el("button", "set-cat set-cat-new", "+ " + t("New category"));
+  add.type = "button";
+  add.addEventListener("click", () =>
+    add.classList.contains("on")
+      ? close()
+      : open(add, () => {
+          let color = 7;
+          const name = el("input", "field");
+          name.placeholder = t("Name");
+          const colors = el("div");
+          const paint = () => colors.replaceChildren(swatches(color, (i) => ((color = i), paint())));
+          paint();
+          const make = el("button", "btn primary", t("Create"));
+          const go = () => {
+            const n = name.value.trim();
+            if (!n) return name.focus();
+            if (s.categories.some((x) => x.name.toLowerCase() === n.toLowerCase())) return toast(t("You already have this one."));
+            make.disabled = true;
+            invoke("outlook_category", { act: "add", name: n, color }).then((id) => {
+              s.categories.push({ id, name: n, color });
+              toast(t("Saved in Outlook"));
+              redraw();
+            }, (e) => ((make.disabled = false), failed(e)));
+          };
+          make.addEventListener("click", go);
+          name.addEventListener("keydown", (e) => e.key === "Enter" && go());
+          setTimeout(() => name.focus());
+          return [name, colors, el("p", "hint", t("A category keeps the name it is made with.")), make];
+        }),
+  );
+  cats.appendChild(add);
+  return group(t("Categories"), t("Click one to change its colour or delete it."), cats, edit);
+}
+
+function outlookMailGroups(s, redraw) {
   const a = s.auto_reply;
   const auto = a
     ? [
@@ -755,22 +888,26 @@ function outlookMailGroups(s) {
     : [missing()];
   if (a && a.state !== "off" && plainOf(a.inside_html)) auto.push(el("p", "set-quote", plainOf(a.inside_html)));
   const m = s.mail;
+  const save = (changes) => saveOutlook(s, "mail", changes, redraw);
+  const secs = (n) => t("{0} s", [n]);
   const reading = m
     ? [
-        readRow(t("Mark as read"), m.mark_read === "never" ? t("Never by itself") : m.mark_read === "selection" ? t("When you move on to another") : m.mark_read_secs ? t("After {0} s open", [m.mark_read_secs]) : t("As soon as it opens")),
-        readRow(t("Read receipts asked of you"), { always: t("Always send"), never: t("Never send"), ask: t("Ask each time") }[m.read_receipts]),
-        readRow(t("Conversations"), m.newest_on_top ? t("Newest on top") : t("Oldest on top")),
-        readRow(t("After moving or deleting"), { next: t("Open the next"), previous: t("Open the previous"), list: t("Back to the list") }[m.after_move]),
-        readRow(t("Focused Inbox"), onOff(m.focused_inbox)),
-        readRow(t("Undo send"), m.undo_send_secs ? t("{0} s", [m.undo_send_secs]) : t("Off")),
+        pickRow(t("Mark as read"), null, [
+          ["shown:0", t("As soon as it opens")],
+          ...[5, 10, 30].map((n) => [`shown:${n}`, t("After {0} s open", [n])]),
+          ["selection", t("When you move on to another")],
+          ["never", t("Never by itself")],
+        ], m.mark_read === "shown" ? `shown:${m.mark_read_secs}` : m.mark_read, (v) => {
+          const [how, n] = v.split(":");
+          save(how === "shown" ? { mark_read: how, mark_read_secs: Number(n) } : { mark_read: how });
+        }),
+        pickRow(t("Read receipts asked of you"), null, [["always", t("Always send")], ["never", t("Never send")], ["ask", t("Ask each time")]], m.read_receipts, (v) => save({ read_receipts: v })),
+        pickRow(t("Conversations"), null, [[true, t("Newest on top")], [false, t("Oldest on top")]], m.newest_on_top, (v) => save({ newest_on_top: v })),
+        pickRow(t("After moving or deleting"), null, [["next", t("Open the next")], ["previous", t("Open the previous")], ["list", t("Back to the list")]], m.after_move, (v) => save({ after_move: v })),
+        toggle(t("Focused Inbox"), null, m.focused_inbox, (on) => save({ focused_inbox: on })),
+        pickRow(t("Undo send"), t("How long a sent e-mail waits, so you can take it back"), [[0, t("Off")], [5, secs(5)], [10, secs(10)]], m.undo_send_secs, (v) => save({ undo_send_secs: v })),
       ]
     : [missing()];
-  const cats = el("div", "set-cats");
-  for (const c of s.categories || []) {
-    const chip = el("span", "set-cat", c.name);
-    chip.style.setProperty("--cat", CATEGORY_COLORS[c.color] || "var(--fg2)");
-    cats.appendChild(chip);
-  }
   const rules = el("div", "set-rules");
   for (const r of s.rules || []) {
     const row = readRow(r.name, onOff(r.enabled));
@@ -780,9 +917,9 @@ function outlookMailGroups(s) {
   }
   const j = s.junk;
   return [
-    group(t("Automatic replies"), OUTLOOK_HINT(), ...auto),
-    group(t("Reading"), null, ...reading),
-    group(t("Categories"), s.categories ? (s.categories.length ? null : t("You have none.")) : null, s.categories ? cats : missing()),
+    group(t("Reading"), OUTLOOK_HINT(), ...reading),
+    s.categories ? categoryGroup(s, redraw) : group(t("Categories"), null, missing()),
+    group(t("Automatic replies"), OUTLOOK_READ_HINT(), ...auto),
     group(t("Rules"), s.rules ? (s.rules.length ? t("In Outlook's order; hover one to see what it does.") : t("You have none.")) : null, s.rules ? rules : missing()),
     group(t("Junk e-mail"), null, ...(j
       ? [readRow(t("Junk filter"), onOff(j.enabled), j.trusted_only ? t("Only your safe senders reach the inbox") : null),
@@ -792,21 +929,53 @@ function outlookMailGroups(s) {
   ];
 }
 
-function outlookAgendaGroups(s) {
+function outlookAgendaGroups(s, redraw) {
   const c = s.calendar;
   if (!c) return [group(t("In Outlook"), OUTLOOK_HINT(), missing())];
-  const hhmm = (min) => dateText(new Date(2000, 0, 1, Math.floor(min / 60), min % 60), { hour: HOUR, minute: "2-digit" });
+  const save = (changes) => saveOutlook(s, "calendar", changes, redraw);
+  const hhmm = (min) => (min >= 1440 ? "24:00" : dateText(new Date(2000, 0, 1, Math.floor(min / 60), min % 60), { hour: HOUR, minute: "2-digit" }));
   const day = (i, shape) => dateText(new Date(2000, 0, 2 + i), { weekday: shape });
-  const days = [0, 1, 2, 3, 4, 5, 6].filter((i) => c.work_days & (1 << i));
-  const run = days.length > 2 && days.every((d, k) => k === 0 || d === days[k - 1] + 1);
+  const mins = (n) => (n >= 1440 && n % 1440 === 0 ? t("{0} d", [n / 1440]) : n >= 60 && n % 60 === 0 ? t("{0} h", [n / 60]) : t("{0} min", [n]));
+  // working hours: from, to, and the days (Sunday first, as Outlook counts)
+  const hours = el("div", "set-toggle set-pick set-hours");
+  const label = el("span");
+  label.appendChild(el("span", null, t("Working hours")));
+  label.appendChild(el("span", "hint", t("Others see you free or busy by these")));
+  const half = [...Array(49).keys()].map((i) => [i * 30, hhmm(i * 30)]);
+  const time = (now, change) => {
+    const p = el("select", "field");
+    for (const [v, l] of half.some(([v]) => v === now) ? half : [[now, hhmm(now)], ...half]) p.appendChild(Object.assign(el("option", null, l), { value: v, selected: v === now }));
+    p.addEventListener("change", () => change(Number(p.value)));
+    return p;
+  };
+  const from = time(c.work_start, (v) => (v < c.work_end ? save({ work_start: v }) : (toast(t("The day has to end after it starts.")), redraw())));
+  const to = time(c.work_end, (v) => (v > c.work_start ? save({ work_end: v }) : (toast(t("The day has to end after it starts.")), redraw())));
+  const days = el("div", "set-days");
+  for (let k = 0; k < 7; k++) {
+    const i = (c.week_start + k) % 7;
+    const b = el("button", "set-day" + (c.work_days & (1 << i) ? " on" : ""), day(i, "narrow"));
+    b.type = "button";
+    b.title = day(i, "long");
+    b.addEventListener("click", () => {
+      const next = c.work_days ^ (1 << i);
+      next ? save({ work_days: next }) : toast(t("Keep at least one day."));
+    });
+    days.appendChild(b);
+  }
+  const when = el("div", "set-hours-when");
+  when.append(from, el("span", "hint", "–"), to);
+  const right = el("div", "set-hours-right");
+  right.append(when, days);
+  hours.append(label, right);
   return [
     group(t("In Outlook"), OUTLOOK_HINT(),
-      readRow(t("Meetings last"), t("{0} min", [c.meeting_minutes])),
-      readRow(t("Reminder"), c.reminders ? t("{0} min before", [c.reminder_minutes]) : t("Off")),
-      readRow(t("Teams meeting in every event"), onOff(c.online_meeting_always)),
-      readRow(t("Working hours"), `${hhmm(c.work_start)} – ${hhmm(c.work_end)}`, run ? `${day(days[0], "long")} – ${day(days.at(-1), "long")}` : days.map((d) => day(d, "short")).join(", ")),
-      readRow(t("Week starts on"), day(c.week_start, "long")),
-      readRow(t("Week numbers"), onOff(c.show_week_numbers)),
-      readRow(t("Events from e-mail"), onOff(c.events_from_email), t("Flights, hotels and bookings Outlook finds in your mail"))),
+      pickRow(t("Meetings last"), null, [15, 30, 45, 60, 90, 120].map((n) => [n, mins(n)]), c.meeting_minutes, (v) => save({ meeting_minutes: v })),
+      pickRow(t("Reminder"), null, [["off", t("Off")], [0, t("When it starts")], ...[5, 10, 15, 30, 60, 120, 1440, 10080].map((n) => [n, t("{0} before", [mins(n)])])],
+        c.reminders ? c.reminder_minutes : "off", (v) => save(v === "off" ? { reminders: false } : { reminders: true, reminder_minutes: v })),
+      toggle(t("Teams meeting in every event"), null, c.online_meeting_always, (on) => save({ online_meeting_always: on })),
+      hours,
+      pickRow(t("Week starts on"), null, [0, 1, 2, 3, 4, 5, 6].map((i) => [i, day(i, "long")]), c.week_start, (v) => save({ week_start: v })),
+      toggle(t("Week numbers"), null, c.show_week_numbers, (on) => save({ show_week_numbers: on })),
+      toggle(t("Events from e-mail"), t("Flights, hotels and bookings Outlook finds in your mail"), c.events_from_email, (on) => save({ events_from_email: on }))),
   ];
 }

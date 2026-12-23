@@ -1847,7 +1847,7 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .store-chart { margin-top: 18px; }
 /* the agenda's finds: what is coming, what was */
 .ag-found { margin: 14px 0 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--fg2); }
-/* settings as Outlook has them: shown, not changed here (yet) */
+/* settings as Outlook has them: shown, and some changed here, in Outlook */
 .set-outlook > .hint { margin: 12px 0 0; }
 .set-read { cursor: default; }
 .set-read.off > span:first-child { color: var(--fg2); }
@@ -1855,4 +1855,26 @@ body.no-claude .qr.ai, body.no-claude #claude-btn { display: none; }
 .set-quote { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--fg2); font-size: 12px; white-space: pre-wrap; }
 .set-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .set-cat { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
-.set-cat::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--cat); }
+.set-cat::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--cat); box-shadow: inset 0 0 0 1px var(--line); }
+button.set-cat { font: inherit; font-size: 12px; color: inherit; background: none; cursor: pointer; }
+button.set-cat:hover, button.set-cat.on { border-color: var(--brand); }
+.set-cat.on { background: var(--hover); }
+.set-cat-new { color: var(--fg2) !important; border-style: dashed !important; }
+.set-cat-new::before { display: none; }
+.cat-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.cat-edit > .hint { margin: 0; }
+.cat-edit > .field { width: 240px; }
+.cat-colors { display: grid; grid-template-columns: repeat(13, 20px); gap: 6px; }
+.cat-color { width: 20px; height: 20px; padding: 0; border-radius: 4px; border: 1px solid var(--line); background: var(--cat); cursor: pointer; }
+.cat-color:first-child { background: linear-gradient(to top right, transparent 45%, var(--red) 45% 55%, transparent 55%); }
+.cat-color.on { outline: 2px solid var(--fg); outline-offset: 1px; }
+.set-pick { cursor: default; }
+.set-pick > select.field { flex: none; min-width: 150px; padding: 4px 8px; background-color: var(--card); color: var(--fg); }
+.set-hours { align-items: flex-start; }
+.set-hours-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.set-hours-when { display: flex; align-items: center; gap: 6px; }
+.set-hours-when .field { padding: 4px 8px; background-color: var(--card); color: var(--fg); }
+.set-hours-when .hint { margin: 0; }
+.set-days { display: flex; gap: 4px; }
+.set-day { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--fg2); font: inherit; font-size: 12px; cursor: pointer; }
+.set-day.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
