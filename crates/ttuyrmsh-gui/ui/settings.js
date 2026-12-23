@@ -425,7 +425,7 @@ const SECTION_BODY = {
         choices("notifyStyle", [
           ["grouped", t("Grouped by chat, with recent messages"), t("One card per chat listing the latest messages; expands to read them. Adds about 1 MB of memory.")],
           ["latest", t("Grouped by chat, last message only"), t("One card per chat, updated to show only the newest message. Adds only 0.1–0.2 MB of memory.")],
-          ["separate", t("One notification per message"), t("A separate card for every message. Adds about 0.1 MB of memory.")],
+          ["separate", t("One notification per message"), t("A separate card for every message.")],
         ], PREF.get("notifyStyle", "grouped"), notify("notifyStyle"))),
       group(t("Kept on this computer"), t("Older messages leave this computer; scrolling a chat back to them reads them from Teams again. Your notes and saved messages stay."), keep),
     ];

@@ -975,5 +975,5 @@ DICT.pt = {
   "One notification per message": "Uma notificação por mensagem",
   "One card per chat listing the latest messages; expands to read them. Adds about 1 MB of memory.": "Um cartão por chat listando as mensagens mais recentes; expande para lê-las. Adiciona cerca de 1 MB de memória.",
   "One card per chat, updated to show only the newest message. Adds only 0.1–0.2 MB of memory.": "Um cartão por chat, atualizado para mostrar só a mensagem mais nova. Adiciona só 0,1–0,2 MB de memória.",
-  "A separate card for every message. Adds about 0.1 MB of memory.": "Um cartão separado para cada mensagem. Adiciona cerca de 0,1 MB de memória.",
+  "A separate card for every message.": "Um cartão separado para cada mensagem. Adiciona cerca de 0,1 MB de memória.",
 };
